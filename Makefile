@@ -7,7 +7,7 @@ all: engine go
 engine:
 	cmake -G Ninja -B build -S . -DCMAKE_BUILD_TYPE=Release
 	ninja -C build
-	mkdir -p bin && cp build/trawl-index build/trawl-shard bin/
+	mkdir -p bin && install -m 755 build/trawl-index build/trawl-shard bin/
 
 go:
 	go build -o bin/ ./cmd/...

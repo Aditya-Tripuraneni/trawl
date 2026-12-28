@@ -12,28 +12,37 @@
 // Everything is folded to ASCII lower case, because the index is. RE2 also
 // lets "k" match U+212A and "s" match U+017F when ignoring case; plans do not
 // account for that, so whoever runs a plan with `folds_case` set must scan the
-// files in Segment::exotic_docs() in full.
+// chunks in Segment::exotic_chunks() in full.
 #pragma once
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/trigram_query.h"
 
 namespace trawl {
 
-// A string that every match contains.
-struct RequiredLiteral {
-  std::string text;        // lower case if ignore_case
-  bool ignore_case = false;
-  bool is_whole = false;  // the pattern is just this string
+// What must hold at one end of a literal.
+enum class Edge { kNone, kWordBoundary, kLineEdge };
 
-  bool empty() const { return text.empty(); }
+// Strings of which every match contains at least one.
+struct RequiredLiterals {
+  std::vector<std::string> any_of;  // lower case if ignore_case
+  bool ignore_case = false;
+  // The pattern is any_of[0] and nothing else, apart from what `before` and
+  // `after` say about its ends.
+  bool is_whole = false;
+  Edge before = Edge::kNone;
+  Edge after = Edge::kNone;
+
+  bool empty() const { return any_of.empty(); }
+  size_t ShortestLength() const;
 };
 
 struct Plan {
   TrigramQuery query;
-  RequiredLiteral literal;
+  RequiredLiterals literals;
   bool folds_case = false;
   // The pattern tells the start or end of the text apart from those of a line,
   // or can match a newline, so each line has to be matched on its own.

@@ -1,0 +1,145 @@
+#include "report.h"
+
+#include <filesystem>
+#include <iterator>
+#include <string_view>
+#include <system_error>
+
+#include <unistd.h>
+
+#include "absl/strings/escaping.h"
+#include "absl/strings/str_cat.h"
+#include "reduce.h"
+
+namespace trawl::validation {
+namespace {
+
+constexpr const char* kModeNames[] = {"regex", "regex ignoring case", "literal", "literal ignoring case"};
+static_assert(std::size(kModeNames) == kModeCount);
+
+// Reducing builds a segment for each try, at some 20 ms apiece.
+constexpr int kMaxReductions = 40;
+constexpr int kMaxTries = 400;
+
+// One name per failure being reduced; reductions never overlap, because the
+// report's lock is held.
+std::string ScratchFile() {
+  return (std::filesystem::temp_directory_path() / absl::StrCat("trawl-validate-", ::getpid(), "-reduce.seg")).string();
+}
+
+bool Fails(const Query& query, const std::string& text, bool plan_only) {
+  const std::string file = ScratchFile();
+  const auto corpus = Corpus::Build(file, {{.path = "reduced", .content = text}});
+  std::error_code ignored;
+  std::filesystem::remove(file, ignored);
+  if (!corpus.ok()) return false;
+  const Outcome o = Check(*corpus, query, std::chrono::seconds(1));
+  return plan_only ? o.wrong_plan.has_value() : o.wrong_answer.has_value();
+}
+
+}  // namespace
+
+Query MakeQuery(const std::string& pattern, Mode mode) {
+  return {.pattern = pattern,
+          .literal = mode == kLiteral || mode == kLiteralIgnoringCase,
+          .ignore_case = mode == kRegexIgnoringCase || mode == kLiteralIgnoringCase};
+}
+
+void Report::Add(const Query& query, Mode mode, const Outcome& outcome) {
+  using enum Outcome::Status;
+  const std::lock_guard lock(mu_);
+  Counts& c = counts_[mode];
+  ++c.total;
+  switch (outcome.status) {
+    case kRejected:
+      ++c.rejected;
+      return;
+    case kTooLong:
+      ++c.too_long;
+      return;
+    case kScanTimeout:
+      ++c.scan_timeouts;
+      return;
+    case kEngineTimeout:
+      ++c.engine_timeouts;
+      return;
+    case kChecked:
+      break;
+  }
+  ++c.compared;
+  c.matched += outcome.lines_matched > 0;
+  c.narrowed += outcome.narrowed;
+  c.lines_matched += outcome.lines_matched;
+  c.matches_checked += outcome.matches_checked;
+  if (outcome.wrong_answer) {
+    ++c.wrong_answers;
+    Describe(query, "answer", *outcome.wrong_answer);
+  }
+  if (outcome.wrong_plan) {
+    ++c.wrong_plans;
+    Describe(query, "plan", *outcome.wrong_plan);
+  }
+}
+
+void Report::Describe(const Query& query, const char* kind, const Disagreement& d) {
+  const auto quoted = [](std::string_view s) {
+    constexpr size_t kShown = 300;
+    return absl::StrCat("\"", absl::CHexEscape(s.substr(0, kShown)), "\"", s.size() > kShown ? "..." : "");
+  };
+  std::string out = absl::StrCat("WRONG ", kind, ": ", d.what, "\n  pattern ", quoted(query.pattern),
+                                 query.ignore_case ? " ignoring case" : "", query.literal ? " as a literal" : "",
+                                 "\n  text    ", quoted(d.text), "  (file ", d.doc, ", line ", d.line, ")\n");
+  const bool plan_only = std::string_view(kind) == "plan";
+  if (failures() <= kMaxReductions && Fails(query, d.text, plan_only)) {
+    Query small = query;
+    std::string text = d.text;
+    // Twice, because a shorter pattern often needs less text and vice versa.
+    for (int round = 0; round < 2; ++round) {
+      text = Reduce(text, [&](const std::string& t) { return Fails(small, t, plan_only); }, kMaxTries);
+      small.pattern = Reduce(small.pattern, [&](const std::string& p) {
+        Query candidate = small;
+        candidate.pattern = p;
+        return Fails(candidate, text, plan_only);
+      }, kMaxTries);
+    }
+    absl::StrAppend(&out, "  reduced ", quoted(small.pattern), " on ", quoted(text), "  plan ",
+                    quoted(MakePlan(small.pattern, {.literal = small.literal, .ignore_case = small.ignore_case})
+                               .query.ToString()),
+                    "\n");
+  }
+  std::fputs(out.c_str(), failures_);
+  std::fflush(failures_);
+}
+
+uint64_t Report::failures() const {
+  uint64_t n = 0;
+  for (const Counts& c : counts_) n += c.wrong_answers + c.wrong_plans;
+  return n;
+}
+
+void Report::Print(std::FILE* out) const {
+  const std::lock_guard lock(mu_);
+  const auto field = [&](const char* name, uint64_t value) {
+    std::fprintf(out, ", \"%s\": %llu", name, static_cast<unsigned long long>(value));
+  };
+  for (size_t mode = 0; mode < kModeCount; ++mode) {
+    const Counts& c = counts_[mode];
+    if (c.total == 0) continue;
+    std::fprintf(out, "{\"mode\": \"%s\"", kModeNames[mode]);
+    field("patterns", c.total);
+    field("rejected_by_re2", c.rejected);
+    field("over_length_limit", c.too_long);
+    field("scan_timeouts", c.scan_timeouts);
+    field("engine_timeouts", c.engine_timeouts);
+    field("compared", c.compared);
+    field("with_a_match", c.matched);
+    field("narrowed_by_index", c.narrowed);
+    field("lines_matched", c.lines_matched);
+    field("matches_checked_against_plan", c.matches_checked);
+    field("wrong_answers", c.wrong_answers);
+    field("wrong_plans", c.wrong_plans);
+    std::fputs("}\n", out);
+  }
+}
+
+}  // namespace trawl::validation

@@ -1,8 +1,10 @@
 #include "core/literal.h"
 
+#include <algorithm>
 #include <random>
 #include <vector>
 
+#include "core/trigram.h"
 #include "gtest/gtest.h"
 
 namespace trawl {
@@ -44,6 +46,38 @@ TEST(Literal, SimdMatchesScalar) {
       const size_t want = finder.FindScalar(haystack, from);
       ASSERT_EQ(finder.Find(haystack, from), want);
       if (want == LiteralFinder::npos) break;
+      from = want + 1;
+    }
+  }
+}
+
+TEST(MultiLiteral, FindsTheFirstOfAny) {
+  const MultiLiteralFinder finder({"kmalloc", "kzalloc", "vmalloc"}, false);
+  EXPECT_EQ(finder.Find("p = vmalloc(1); q = kmalloc(2);"), 4u);
+  EXPECT_EQ(finder.Find("p = vmalloc(1); q = kmalloc(2);", 5), 20u);
+  EXPECT_EQ(finder.Find("KMALLOC"), MultiLiteralFinder::npos);
+  EXPECT_EQ(MultiLiteralFinder({"kmalloc", "foo"}, true).Find("a KMalloc"), 2u);
+}
+
+TEST(MultiLiteral, SimdMatchesScalar) {
+  std::mt19937 rng(6);
+  const std::string alphabet = "aAbB[{@`\n\xC3";
+  for (int round = 0; round < 20000; ++round) {
+    std::vector<char> text(rng() % 150);
+    for (char& c : text) c = alphabet[rng() % alphabet.size()];
+    const bool ignore_case = rng() % 2;
+    std::vector<std::string> needles(1 + rng() % 20);
+    for (std::string& needle : needles) {
+      needle.resize(3 + rng() % 3);
+      for (char& c : needle) c = alphabet[rng() % alphabet.size()];
+      if (ignore_case) std::transform(needle.begin(), needle.end(), needle.begin(), FoldAscii);
+    }
+    const MultiLiteralFinder finder(needles, ignore_case);
+    const std::string_view haystack(text.data(), text.size());
+    for (size_t from = 0; from <= text.size();) {
+      const size_t want = finder.FindScalar(haystack, from);
+      ASSERT_EQ(finder.Find(haystack, from), want);
+      if (want == MultiLiteralFinder::npos) break;
       from = want + 1;
     }
   }

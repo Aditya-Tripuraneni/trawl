@@ -48,15 +48,25 @@ struct ByteTest {
 
 struct Simd {
   static constexpr size_t kWidth = 16;
-  static constexpr int kBitsPerByte = 4;
+  static constexpr int kBitsPerByte = 4;  // in the masks below
   using Vector = uint8x16_t;
+
   static Vector Splat(unsigned char c) { return vdupq_n_u8(c); }
-  // Four set bits for every position where both bytes agree.
-  static uint64_t BothMatch(const char* p, Vector v1, Vector case1, const char* q, Vector v2, Vector case2) {
-    const Vector a = vceqq_u8(vorrq_u8(vld1q_u8(reinterpret_cast<const uint8_t*>(p)), case1), v1);
-    const Vector b = vceqq_u8(vorrq_u8(vld1q_u8(reinterpret_cast<const uint8_t*>(q)), case2), v2);
-    return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(vandq_u8(a, b)), 4)), 0);
+  static Vector Load(const char* p) { return vld1q_u8(reinterpret_cast<const uint8_t*>(p)); }
+  static Vector LoadTable(const uint8_t* table) { return vld1q_u8(table); }
+  static Vector And(Vector a, Vector b) { return vandq_u8(a, b); }
+  static Vector EqualFolded(Vector text, Vector case_bit, Vector value) {
+    return vceqq_u8(vorrq_u8(text, case_bit), value);
   }
+  static Vector LookUp(Vector low, Vector high, Vector text) {
+    return vandq_u8(vqtbl1q_u8(low, vandq_u8(text, vdupq_n_u8(0x0F))), vqtbl1q_u8(high, vshrq_n_u8(text, 4)));
+  }
+  // A mask with bits set for every byte that is not zero.
+  static uint64_t NonZero(Vector v) {
+    const uint8x16_t set = vtstq_u8(v, v);
+    return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(set), 4)), 0);
+  }
+  static void Store(Vector v, uint8_t* out) { vst1q_u8(out, v); }
 };
 #define TRAWL_SIMD 1
 
@@ -66,18 +76,45 @@ struct Simd {
   static constexpr size_t kWidth = 32;
   static constexpr int kBitsPerByte = 1;
   using Vector = __m256i;
+
   static Vector Splat(unsigned char c) { return _mm256_set1_epi8(static_cast<char>(c)); }
-  static uint64_t BothMatch(const char* p, Vector v1, Vector case1, const char* q, Vector v2, Vector case2) {
-    const Vector a = _mm256_cmpeq_epi8(
-        _mm256_or_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p)), case1), v1);
-    const Vector b = _mm256_cmpeq_epi8(
-        _mm256_or_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(q)), case2), v2);
-    return static_cast<uint32_t>(_mm256_movemask_epi8(_mm256_and_si256(a, b)));
+  static Vector Load(const char* p) { return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p)); }
+  static Vector LoadTable(const uint8_t* table) { return Load(reinterpret_cast<const char*>(table)); }
+  static Vector And(Vector a, Vector b) { return _mm256_and_si256(a, b); }
+  static Vector EqualFolded(Vector text, Vector case_bit, Vector value) {
+    return _mm256_cmpeq_epi8(_mm256_or_si256(text, case_bit), value);
   }
+  static Vector LookUp(Vector low, Vector high, Vector text) {
+    const Vector half = Splat(0x0F);
+    return _mm256_and_si256(_mm256_shuffle_epi8(low, _mm256_and_si256(text, half)),
+                            _mm256_shuffle_epi8(high, _mm256_and_si256(_mm256_srli_epi16(text, 4), half)));
+  }
+  static uint64_t NonZero(Vector v) {
+    return static_cast<uint32_t>(~_mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_setzero_si256())));
+  }
+  static void Store(Vector v, uint8_t* out) { _mm256_storeu_si256(reinterpret_cast<__m256i*>(out), v); }
 };
 #define TRAWL_SIMD 1
 
 #endif
+
+#ifdef TRAWL_SIMD
+// The position of the lowest hit, which is removed from the mask.
+size_t TakeFirst(uint64_t* hits) {
+  const auto at = static_cast<size_t>(std::countr_zero(*hits) / Simd::kBitsPerByte);
+  *hits &= ~(((uint64_t{1} << Simd::kBitsPerByte) - 1) << (at * Simd::kBitsPerByte));
+  return at;
+}
+#endif
+
+bool StartsWith(std::string_view text, std::string_view needle, bool ignore_case) {
+  if (text.size() < needle.size()) return false;
+  if (!ignore_case) return std::memcmp(text.data(), needle.data(), needle.size()) == 0;
+  for (size_t i = 0; i < needle.size(); ++i) {
+    if (FoldAscii(static_cast<unsigned char>(text[i])) != static_cast<unsigned char>(needle[i])) return false;
+  }
+  return true;
+}
 
 }  // namespace
 
@@ -104,13 +141,7 @@ LiteralFinder::LiteralFinder(std::string_view needle, bool ignore_case)
   }
 }
 
-bool LiteralFinder::MatchesAt(const char* p) const {
-  if (!ignore_case_) return std::memcmp(p, needle_.data(), needle_.size()) == 0;
-  for (size_t i = 0; i < needle_.size(); ++i) {
-    if (FoldAscii(static_cast<unsigned char>(p[i])) != static_cast<unsigned char>(needle_[i])) return false;
-  }
-  return true;
-}
+bool LiteralFinder::MatchesAt(const char* p) const { return StartsWith({p, needle_.size()}, needle_, ignore_case_); }
 
 size_t LiteralFinder::FindScalar(std::string_view haystack, size_t from) const {
   if (haystack.size() < needle_.size()) return npos;
@@ -137,11 +168,80 @@ size_t LiteralFinder::Find(std::string_view haystack, size_t from) const {
   // Reading kWidth bytes at offset first_ or second_ stays inside the text as
   // long as all kWidth starting places are valid ones.
   for (; i + Simd::kWidth <= starts; i += Simd::kWidth) {
-    uint64_t hits = Simd::BothMatch(text + i + first_, value1, case1, text + i + second_, value2, case2);
+    uint64_t hits = Simd::NonZero(Simd::And(Simd::EqualFolded(Simd::Load(text + i + first_), case1, value1),
+                                            Simd::EqualFolded(Simd::Load(text + i + second_), case2, value2)));
     while (hits != 0) {
-      const auto at = static_cast<size_t>(std::countr_zero(hits) / Simd::kBitsPerByte);
-      if (MatchesAt(text + i + at)) return i + at;
-      hits &= ~(((uint64_t{1} << Simd::kBitsPerByte) - 1) << (at * Simd::kBitsPerByte));
+      const size_t at = i + TakeFirst(&hits);
+      if (MatchesAt(text + at)) return at;
+    }
+  }
+  return FindScalar(haystack, i);
+#else
+  return FindScalar(haystack, from);
+#endif
+}
+
+MultiLiteralFinder::MultiLiteralFinder(std::vector<std::string> needles, bool ignore_case)
+    : ignore_case_(ignore_case), shortest_(std::numeric_limits<size_t>::max()) {
+  // Neighbours in sorted order share their first characters, so putting them
+  // in the same bucket keeps the other buckets selective.
+  std::sort(needles.begin(), needles.end());
+  for (size_t i = 0; i < needles.size(); ++i) {
+    std::string& needle = needles[i];
+    const size_t bucket = i * kBuckets / needles.size();
+    const auto bit = static_cast<uint8_t>(1u << bucket);
+    for (size_t k = 0; k < kMinLength; ++k) {
+      if (ignore_case) needle[k] = static_cast<char>(FoldAscii(static_cast<unsigned char>(needle[k])));
+      const auto c = static_cast<unsigned char>(needle[k]);
+      for (const unsigned variant : {unsigned{c}, ignore_case && IsLowerLetter(c) ? c & ~0x20u : unsigned{c}}) {
+        for (size_t lane : {0, 16}) {
+          low_[k][lane + (variant & 0x0F)] |= bit;
+          high_[k][lane + (variant >> 4)] |= bit;
+        }
+      }
+    }
+    shortest_ = std::min(shortest_, needle.size());
+    buckets_[bucket].push_back(std::move(needle));
+  }
+}
+
+bool MultiLiteralFinder::AnyInBucketsMatches(uint8_t buckets, std::string_view rest) const {
+  for (; buckets != 0; buckets = static_cast<uint8_t>(buckets & (buckets - 1))) {
+    for (const std::string& needle : buckets_[static_cast<size_t>(std::countr_zero(buckets))]) {
+      if (StartsWith(rest, needle, ignore_case_)) return true;
+    }
+  }
+  return false;
+}
+
+size_t MultiLiteralFinder::FindScalar(std::string_view haystack, size_t from) const {
+  for (size_t i = from; i + shortest_ <= haystack.size(); ++i) {
+    if (AnyInBucketsMatches(0xFF, haystack.substr(i))) return i;
+  }
+  return npos;
+}
+
+size_t MultiLiteralFinder::Find(std::string_view haystack, size_t from) const {
+#ifdef TRAWL_SIMD
+  std::array<Simd::Vector, kMinLength> low;
+  std::array<Simd::Vector, kMinLength> high;
+  for (size_t k = 0; k < kMinLength; ++k) {
+    low[k] = Simd::LoadTable(low_[k].data());
+    high[k] = Simd::LoadTable(high_[k].data());
+  }
+  const char* const text = haystack.data();
+  size_t i = from;
+  for (; i + Simd::kWidth + kMinLength - 1 <= haystack.size(); i += Simd::kWidth) {
+    Simd::Vector buckets = Simd::LookUp(low[0], high[0], Simd::Load(text + i));
+    buckets = Simd::And(buckets, Simd::LookUp(low[1], high[1], Simd::Load(text + i + 1)));
+    buckets = Simd::And(buckets, Simd::LookUp(low[2], high[2], Simd::Load(text + i + 2)));
+    uint64_t hits = Simd::NonZero(buckets);
+    if (hits == 0) continue;
+    std::array<uint8_t, Simd::kWidth> bucket_bits;
+    Simd::Store(buckets, bucket_bits.data());
+    while (hits != 0) {
+      const size_t at = TakeFirst(&hits);
+      if (AnyInBucketsMatches(bucket_bits[at], haystack.substr(i + at))) return i + at;
     }
   }
   return FindScalar(haystack, i);

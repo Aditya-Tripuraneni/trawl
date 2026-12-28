@@ -77,7 +77,7 @@ absl::Status SegmentBuilder::Add(std::string_view repo, std::string_view path,
                                  std::string_view content) {
   if (file_ == nullptr) return absl::FailedPreconditionError("the segment is already finished");
   if (content.size() > kMax32) return absl::InvalidArgumentError(absl::StrCat(path, " is over 4 GiB"));
-  if (docs_.size() >= kMax32 || strings_.size() + repo.size() + path.size() > kMax32) {
+  if (docs_.size() >= kMax32 || chunks_.size() + content.size() / kChunkBytes >= kMax32 - 1 || strings_.size() + repo.size() + path.size() > kMax32) {
     return absl::ResourceExhaustedError("too many files for one segment");
   }
 
@@ -96,15 +96,39 @@ absl::Status SegmentBuilder::Add(std::string_view repo, std::string_view path,
   });
   content_crc_ = absl::ExtendCrc32c(content_crc_, content);
   if (auto s = Write(content); !s.ok()) return s;
-  IndexContent(id, content);
+  AddChunks(id, content);
   return absl::OkStatus();
 }
 
-void SegmentBuilder::IndexContent(uint32_t id, std::string_view content) {
-  if (HasExoticFold(content)) exotic_.push_back(id);
+void SegmentBuilder::AddChunks(uint32_t doc, std::string_view content) {
+  uint32_t first_line = 1;
+  size_t begin = 0;
+  do {
+    size_t end = content.size();
+    if (end - begin > kChunkBytes) {
+      // Cut after the last newline that fits. A line longer than a chunk stays
+      // whole.
+      size_t newline = content.rfind('\n', begin + kChunkBytes - 1);
+      if (newline == std::string_view::npos || newline < begin) newline = content.find('\n', begin);
+      if (newline != std::string_view::npos) end = newline + 1;
+    }
+    const std::string_view text = content.substr(begin, end - begin);
+    const auto id = static_cast<uint32_t>(chunks_.size());
+    chunks_.push_back({.doc = doc,
+                       .begin = static_cast<uint32_t>(begin),
+                       .end = static_cast<uint32_t>(end),
+                       .first_line = first_line});
+    IndexChunk(id, text);
+    first_line += static_cast<uint32_t>(std::count(text.begin(), text.end(), '\n'));
+    begin = end;
+  } while (begin < content.size());
+}
+
+void SegmentBuilder::IndexChunk(uint32_t id, std::string_view text) {
+  if (HasExoticFold(text)) exotic_.push_back(id);
   uint32_t window = 0;
   uint32_t run = 0;  // bytes in the window since the last newline
-  for (const char c : content) {
+  for (const char c : text) {
     if (c == '\n') {
       run = 0;
       continue;
@@ -114,11 +138,11 @@ void SegmentBuilder::IndexContent(uint32_t id, std::string_view content) {
     uint32_t& slot = slot_of_[window];
     if (slot == 0) {
       postings_.emplace_back();
-      last_doc_.push_back(0);
+      last_chunk_.push_back(0);
       slot = static_cast<uint32_t>(postings_.size());
     }
-    if (last_doc_[slot - 1] != id + 1) {
-      last_doc_[slot - 1] = id + 1;
+    if (last_chunk_[slot - 1] != id + 1) {
+      last_chunk_[slot - 1] = id + 1;
       postings_[slot - 1].push_back(id);
     }
   }
@@ -172,6 +196,7 @@ absl::Status SegmentBuilder::Finish() {
 
   for (const auto& [id, bytes] : {
            std::pair{kDocs, AsBytes(docs_)},
+           std::pair{kChunks, AsBytes(chunks_)},
            std::pair{kStrings, std::string_view(strings_)},
            std::pair{kKeys, AsBytes(keys)},
            std::pair{kOffsets, AsBytes(offsets)},
@@ -185,6 +210,7 @@ absl::Status SegmentBuilder::Finish() {
   std::memcpy(header_.magic, kSegmentMagic, sizeof(header_.magic));
   header_.version = kSegmentVersion;
   header_.doc_count = static_cast<uint32_t>(docs_.size());
+  header_.chunk_count = static_cast<uint32_t>(chunks_.size());
   header_.trigram_count = static_cast<uint32_t>(keys.size());
   header_.posting_count = posting_count;
   header_.file_size = written_;

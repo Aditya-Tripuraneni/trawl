@@ -34,7 +34,8 @@ class SegmentBuilder {
   explicit SegmentBuilder(std::string path);
   absl::Status Write(std::string_view bytes);
   absl::Status WriteSection(SectionId id, std::string_view bytes);
-  void IndexContent(uint32_t id, std::string_view content);
+  void AddChunks(uint32_t doc, std::string_view content);
+  void IndexChunk(uint32_t id, std::string_view text);
   uint32_t InternString(std::string_view s);
 
   std::string path_;
@@ -45,13 +46,14 @@ class SegmentBuilder {
   SegmentHeader header_ = {};
 
   std::vector<DocRecord> docs_;
+  std::vector<ChunkRecord> chunks_;
   std::string strings_;
   absl::flat_hash_map<std::string, uint32_t> repo_offsets_;
   std::vector<uint32_t> exotic_;
 
   std::vector<uint32_t> slot_of_;               // trigram -> slot + 1, 0 if unseen
   std::vector<std::vector<uint32_t>> postings_;  // by slot
-  std::vector<uint32_t> last_doc_;               // by slot: last id added + 1
+  std::vector<uint32_t> last_chunk_;             // by slot: last id added + 1
 };
 
 }  // namespace trawl

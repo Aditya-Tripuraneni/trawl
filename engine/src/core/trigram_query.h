@@ -10,7 +10,7 @@
 
 namespace trawl {
 
-// What a file's trigrams must satisfy for the file to possibly match.
+// What a chunk's trigrams must satisfy for a line in it to possibly match.
 struct TrigramQuery {
   enum class Op { kAll, kNone, kAnd, kOr };
 
@@ -31,8 +31,8 @@ struct TrigramQuery {
 };
 
 struct Candidates {
-  bool all = false;            // the index could not narrow the search
-  std::vector<uint32_t> docs;  // sorted; empty if `all`
+  bool all = false;              // the index could not narrow the search
+  std::vector<uint32_t> chunks;  // sorted; empty if `all`
 };
 
 Candidates Evaluate(const TrigramQuery& query, const Segment& segment);

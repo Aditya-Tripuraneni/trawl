@@ -74,3 +74,15 @@ add_executable(server_tests ${TRAWL_SERVER_TESTS})
 target_include_directories(server_tests PRIVATE engine/tests/core)
 target_link_libraries(server_tests PRIVATE trawl_server GTest::gtest_main trawl_warnings)
 gtest_discover_tests(server_tests DISCOVERY_TIMEOUT 60)
+
+find_package(benchmark CONFIG QUIET)
+if(benchmark_FOUND)
+  add_executable(search_bench engine/bench/search_bench.cc)
+  target_link_libraries(search_bench PRIVATE trawl_core benchmark::benchmark trawl_warnings)
+endif()
+
+# Validation against a full scan, and fuzzing: engine/validation, engine/fuzz.
+add_subdirectory(engine/validation)
+if(TRAWL_FUZZ)
+  add_subdirectory(engine/fuzz)
+endif()

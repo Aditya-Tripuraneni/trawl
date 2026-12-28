@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <iterator>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "absl/status/status.h"
@@ -20,10 +22,6 @@ constexpr size_t kBytesPerCheck = size_t{1} << 20;
 constexpr size_t kFilesPerCheck = 256;
 // How many of a file's matching lines are examined for ranking.
 constexpr uint32_t kLinesForRanking = 32;
-
-bool IsWordByte(char c) {
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-}
 
 absl::StatusOr<std::unique_ptr<RE2>> CompileFilter(std::string_view name, const std::string& pattern) {
   if (pattern.empty()) return nullptr;
@@ -94,19 +92,41 @@ bool LooksLikeDefinition(std::string_view line, ByteRange r) {
   return starts_at_margin && takes_arguments && r.begin > 0 && !is_use;
 }
 
+// The chunks that have to be searched.
+class ChunkList {
+ public:
+  ChunkList(const Segment& segment, Candidates candidates)
+      : all_(candidates.all), count_(all_ ? segment.chunk_count() : candidates.chunks.size()),
+        chunks_(std::move(candidates.chunks)) {}
+
+  size_t size() const { return count_; }
+  uint32_t operator[](size_t i) const { return all_ ? static_cast<uint32_t>(i) : chunks_[i]; }
+
+ private:
+  bool all_;
+  size_t count_;
+  std::vector<uint32_t> chunks_;
+};
+
 struct Hit {
   uint32_t doc;
   uint32_t lines;
   double score;
+  size_t first_chunk;  // the file's part of the ChunkList
+  size_t last_chunk;   // one past the end
 };
 
 // Adds up to a score whose parts are easy to explain: a definition beats a
 // match in the file name, which beats a whole word. Short paths break ties.
 class Ranker {
  public:
-  void See(std::string_view line, ByteRange r) {
-    whole_word_ |= IsWholeWord(line, r);
-    if (!definition_ && IsWholeWord(line, r)) definition_ = LooksLikeDefinition(line, r);
+  void See(std::string_view line, const LineMatcher& matcher) {
+    if (definition_ || lines_seen_ == kLinesForRanking) return;
+    ++lines_seen_;
+    const auto r = matcher.FindInLine(line);
+    if (!r || !IsWholeWord(line, *r)) return;
+    whole_word_ = true;
+    definition_ = LooksLikeDefinition(line, *r);
   }
 
   double Score(const DocView& doc, const LineMatcher& matcher) const {
@@ -119,6 +139,7 @@ class Ranker {
   }
 
  private:
+  uint32_t lines_seen_ = 0;
   bool whole_word_ = false;
   bool definition_ = false;
 };
@@ -147,26 +168,6 @@ LineMatch RenderLine(std::string_view line, uint32_t number, const LineMatcher& 
   return out;
 }
 
-FileMatch RenderFile(const Hit& hit, const DocView& doc, bool exotic, const LineMatcher& matcher, uint32_t max_lines) {
-  FileMatch out{.doc = hit.doc,
-                .repo = std::string(doc.repo),
-                .path = std::string(doc.path),
-                .matching_lines = hit.lines,
-                .score = hit.score,
-                .lines = {}};
-  if (max_lines == 0) return out;
-  uint32_t number = 1;
-  size_t counted_to = 0;
-  matcher.ForEachLine(doc.content, exotic, [&](const LineMatcher::Hit& h) {
-    number += static_cast<uint32_t>(
-        std::count(doc.content.begin() + counted_to, doc.content.begin() + h.line_begin, '\n'));
-    counted_to = h.line_begin;
-    out.lines.push_back(RenderLine(doc.content.substr(h.line_begin, h.line_end - h.line_begin), number, matcher));
-    return out.lines.size() < max_lines;
-  });
-  return out;
-}
-
 // Roughly what a file adds to the size of a response.
 size_t RenderedBytes(const FileMatch& file) {
   size_t bytes = file.repo.size() + file.path.size() + 32;
@@ -174,19 +175,139 @@ size_t RenderedBytes(const FileMatch& file) {
   return bytes;
 }
 
-// The files the index could not rule out, including those whose case folding
-// the index does not cover.
-Candidates FindCandidates(const Segment& segment, const Plan& plan) {
-  Candidates candidates = Evaluate(plan.query, segment);
-  const auto exotic = segment.exotic_docs();
-  if (candidates.all || !plan.folds_case || exotic.empty()) return candidates;
-  std::vector<uint32_t> merged;
-  merged.reserve(candidates.docs.size() + exotic.size());
-  std::set_union(candidates.docs.begin(), candidates.docs.end(), exotic.begin(), exotic.end(),
-                 std::back_inserter(merged));
-  candidates.docs = std::move(merged);
-  return candidates;
-}
+// One search, holding what its steps share.
+class Searcher {
+ public:
+  Searcher(const Segment& segment, const SearchOptions& options, const LineMatcher& matcher, FileFilter filter,
+           const std::function<bool()>& cancelled)
+      : segment_(segment), options_(options), matcher_(matcher), filter_(std::move(filter)), cancelled_(cancelled),
+        chunks_(segment, FindCandidates()) {}
+
+  absl::StatusOr<SearchResult> Run() {
+    if (auto s = FindHits(); !s.ok()) return s;
+    KeepBest();
+    if (auto s = Render(); !s.ok()) return s;
+    return std::move(result_);
+  }
+
+ private:
+  // The chunks the index could not rule out, including those whose case
+  // folding the index does not cover.
+  Candidates FindCandidates() const {
+    Candidates candidates = Evaluate(matcher_.plan().query, segment_);
+    const auto exotic = segment_.exotic_chunks();
+    if (candidates.all || !matcher_.plan().folds_case || exotic.empty()) return candidates;
+    std::vector<uint32_t> merged;
+    merged.reserve(candidates.chunks.size() + exotic.size());
+    std::set_union(candidates.chunks.begin(), candidates.chunks.end(), exotic.begin(), exotic.end(),
+                   std::back_inserter(merged));
+    candidates.chunks = std::move(merged);
+    return candidates;
+  }
+
+  bool IsExotic(uint32_t chunk) const {
+    const auto exotic = segment_.exotic_chunks();
+    return std::binary_search(exotic.begin(), exotic.end(), chunk);
+  }
+
+  absl::Status FindHits() {
+    size_t unchecked_bytes = kBytesPerCheck;  // check before the first file
+    size_t unchecked_files = 0;
+    for (size_t i = 0; i < chunks_.size();) {
+      if (unchecked_bytes >= kBytesPerCheck || unchecked_files >= kFilesPerCheck) {
+        unchecked_bytes = unchecked_files = 0;
+        if (cancelled_ && cancelled_()) return absl::CancelledError("the search was cancelled");
+        if (options_.stop_at && std::chrono::steady_clock::now() >= *options_.stop_at) {
+          result_.incomplete = true;
+          return absl::OkStatus();
+        }
+      }
+      if (chunks_[i] >= segment_.chunk_count()) break;
+      const uint32_t id = segment_.chunk(chunks_[i]).doc;
+      const DocView doc = segment_.doc(id);
+      const bool accepted = filter_.Accepts(doc);
+      ++unchecked_files;
+
+      Hit hit{.doc = id, .lines = 0, .score = 0, .first_chunk = i, .last_chunk = i};
+      Ranker ranker;
+      for (; i < chunks_.size() && chunks_[i] < segment_.chunk_count(); ++i) {
+        const ChunkRecord& chunk = segment_.chunk(chunks_[i]);
+        if (chunk.doc != id) break;
+        if (!accepted) continue;
+        const std::string_view text = doc.content.substr(chunk.begin, chunk.end - chunk.begin);
+        unchecked_bytes += text.size();
+        matcher_.ForEachLine(text, IsExotic(chunks_[i]), [&](size_t begin, size_t end) {
+          ++hit.lines;
+          ranker.See(text.substr(begin, end - begin), matcher_);
+          return true;
+        });
+      }
+      hit.last_chunk = i;
+      result_.files_scanned += accepted;
+      if (hit.lines == 0) continue;
+      hit.score = ranker.Score(doc, matcher_);
+      result_.lines_matched += hit.lines;
+      ++result_.files_matched;
+      hits_.push_back(hit);
+    }
+    return absl::OkStatus();
+  }
+
+  void KeepBest() {
+    const auto better = [&](const Hit& a, const Hit& b) {
+      if (a.score != b.score) return a.score > b.score;
+      const DocView x = segment_.doc(a.doc);
+      const DocView y = segment_.doc(b.doc);
+      return std::tie(x.repo, x.path) < std::tie(y.repo, y.path);
+    };
+    const size_t keep = std::min<size_t>(options_.max_files, hits_.size());
+    std::partial_sort(hits_.begin(), hits_.begin() + static_cast<ptrdiff_t>(keep), hits_.end(), better);
+    hits_.resize(keep);
+  }
+
+  absl::Status Render() {
+    result_.files.reserve(hits_.size());
+    size_t rendered = 0;
+    for (const Hit& hit : hits_) {
+      if (cancelled_ && cancelled_()) return absl::CancelledError("the search was cancelled");
+      result_.files.push_back(RenderFile(hit, rendered < kMaxRenderedBytes ? options_.max_lines_per_file : 0));
+      rendered += RenderedBytes(result_.files.back());
+    }
+    return absl::OkStatus();
+  }
+
+  FileMatch RenderFile(const Hit& hit, uint32_t max_lines) const {
+    const DocView doc = segment_.doc(hit.doc);
+    FileMatch out{.doc = hit.doc,
+                  .repo = std::string(doc.repo),
+                  .path = std::string(doc.path),
+                  .matching_lines = hit.lines,
+                  .score = hit.score,
+                  .lines = {}};
+    for (size_t i = hit.first_chunk; i < hit.last_chunk && out.lines.size() < max_lines; ++i) {
+      const ChunkRecord& chunk = segment_.chunk(chunks_[i]);
+      const std::string_view text = doc.content.substr(chunk.begin, chunk.end - chunk.begin);
+      uint32_t number = chunk.first_line;
+      size_t counted_to = 0;
+      matcher_.ForEachLine(text, IsExotic(chunks_[i]), [&](size_t begin, size_t end) {
+        number += static_cast<uint32_t>(std::count(text.begin() + counted_to, text.begin() + begin, '\n'));
+        counted_to = begin;
+        out.lines.push_back(RenderLine(text.substr(begin, end - begin), number, matcher_));
+        return out.lines.size() < max_lines;
+      });
+    }
+    return out;
+  }
+
+  const Segment& segment_;
+  const SearchOptions& options_;
+  const LineMatcher& matcher_;
+  FileFilter filter_;
+  const std::function<bool()>& cancelled_;
+  const ChunkList chunks_;
+  std::vector<Hit> hits_;
+  SearchResult result_;
+};
 
 }  // namespace
 
@@ -196,67 +317,7 @@ absl::StatusOr<SearchResult> Search(const Segment& segment, const SearchOptions&
   if (!matcher.ok()) return matcher.status();
   auto filter = FileFilter::Create(options);
   if (!filter.ok()) return filter.status();
-
-  const Candidates candidates = FindCandidates(segment, (*matcher)->plan());
-  const size_t candidate_count = candidates.all ? segment.doc_count() : candidates.docs.size();
-  const auto exotic_docs = segment.exotic_docs();
-  const auto is_exotic = [&](uint32_t doc) {
-    return std::binary_search(exotic_docs.begin(), exotic_docs.end(), doc);
-  };
-
-  SearchResult result;
-  std::vector<Hit> hits;
-  size_t unchecked_bytes = kBytesPerCheck;  // check before the first file
-  size_t unchecked_files = 0;
-  for (size_t i = 0; i < candidate_count; ++i) {
-    if (unchecked_bytes >= kBytesPerCheck || unchecked_files >= kFilesPerCheck) {
-      unchecked_bytes = unchecked_files = 0;
-      if (cancelled && cancelled()) return absl::CancelledError("the search was cancelled");
-      if (options.stop_at && std::chrono::steady_clock::now() >= *options.stop_at) {
-        result.incomplete = true;
-        break;
-      }
-    }
-    const uint32_t id = candidates.all ? static_cast<uint32_t>(i) : candidates.docs[i];
-    if (id >= segment.doc_count()) break;
-    const DocView doc = segment.doc(id);
-    ++unchecked_files;
-    if (!filter->Accepts(doc)) continue;
-    unchecked_bytes += doc.content.size();
-    ++result.files_scanned;
-
-    uint32_t lines = 0;
-    Ranker ranker;
-    (*matcher)->ForEachLine(doc.content, is_exotic(id), [&](const LineMatcher::Hit& h) {
-      if (++lines <= kLinesForRanking) {
-        ranker.See(doc.content.substr(h.line_begin, h.line_end - h.line_begin), h.first);
-      }
-      return true;
-    });
-    if (lines == 0) continue;
-    result.lines_matched += lines;
-    hits.push_back({.doc = id, .lines = lines, .score = ranker.Score(doc, **matcher)});
-  }
-  result.files_matched = hits.size();
-
-  const auto better = [&](const Hit& a, const Hit& b) {
-    if (a.score != b.score) return a.score > b.score;
-    const DocView x = segment.doc(a.doc);
-    const DocView y = segment.doc(b.doc);
-    return std::tie(x.repo, x.path) < std::tie(y.repo, y.path);
-  };
-  const size_t keep = std::min<size_t>(options.max_files, hits.size());
-  std::partial_sort(hits.begin(), hits.begin() + static_cast<ptrdiff_t>(keep), hits.end(), better);
-  hits.resize(keep);
-  result.files.reserve(keep);
-  size_t rendered = 0;
-  for (const Hit& hit : hits) {
-    if (cancelled && cancelled()) return absl::CancelledError("the search was cancelled");
-    const uint32_t max_lines = rendered < kMaxRenderedBytes ? options.max_lines_per_file : 0;
-    result.files.push_back(RenderFile(hit, segment.doc(hit.doc), is_exotic(hit.doc), **matcher, max_lines));
-    rendered += RenderedBytes(result.files.back());
-  }
-  return result;
+  return Searcher(segment, options, **matcher, *std::move(filter), cancelled).Run();
 }
 
 }  // namespace trawl

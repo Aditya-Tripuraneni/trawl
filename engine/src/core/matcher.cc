@@ -7,11 +7,6 @@
 
 namespace trawl {
 
-std::string_view WithoutFinalNewline(std::string_view content) {
-  if (content.ends_with('\n')) content.remove_suffix(1);
-  return content;
-}
-
 absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOptions& options) {
   if (options.pattern.empty()) return absl::InvalidArgumentError("the pattern is empty");
   if (options.pattern.size() > kMaxPatternBytes) {
@@ -28,9 +23,9 @@ absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOpt
 
   Plan plan = MakePlan(options.pattern, {.literal = options.literal, .ignore_case = options.ignore_case});
   if (!options.literal && !plan.line_by_line) {
-    // Makes "^" and "$" match at every line when a whole file is searched at
-    // once. The pattern was checked on its own first, so that a stray ")"
-    // cannot pair up with anything added here.
+    // Makes "^" and "$" match at every line when many are searched at once.
+    // The pattern was checked on its own first, so that a stray ")" cannot
+    // pair up with anything added here.
     regex = std::make_unique<RE2>(absl::StrCat("(?m)", options.pattern), re2_options);
     if (!regex->ok()) return absl::InvalidArgumentError(absl::StrCat("bad pattern: ", regex->error()));
   }
@@ -38,17 +33,73 @@ absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOpt
 }
 
 LineMatcher::LineMatcher(Plan plan, std::unique_ptr<RE2> regex) : plan_(std::move(plan)), regex_(std::move(regex)) {
-  const RequiredLiteral& literal = plan_.literal;
-  if (!literal.empty()) finder_.emplace(literal.text, literal.ignore_case);
-  if (literal.is_whole && !literal.empty()) {
+  const RequiredLiterals& literals = plan_.literals;
+  // Shorter strings are on so many lines that starting RE2 for each of them
+  // takes longer than running it over everything.
+  constexpr size_t kMinUseful = 3;
+  static_assert(kMinUseful >= MultiLiteralFinder::kMinLength);
+  if (literals.is_whole) {
+    one_literal_.emplace(literals.any_of[0], literals.ignore_case);
     strategy_ = Strategy::kLiteral;
-  } else if (finder_) {
-    strategy_ = Strategy::kLiteralThenRegex;
-  } else if (plan_.line_by_line) {
-    strategy_ = Strategy::kLineByLine;
+  } else if (literals.ShortestLength() >= kMinUseful) {
+    if (literals.any_of.size() == 1) {
+      one_literal_.emplace(literals.any_of[0], literals.ignore_case);
+    } else {
+      many_literals_.emplace(literals.any_of, literals.ignore_case);
+    }
+    strategy_ = Strategy::kLiteralFirst;
   } else {
-    strategy_ = Strategy::kWholeFile;
+    strategy_ = plan_.line_by_line ? Strategy::kLineByLine : Strategy::kWholeText;
   }
+}
+
+LineMatcher::Strategy LineMatcher::StrategyFor(bool exotic) const {
+  // The literal finders fold only ASCII letters, which is not enough here.
+  if (exotic && plan_.folds_case) return plan_.line_by_line ? Strategy::kLineByLine : Strategy::kWholeText;
+  return strategy_;
+}
+
+size_t LineMatcher::FindCandidate(Strategy strategy, std::string_view text, size_t from) const {
+  switch (strategy) {
+    case Strategy::kLiteral: {
+      size_t at = one_literal_->Find(text, from);
+      while (at != npos && !EdgesHold(text, at, at + one_literal_->size())) at = one_literal_->Find(text, at + 1);
+      return at;
+    }
+    case Strategy::kLiteralFirst:
+      return one_literal_ ? one_literal_->Find(text, from) : many_literals_->Find(text, from);
+    case Strategy::kWholeText: {
+      absl::string_view match;
+      if (!regex_->Match(text, from, text.size(), RE2::UNANCHORED, &match, 1)) return npos;
+      return static_cast<size_t>(match.data() - text.data());
+    }
+    case Strategy::kLineByLine:
+      return from;
+  }
+  return npos;
+}
+
+bool LineMatcher::EdgesHold(std::string_view text, size_t begin, size_t end) const {
+  const auto holds = [](Edge edge, bool at_text_edge, char outside, char inside) {
+    switch (edge) {
+      case Edge::kNone:
+        return true;
+      case Edge::kLineEdge:
+        return at_text_edge || outside == '\n';
+      case Edge::kWordBoundary:
+        return IsWordByte(inside) != (!at_text_edge && IsWordByte(outside));
+    }
+    return false;
+  };
+  const bool at_start = begin == 0;
+  const bool at_end = end == text.size();
+  return holds(plan_.literals.before, at_start, at_start ? '\0' : text[begin - 1], text[begin]) &&
+         holds(plan_.literals.after, at_end, at_end ? '\0' : text[end], text[end - 1]);
+}
+
+bool LineMatcher::Matches(std::string_view line) const {
+  // Asking only whether there is a match spares RE2 finding out where.
+  return regex_->Match(line, 0, line.size(), RE2::UNANCHORED, nullptr, 0);
 }
 
 std::optional<ByteRange> LineMatcher::FindInLine(std::string_view line, size_t from) const {

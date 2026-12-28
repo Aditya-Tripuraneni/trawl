@@ -1,18 +1,20 @@
-// Finds the matching lines of one file.
+// Finds the matching lines of a piece of text.
 //
-// There are four ways to do it, and the plan decides which is safe. From
+// There are several ways to do it, and the plan decides which are safe. From
 // fastest to slowest:
 //
-//   the pattern is a fixed string     look for the string, no regex engine
-//   every match contains a string     look for the string, then run RE2 on
-//                                     just the lines that have it
-//   neither                           run RE2 over the whole file at once
-//   the pattern cares about the       run RE2 on every line separately
-//   edges of the text
+//   kLiteral        The pattern is a fixed string, perhaps with word or line
+//                   boundaries. Look for it; no regex engine needed.
+//   kLiteralFirst   Every match contains one of a few strings. Look for those,
+//                   then run RE2 on just the lines that have one.
+//   kWholeText      Run RE2 over all of the text at once.
+//   kLineByLine     Run RE2 on every line separately. Needed when the pattern
+//                   can tell a line from a text.
 //
-// All four give the answer that the last one defines.
+// All of them give the answer that the last one defines.
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -25,23 +27,19 @@
 
 namespace trawl {
 
-// The lines of a text, where a trailing newline does not start another line.
-std::string_view WithoutFinalNewline(std::string_view content);
+inline bool IsWordByte(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
 
 class LineMatcher {
  public:
   static absl::StatusOr<std::unique_ptr<LineMatcher>> Create(const SearchOptions& options);
 
-  struct Hit {
-    size_t line_begin;
-    size_t line_end;  // without the newline
-    ByteRange first;  // the first match, relative to line_begin
-  };
-
-  // Calls `visit(const Hit&)` for each matching line in order, until it
-  // returns false. `exotic` says that the file is in Segment::exotic_docs().
+  // Calls `visit(begin, end)` with the bounds of each matching line, without
+  // its newline, in order, until it returns false. `text` must consist of
+  // whole lines. `exotic` says that it is in Segment::exotic_chunks().
   template <typename Visit>
-  void ForEachLine(std::string_view content, bool exotic, Visit visit) const;
+  void ForEachLine(std::string_view text, bool exotic, Visit visit) const;
 
   // The first match within a single line, at or after `from`.
   std::optional<ByteRange> FindInLine(std::string_view line, size_t from = 0) const;
@@ -49,59 +47,44 @@ class LineMatcher {
   const Plan& plan() const { return plan_; }
 
  private:
-  enum class Strategy { kLiteral, kLiteralThenRegex, kWholeFile, kLineByLine };
+  enum class Strategy { kLiteral, kLiteralFirst, kWholeText, kLineByLine };
 
   LineMatcher(Plan plan, std::unique_ptr<RE2> regex);
 
+  Strategy StrategyFor(bool exotic) const;
+  // A place in the next line that may match, or npos if there is none.
+  size_t FindCandidate(Strategy strategy, std::string_view text, size_t from) const;
+  bool EdgesHold(std::string_view text, size_t begin, size_t end) const;
+  bool Matches(std::string_view line) const;
+
+  static constexpr size_t npos = std::string_view::npos;
+
   Plan plan_;
   std::unique_ptr<RE2> regex_;
-  std::optional<LiteralFinder> finder_;
+  std::optional<LiteralFinder> one_literal_;
+  std::optional<MultiLiteralFinder> many_literals_;
   Strategy strategy_;
 };
 
 template <typename Visit>
-void LineMatcher::ForEachLine(std::string_view content, bool exotic, Visit visit) const {
-  if (content.empty()) return;
-  const std::string_view text = WithoutFinalNewline(content);
-  Strategy strategy = strategy_;
-  // The literal finder folds only ASCII letters, which is not enough here.
-  if (exotic && plan_.folds_case) {
-    strategy = plan_.line_by_line ? Strategy::kLineByLine : Strategy::kWholeFile;
-  }
+void LineMatcher::ForEachLine(std::string_view text, bool exotic, Visit visit) const {
+  if (text.empty()) return;
+  // A final newline ends the last line rather than starting another.
+  if (text.ends_with('\n')) text.remove_suffix(1);
 
-  for (size_t pos = 0; pos <= text.size();) {
-    size_t at = pos;  // somewhere in the next line worth looking at
-    ByteRange found{0, 0};
-    bool confirmed = false;
-    if (strategy == Strategy::kLiteral || strategy == Strategy::kLiteralThenRegex) {
-      at = finder_->Find(text, pos);
-      if (at == LiteralFinder::npos) return;
-    } else if (strategy == Strategy::kWholeFile) {
-      absl::string_view match;
-      if (!regex_->Match(text, pos, text.size(), RE2::UNANCHORED, &match, 1)) return;
-      at = static_cast<size_t>(match.data() - text.data());
-      found = {0, static_cast<uint32_t>(match.size())};
-      confirmed = true;
-    }
-
-    // `pos` is always the start of a line, so the search back stops there.
+  const Strategy strategy = StrategyFor(exotic);
+  const bool confirm = strategy == Strategy::kLiteralFirst || strategy == Strategy::kLineByLine;
+  for (size_t line = 0; line <= text.size();) {
+    const size_t at = FindCandidate(strategy, text, line);
+    if (at == npos) return;
     size_t begin = at;
-    while (begin > pos && text[begin - 1] != '\n') --begin;
+    while (begin > line && text[begin - 1] != '\n') --begin;
     size_t end = text.find('\n', at);
-    if (end == std::string_view::npos) end = text.size();
-
-    if (strategy == Strategy::kLiteral) {
-      found = {static_cast<uint32_t>(at - begin), static_cast<uint32_t>(at - begin + finder_->size())};
-      confirmed = true;
-    } else if (strategy == Strategy::kWholeFile) {
-      const auto offset = static_cast<uint32_t>(at - begin);
-      found = {offset, offset + found.end};
-    } else if (const auto match = FindInLine(text.substr(begin, end - begin))) {
-      found = *match;
-      confirmed = true;
+    if (end == npos) end = text.size();
+    if (!confirm || Matches(text.substr(begin, end - begin))) {
+      if (!visit(begin, end)) return;
     }
-    if (confirmed && !visit(Hit{.line_begin = begin, .line_end = end, .first = found})) return;
-    pos = end + 1;
+    line = end + 1;
   }
 }
 

@@ -1,5 +1,6 @@
 #include "core/segment.h"
 
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <random>
@@ -82,9 +83,45 @@ TEST(Segment, RecordsFilesWithExoticCaseFolds) {
   TempDir dir;
   auto segment = BuildAndOpen(
       dir, {{"r", "a", "plain"}, {"r", "b", "300 \xE2\x84\xAA"}, {"r", "c", "\xC5\xBF"}, {"r", "d", "\xC3\xA9"}});
-  ASSERT_EQ(segment->exotic_docs().size(), 2u);
-  EXPECT_EQ(segment->exotic_docs()[0], 1u);
-  EXPECT_EQ(segment->exotic_docs()[1], 2u);
+  ASSERT_EQ(segment->exotic_chunks().size(), 2u);
+  EXPECT_EQ(segment->exotic_chunks()[0], 1u);
+  EXPECT_EQ(segment->exotic_chunks()[1], 2u);
+}
+
+TEST(Segment, ChunksAreWholeLinesAndCoverTheFile) {
+  std::string lines;
+  for (int i = 0; i < 20000; ++i) lines += "line " + std::to_string(i) + "\n";
+  const std::string long_line(3 * kChunkBytes, 'x');
+  const std::vector<Doc> docs = {
+      {"r", "empty", ""},
+      {"r", "lines", lines},
+      {"r", "no final newline", lines + "end"},
+      {"r", "one long line", long_line},
+      {"r", "long line in between", "a\n" + long_line + "\nb\n"},
+      {"r", "newlines", std::string(2 * kChunkBytes + 5, '\n')},
+      {"r", "exact", std::string(kChunkBytes - 1, 'x') + "\n"},
+  };
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, docs);
+  uint32_t id = 0;
+  for (uint32_t doc = 0; doc < docs.size(); ++doc) {
+    const std::string& content = docs[doc].content;
+    uint32_t begin = 0;
+    uint32_t line = 1;
+    do {
+      ASSERT_LT(id, segment->chunk_count());
+      const ChunkRecord& c = segment->chunk(id++);
+      ASSERT_EQ(c.doc, doc);
+      ASSERT_EQ(c.begin, begin);
+      ASSERT_EQ(c.first_line, line);
+      const std::string text = content.substr(c.begin, c.end - c.begin);
+      ASSERT_TRUE(c.end == content.size() || text.back() == '\n');
+      ASSERT_TRUE(text.size() <= kChunkBytes || text.find('\n') >= text.size() - 1) << "only a long line is over size";
+      line += static_cast<uint32_t>(std::count(text.begin(), text.end(), '\n'));
+      begin = c.end;
+    } while (begin < content.size());
+  }
+  EXPECT_EQ(id, segment->chunk_count());
 }
 
 TEST(Segment, EmptyCorpus) {

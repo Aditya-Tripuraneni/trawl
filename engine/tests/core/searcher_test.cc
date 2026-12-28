@@ -113,6 +113,18 @@ TEST(Searcher, KelvinSign) {
   }
 }
 
+TEST(Searcher, SyntaxThatOnlyLooksLikeARepetitionOrNamedClass) {
+  TempDir dir;
+  const std::vector<Doc> docs = {
+      {"r", "a", "abc{02}d\n"}, {"r", "b", "abccd\n"},     {"r", "c", "abc\n"},
+      {"r", "d", "abc{01}\n"},  {"r", "e", "ab\n"},        {"r", "f", "abc{00}\n"},
+      {"r", "g", "abc{2,03}d\n"}, {"r", "h", "[a\n"},      {"r", "i", "b]cde\n"}};
+  auto segment = BuildAndOpen(dir, docs);
+  for (const char* p : {"abc{02}d", "abc{01}", "abc{00}", "abc{2,03}d", "abc{0}", "[[:]a|b]cde"}) {
+    ExpectSameAsFullScan(*segment, docs, Everything(p));
+  }
+}
+
 TEST(Searcher, NothingMatchesANewline) {
   TempDir dir;
   const std::vector<Doc> docs = {{"r", "a", "ab\ncd\nabcd\n"}};

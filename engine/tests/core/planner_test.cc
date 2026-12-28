@@ -69,17 +69,35 @@ TEST(Planner, CaseFolding) {
 
 TEST(Planner, RequiredLiteral) {
   const auto literal = [](std::string_view p, PlanOptions o = {}) {
-    const RequiredLiteral l = MakePlan(p, o).literal;
-    return l.text + (l.ignore_case ? "/i" : "") + (l.is_whole ? "/whole" : "");
+    const RequiredLiterals l = MakePlan(p, o).literals;
+    std::string out;
+    for (const std::string& s : l.any_of) out += (out.empty() ? "" : "|") + s;
+    static constexpr const char* kEdges[] = {"", "b", "l"};
+    if (l.before != Edge::kNone) out = std::string(kEdges[static_cast<int>(l.before)]) + "<" + out;
+    if (l.after != Edge::kNone) out += std::string(">") + kEdges[static_cast<int>(l.after)];
+    return out + (l.ignore_case ? "/i" : "") + (l.is_whole ? "/whole" : "");
   };
   EXPECT_EQ(literal("Hello"), "Hello/whole");
   EXPECT_EQ(literal("Hello", {.ignore_case = true}), "hello/i/whole");
   EXPECT_EQ(literal("a.b", {.literal = true}), "a.b/whole");
   EXPECT_EQ(literal("(Hel)(lo)"), "Hello/whole");
   EXPECT_EQ(literal("foo.*barbaz"), "barbaz");
-  EXPECT_EQ(literal("\\bfoo\\b"), "foo") << "the boundaries still need checking";
-  EXPECT_EQ(literal("^foo"), "foo");
-  EXPECT_EQ(literal("foo|bar"), "");
+  EXPECT_EQ(literal("\\bfoo\\b"), "b<foo>b/whole");
+  EXPECT_EQ(literal("^foo"), "l<foo/whole");
+  EXPECT_EQ(literal("(^)(foo)($)"), "l<foo>l/whole");
+  EXPECT_EQ(literal("\\bfoo.*"), "foo");
+  EXPECT_EQ(literal("fo\\bo"), "foo") << "an edge in the middle cannot be expressed";
+  EXPECT_EQ(literal("foo^"), "foo");
+  EXPECT_EQ(literal("$foo"), "foo");
+  EXPECT_EQ(literal("^\\bfoo"), "foo");
+  EXPECT_EQ(literal("foo\\B"), "foo");
+  EXPECT_EQ(literal("\\b"), "");
+  EXPECT_EQ(literal("foo|bar"), "bar|foo");
+  EXPECT_EQ(literal("(kmalloc|kzalloc|vmalloc)\\("), "kmalloc|kzalloc|vmalloc");
+  EXPECT_EQ(literal("foo|xfoo|ba.*r"), "ba|foo");
+  EXPECT_EQ(literal("foo|[a-z]+"), "");
+  EXPECT_EQ(literal("Foo|(?i:bar)"), "bar|foo/i");
+  EXPECT_EQ(literal("(abcd|efgh).*xyz"), "abcd|efgh");
   EXPECT_EQ(literal("(foo)?ba"), "ba");
   EXPECT_EQ(literal("(foo)+"), "foo");
   EXPECT_EQ(literal("Foo(?i)Bar"), "foobar/i") << "weaker than the pattern, so not whole";

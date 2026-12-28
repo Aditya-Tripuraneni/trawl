@@ -3,13 +3,20 @@
 //   header    magic, version, counts, and {offset, length, CRC32C} per section
 //   contents  the raw bytes of every file, back to back
 //   docs      one DocRecord per file
+//   chunks    one ChunkRecord per chunk
 //   strings   repository names and paths
 //   keys      sorted trigrams
 //   offsets   where each trigram's posting list starts (one extra at the end)
 //   counts    how many ids each list holds
 //   postings  the encoded lists
-//   exotic    ids of files holding a non-ASCII character that case-folds to an
+//   exotic    ids of chunks holding a non-ASCII character that case-folds to an
 //             ASCII letter (see planner.h)
+//
+// Posting lists hold chunk ids, not file ids. A chunk is a run of whole lines,
+// about kChunkBytes long, and most files are a single one. A match never spans
+// lines, so it lies within one chunk, and that is all of a large file that has
+// to be read. Without chunks, the few huge files in a codebase contain almost
+// every trigram between them and get scanned from end to end by every search.
 //
 // Open() checks every checksum and every offset, so a damaged file is refused
 // up front and the read path needs no further validation.
@@ -38,6 +45,7 @@ inline constexpr uint32_t kSegmentVersion = 1;
 enum SectionId : uint32_t {
   kContents,
   kDocs,
+  kChunks,
   kStrings,
   kKeys,
   kOffsets,
@@ -59,14 +67,14 @@ struct SegmentHeader {
   uint32_t version;
   uint32_t doc_count;
   uint32_t trigram_count;
-  uint32_t reserved;
+  uint32_t chunk_count;
   uint64_t posting_count;
   uint64_t file_size;
   SectionEntry sections[kSectionCount];
   uint32_t reserved2;
   uint32_t header_crc;  // covers everything before it
 };
-static_assert(sizeof(SegmentHeader) == 240);
+static_assert(sizeof(SegmentHeader) == 264);
 
 struct DocRecord {
   uint64_t content_offset;
@@ -78,6 +86,16 @@ struct DocRecord {
   uint32_t reserved;
 };
 static_assert(sizeof(DocRecord) == 32);
+
+inline constexpr uint32_t kChunkBytes = 32 << 10;
+
+struct ChunkRecord {
+  uint32_t doc;
+  uint32_t begin;  // offsets into the file
+  uint32_t end;
+  uint32_t first_line;  // the number of its first line, from 1
+};
+static_assert(sizeof(ChunkRecord) == 16);
 
 inline constexpr uint64_t PadTo8(uint64_t n) { return (n + 7) & ~uint64_t{7}; }
 
@@ -93,6 +111,7 @@ struct SegmentStats {
   uint64_t posting_bytes;
   uint64_t posting_count;
   uint32_t doc_count;
+  uint32_t chunk_count;
   uint32_t trigram_count;
   // Everything except the file contents themselves.
   uint64_t index_bytes() const { return file_bytes - content_bytes; }
@@ -108,12 +127,16 @@ class Segment {
   uint32_t doc_count() const { return header_->doc_count; }
   DocView doc(uint32_t id) const;
 
-  // The files containing a trigram, or nullopt if none do.
+  // Every file has at least one chunk. Chunks are ordered by file.
+  uint32_t chunk_count() const { return header_->chunk_count; }
+  const ChunkRecord& chunk(uint32_t id) const { return chunks_[id]; }
+
+  // The chunks containing a trigram, or nullopt if none do.
   std::optional<PostingCursor> Find(uint32_t trigram) const;
   // The length of that list, without setting up a cursor.
   uint32_t Frequency(uint32_t trigram) const;
 
-  std::span<const uint32_t> exotic_docs() const { return exotic_; }
+  std::span<const uint32_t> exotic_chunks() const { return exotic_; }
   SegmentStats stats() const;
 
  private:
@@ -127,6 +150,7 @@ class Segment {
   size_t size_;
   const SegmentHeader* header_ = nullptr;
   std::span<const DocRecord> docs_;
+  std::span<const ChunkRecord> chunks_;
   std::span<const uint32_t> keys_;
   std::span<const uint64_t> offsets_;
   std::span<const uint32_t> counts_;

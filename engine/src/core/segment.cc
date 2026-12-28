@@ -80,6 +80,7 @@ absl::Status Segment::Validate() {
   if (expected_offset != size_) return absl::DataLossError("bad section layout");
 
   docs_ = SectionAs<DocRecord>(kDocs);
+  chunks_ = SectionAs<ChunkRecord>(kChunks);
   keys_ = SectionAs<uint32_t>(kKeys);
   offsets_ = SectionAs<uint64_t>(kOffsets);
   counts_ = SectionAs<uint32_t>(kCounts);
@@ -88,7 +89,7 @@ absl::Status Segment::Validate() {
   // The checksums rule out accidents. These checks also keep a file written by
   // a buggy builder from sending the reader out of bounds.
   const uint64_t trigrams = header_->trigram_count;
-  if (docs_.size() != header_->doc_count || keys_.size() != trigrams ||
+  if (docs_.size() != header_->doc_count || chunks_.size() != header_->chunk_count || keys_.size() != trigrams ||
       counts_.size() != trigrams || offsets_.size() != trigrams + 1) {
     return absl::DataLossError("inconsistent counts");
   }
@@ -101,13 +102,20 @@ absl::Status Segment::Validate() {
       return absl::DataLossError("file record out of bounds");
     }
   }
+  uint32_t doc = 0;
+  for (const ChunkRecord& c : chunks_) {
+    if (c.doc < doc || c.doc >= docs_.size() || c.begin > c.end || c.end > docs_[c.doc].content_length) {
+      return absl::DataLossError("chunk out of bounds");
+    }
+    doc = c.doc;
+  }
   if (!StrictlyIncreasing(keys_) ||
       !std::is_sorted(offsets_.begin(), offsets_.end()) ||
       offsets_.back() != header_->sections[kPostings].length) {
     return absl::DataLossError("bad trigram dictionary");
   }
-  if (!StrictlyIncreasing(exotic_) || (!exotic_.empty() && exotic_.back() >= docs_.size())) {
-    return absl::DataLossError("bad file list");
+  if (!StrictlyIncreasing(exotic_) || (!exotic_.empty() && exotic_.back() >= chunks_.size())) {
+    return absl::DataLossError("bad chunk list");
   }
   return absl::OkStatus();
 }
@@ -148,6 +156,7 @@ SegmentStats Segment::stats() const {
       .posting_bytes = header_->sections[kPostings].length,
       .posting_count = header_->posting_count,
       .doc_count = header_->doc_count,
+      .chunk_count = header_->chunk_count,
       .trigram_count = header_->trigram_count,
   };
 }

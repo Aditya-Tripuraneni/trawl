@@ -126,20 +126,20 @@ std::string TrigramQuery::ToString() const {
 namespace {
 
 std::vector<uint32_t> ReadAll(PostingCursor cursor) {
-  std::vector<uint32_t> docs;
-  docs.reserve(cursor.count());
-  for (; cursor.Valid(); cursor.Next()) docs.push_back(cursor.Doc());
-  return docs;
+  std::vector<uint32_t> chunks;
+  chunks.reserve(cursor.count());
+  for (; cursor.Valid(); cursor.Next()) chunks.push_back(cursor.Doc());
+  return chunks;
 }
 
-void IntersectWith(PostingCursor cursor, std::vector<uint32_t>* docs) {
+void IntersectWith(PostingCursor cursor, std::vector<uint32_t>* chunks) {
   size_t kept = 0;
-  for (uint32_t doc : *docs) {
-    cursor.Seek(doc);
+  for (uint32_t chunk : *chunks) {
+    cursor.Seek(chunk);
     if (!cursor.Valid()) break;
-    if (cursor.Doc() == doc) (*docs)[kept++] = doc;
+    if (cursor.Doc() == chunk) (*chunks)[kept++] = chunk;
   }
-  docs->resize(kept);
+  chunks->resize(kept);
 }
 
 Candidates EvaluateAnd(const TrigramQuery& query, const Segment& segment) {
@@ -154,14 +154,14 @@ Candidates EvaluateAnd(const TrigramQuery& query, const Segment& segment) {
   std::sort(cursors.begin(), cursors.end(),
             [](const auto& a, const auto& b) { return a.count() < b.count(); });
 
-  Candidates result{.all = true, .docs = {}};
+  Candidates result{.all = true, .chunks = {}};
   for (PostingCursor& cursor : cursors) {
     if (result.all) {
-      result = {.all = false, .docs = ReadAll(std::move(cursor))};
+      result = {.all = false, .chunks = ReadAll(std::move(cursor))};
     } else {
-      IntersectWith(std::move(cursor), &result.docs);
+      IntersectWith(std::move(cursor), &result.chunks);
     }
-    if (result.docs.empty()) return result;
+    if (result.chunks.empty()) return result;
   }
   for (const TrigramQuery& sub : query.subs) {
     Candidates other = Evaluate(sub, segment);
@@ -169,20 +169,20 @@ Candidates EvaluateAnd(const TrigramQuery& query, const Segment& segment) {
     if (result.all) {
       result = std::move(other);
     } else {
-      const auto end = std::set_intersection(result.docs.begin(), result.docs.end(), other.docs.begin(),
-                                             other.docs.end(), result.docs.begin());
-      result.docs.erase(end, result.docs.end());
+      const auto end = std::set_intersection(result.chunks.begin(), result.chunks.end(), other.chunks.begin(),
+                                             other.chunks.end(), result.chunks.begin());
+      result.chunks.erase(end, result.chunks.end());
     }
-    if (!result.all && result.docs.empty()) return result;
+    if (!result.all && result.chunks.empty()) return result;
   }
   return result;
 }
 
 Candidates EvaluateOr(const TrigramQuery& query, const Segment& segment) {
-  // Lists overlap a lot, so marking files in a table beats merging the lists.
-  std::vector<bool> seen(segment.doc_count(), false);
-  const auto mark = [&](uint32_t doc) {
-    if (doc < seen.size()) seen[doc] = true;
+  // Lists overlap a lot, so marking chunks in a table beats merging the lists.
+  std::vector<bool> seen(segment.chunk_count(), false);
+  const auto mark = [&](uint32_t chunk) {
+    if (chunk < seen.size()) seen[chunk] = true;
   };
   for (uint32_t trigram : query.trigrams) {
     auto cursor = segment.Find(trigram);
@@ -192,11 +192,11 @@ Candidates EvaluateOr(const TrigramQuery& query, const Segment& segment) {
   for (const TrigramQuery& sub : query.subs) {
     const Candidates other = Evaluate(sub, segment);
     if (other.all) return other;
-    for (uint32_t doc : other.docs) mark(doc);
+    for (uint32_t chunk : other.chunks) mark(chunk);
   }
   Candidates result;
-  for (uint32_t doc = 0; doc < seen.size(); ++doc) {
-    if (seen[doc]) result.docs.push_back(doc);
+  for (uint32_t chunk = 0; chunk < seen.size(); ++chunk) {
+    if (seen[chunk]) result.chunks.push_back(chunk);
   }
   return result;
 }
@@ -206,7 +206,7 @@ Candidates EvaluateOr(const TrigramQuery& query, const Segment& segment) {
 Candidates Evaluate(const TrigramQuery& query, const Segment& segment) {
   switch (query.op) {
     case Op::kAll:
-      return {.all = true, .docs = {}};
+      return {.all = true, .chunks = {}};
     case Op::kNone:
       return {};
     case Op::kAnd:
@@ -214,7 +214,7 @@ Candidates Evaluate(const TrigramQuery& query, const Segment& segment) {
     case Op::kOr:
       return EvaluateOr(query, segment);
   }
-  return {.all = true, .docs = {}};
+  return {.all = true, .chunks = {}};
 }
 
 }  // namespace trawl
