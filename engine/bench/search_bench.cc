@@ -57,6 +57,8 @@ void BM_Search(benchmark::State& state, const Query& q) {
   const SearchOptions options = ToOptions(q);
   SearchResult result;
   for (auto _ : state) result = *Search(*segment, options);
+  // Such a search does less work, so its time says nothing.
+  if (result.incomplete) return state.SkipWithError("the answer is incomplete");
   state.counters["scanned"] = static_cast<double>(result.files_scanned);
   state.counters["files"] = static_cast<double>(result.files_matched);
   state.counters["lines"] = static_cast<double>(result.lines_matched);
