@@ -83,7 +83,11 @@ func (h *handler) searchFailed(w http.ResponseWriter, err error) {
 	case errors.As(err, &down):
 		outcome = outcomeUnavailable
 		h.Log.Debug("no shard answered", "error", err)
-		h.writeError(w, http.StatusServiceUnavailable, api.CodeUnavailable, "The search index cannot be reached. Try again in a moment.")
+		message := "The search index cannot be reached. Try again in a moment."
+		if errors.Is(err, cluster.ErrWrongShard) {
+			message = "The search servers are set up for another index than this one. Trying again will not help."
+		}
+		h.writeError(w, http.StatusServiceUnavailable, api.CodeUnavailable, message)
 	default:
 		outcome = outcomeError
 		h.Log.Error("search failed", "error", err)

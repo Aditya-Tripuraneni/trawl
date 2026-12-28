@@ -320,6 +320,15 @@ func TestTooManySearches(t *testing.T) {
 	})
 }
 
+func TestWrongShards(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		network.Start("a:1", nil, shardtest.Answer(oneMatch)).SetIdentity(shardtest.Identity{Shard: 0, Count: 3})
+		s := newSite(t, network, "a:1")
+		s.wantError("/api/search?q=x", 503, api.CodeUnavailable, "set up for another index")
+	})
+}
+
 func TestBusyShards(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := shardtest.NewNetwork(t)
