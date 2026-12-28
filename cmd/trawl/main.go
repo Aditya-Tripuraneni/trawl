@@ -19,7 +19,8 @@ import (
 	"github.com/Aditya-Tripuraneni/trawl/internal/api"
 )
 
-// Exit statuses, the same as grep's.
+// Exit statuses, the same as grep's. As with grep, an error counts more than a
+// match: 0 and 1 are only for complete answers.
 const (
 	exitMatch   = 0
 	exitNoMatch = 1
@@ -30,6 +31,9 @@ const usage = `Usage: trawl [options] PATTERN
 
 Prints the lines that match PATTERN, a regular expression in RE2 syntax.
 Options go before the pattern. Use -- before a pattern that starts with "-".
+
+The exit status is 0 if lines match, 1 if none do, and 2 after an error or if
+some matches may be missing.
 
 `
 
@@ -124,16 +128,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, color boo
 		}
 		fmt.Fprintf(stderr, "trawl: incomplete, some matches may be missing: %s\n", strings.Join(reasons, "; "))
 	}
-	if answer.Stats.LinesMatched > 0 {
-		if shown := countLines(answer.Files); shown < answer.Stats.LinesMatched && !opts.json {
-			fmt.Fprintf(stderr, "trawl: printed %d of %d matching lines; see -max-files and -max-lines\n", shown, answer.Stats.LinesMatched)
-		}
+	if shown := countLines(answer.Files); shown < answer.Stats.LinesMatched && !opts.json {
+		fmt.Fprintf(stderr, "trawl: printed %d of %d matching lines; see -max-files and -max-lines\n", shown, answer.Stats.LinesMatched)
+	}
+	switch {
+	case answer.Incomplete:
+		return exitError
+	case answer.Stats.LinesMatched > 0:
 		return exitMatch
+	default:
+		return exitNoMatch
 	}
-	if answer.Incomplete {
-		return exitError // "no match" would be a claim we cannot make
-	}
-	return exitNoMatch
 }
 
 // search asks the server and prints its answer.

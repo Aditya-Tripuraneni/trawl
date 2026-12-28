@@ -101,7 +101,7 @@ func TestExitStatus(t *testing.T) {
 	}{
 		{"match", 200, oneMatch, 0, ""},
 		{"no match", 200, `{"files":[]}`, 1, ""},
-		{"incomplete with matches", 200, strings.Replace(oneMatch, "{", "{"+incomplete+",", 1), 0, "shard 1 did not answer in time"},
+		{"incomplete with matches", 200, strings.Replace(oneMatch, "{", "{"+incomplete+",", 1), 2, "shard 1 did not answer in time"},
 		{"incomplete without matches", 200, "{" + incomplete + "}", 2, "incomplete"},
 		{"invalid pattern", 400, `{"error":{"code":"invalid_query","message":"missing )"}}`, 2, "missing )"},
 		{"not our server", 502, "<html>Bad gateway</html>", 2, "502"},
