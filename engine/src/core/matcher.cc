@@ -13,8 +13,8 @@ namespace {
 // Rough costs, in nanoseconds, from engine/bench/search_bench.cc. First those
 // of going through a byte of text.
 constexpr double kLiteralNs = 0.05;
-constexpr double kManyLiteralsNs = 0.15;
-constexpr double kWindowNs = 0.15;
+constexpr double kManyLiteralsNs = 0.1;
+constexpr double kWindowNs = 0.25;
 constexpr double kWholeTextNs = 1.2;
 constexpr double kLineByLineNs = 5;
 // Then those of each place found: running RE2 on its line, or just going on
