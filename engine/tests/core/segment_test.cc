@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <random>
 #include <set>
 
+#include "absl/crc/crc32c.h"
 #include "core/trigram.h"
 #include "test_util.h"
 
@@ -185,6 +187,38 @@ TEST(Segment, RejectsEveryByteFlip) {
     testing::WriteFile(dir.file("bad.seg"), bad);
     ASSERT_FALSE(Segment::Open(dir.file("bad.seg")).ok()) << "offset " << i;
   }
+}
+
+// Files with correct checksums but wrong chunks, as a buggy builder might write.
+// Text that no chunk covers would be left out of every search without a word.
+TEST(Segment, RefusesChunksThatDoNotCoverTheirFiles) {
+  TempDir dir;
+  const std::string line(kChunkBytes / 2, 'x');
+  testing::Build(dir.file("a.seg"), {{"r", "two chunks", line + "\n" + line + "\n"}, {"r", "empty", ""}, {"r", "c", "abc\n"}});
+  const std::string good = testing::ReadFile(dir.file("a.seg"));
+  const auto open_with = [&](const std::function<void(ChunkRecord*)>& change) {
+    std::string bytes = good;
+    auto* header = reinterpret_cast<SegmentHeader*>(bytes.data());
+    SectionEntry& chunks = header->sections[kChunks];
+    EXPECT_EQ(chunks.length, 4 * sizeof(ChunkRecord));
+    change(reinterpret_cast<ChunkRecord*>(bytes.data() + chunks.offset));
+    const auto checksum = [&](uint64_t offset, uint64_t length) {
+      return static_cast<uint32_t>(absl::ComputeCrc32c(std::string_view(bytes).substr(offset, length)));
+    };
+    chunks.crc = checksum(chunks.offset, PadTo8(chunks.length));
+    header->header_crc = checksum(0, offsetof(SegmentHeader, header_crc));
+    testing::WriteFile(dir.file("changed.seg"), bytes);
+    return Segment::Open(dir.file("changed.seg")).status();
+  };
+  EXPECT_TRUE(open_with([](ChunkRecord*) {}).ok());
+  EXPECT_FALSE(open_with([](ChunkRecord* c) { c[0].begin = 1; }).ok()) << "the start of a file is missing";
+  EXPECT_FALSE(open_with([](ChunkRecord* c) { c[0].end -= 1; }).ok()) << "a gap between two chunks";
+  EXPECT_FALSE(open_with([](ChunkRecord* c) { c[1].begin -= 1; }).ok()) << "two chunks overlap";
+  EXPECT_FALSE(open_with([](ChunkRecord* c) { c[1].end -= 1; }).ok()) << "the end of a file is missing";
+  EXPECT_FALSE(open_with([](ChunkRecord* c) { c[2].doc = 0; }).ok()) << "a file without a chunk";
+  EXPECT_FALSE(open_with([](ChunkRecord* c) { c[3].doc = 3; }).ok()) << "a file that does not exist";
+  EXPECT_FALSE(open_with([](ChunkRecord* c) { c[0].first_line = 0; }).ok()) << "lines count from 1";
+  EXPECT_FALSE(open_with([](ChunkRecord* c) { c[1].first_line = 1; }).ok()) << "a line number twice";
 }
 
 TEST(SegmentBuilder, AbandonedBuildLeavesNothingBehind) {

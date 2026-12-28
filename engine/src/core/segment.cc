@@ -123,13 +123,24 @@ absl::Status Segment::Validate() {
       return absl::DataLossError("file record out of bounds");
     }
   }
-  uint32_t doc = 0;
-  for (const ChunkRecord& c : chunks_) {
-    if (c.doc < doc || c.doc >= docs_.size() || c.begin > c.end || c.end > docs_[c.doc].content_length) {
-      return absl::DataLossError("chunk out of bounds");
-    }
-    doc = c.doc;
+  // The chunks of a file must cover it from end to end. Text outside them would
+  // be left out of every search without a word.
+  auto chunk = chunks_.begin();
+  for (uint32_t doc = 0; doc < docs_.size(); ++doc) {
+    const uint32_t length = docs_[doc].content_length;
+    uint32_t covered = 0;
+    uint32_t last_line = 0;
+    do {
+      if (chunk == chunks_.end() || chunk->doc != doc || chunk->begin != covered || chunk->end < covered ||
+          chunk->end > length || chunk->first_line <= last_line) {
+        return absl::DataLossError("the chunks do not match the files");
+      }
+      covered = chunk->end;
+      last_line = chunk->first_line;
+      ++chunk;
+    } while (covered < length);
   }
+  if (chunk != chunks_.end()) return absl::DataLossError("the chunks do not match the files");
   if (!StrictlyIncreasing(keys_) || !std::is_sorted(offsets_.begin(), offsets_.end()) ||
       offsets_.back() != header_->sections[kPostings].length) {
     return absl::DataLossError("bad trigram dictionary");
