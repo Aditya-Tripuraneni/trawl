@@ -58,3 +58,13 @@ func TestScanTree(t *testing.T) {
 		t.Error("accepted a directory without files")
 	}
 }
+
+func TestParseCounts(t *testing.T) {
+	got, err := parseCounts("sending\n12 searches in 1s: ...\n{\"sent\": 12, \"failed\": 1, \"wrong_totals\": 2}\n")
+	if err != nil || got.Sent != 12 || got.Failed != 1 || got.Wrong != 2 {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if _, err := parseCounts("sending\nerror: at the start\n"); err == nil {
+		t.Error("accepted an output without counts")
+	}
+}

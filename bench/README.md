@@ -5,22 +5,39 @@ Everything here can be rerun with one command, which fetches the corpora, builds
 ```sh
 bench/run.sh          # the Linux kernel
 bench/run.sh mix      # the kernel, LLVM, GCC, Kubernetes, Go, Postgres and CPython
+bench/run.sh huge     # these and larger ones, such as Chromium and Firefox; takes hours
 bench/run.sh small    # Postgres alone, to try it out; not for results
+bench/run.sh --clean  # deletes the clones, exported files and indexes, but not the results
 ```
 
-It needs `git`, `go`, `ripgrep` and the engine's build dependencies, and some 10 GB of disk for `linux` or 35 GB for `mix`. Close other
-programs first.
+`REHEARSAL=1 bench/run.sh` does every step once on 5 cores, to see on a busy machine that everything works and all counts agree. Its reports say that
+the times are not to be used.
+
+It needs `git`, `go`, `ripgrep` and the engine's build dependencies, and some 10 GB of disk for `linux`, 35 GB for `mix` or 100 GB for `huge`. Close
+other programs first.
+
+`bench/rollout/run.sh` runs on its own, because it needs Docker. `bench/all.sh` runs that and everything else, one part after the other, and waits
+before each until the computer is on mains power and idle; it takes a night. Afterwards `go run ./bench/summary --write README.md` puts the latest results into the
+README of the project. It refuses results of a rehearsal, of different versions of Trawl, or of one with uncommitted changes.
 
 | Program | What it does |
 |---|---|
 | `compare` | Latency, throughput, index size and build time of Trawl, Zoekt and ripgrep on the same files |
 | `tail` | p50, p99 and p99.9 while one replica has hiccups, with backup requests off and on |
 | `failover` | Kills servers under load and checks every answer. Also the system test: `make test-system` |
+| `rollout/run.sh` | In a temporary Kubernetes cluster on this machine: replaces all servers, evicts them, and replaces the index, and checks that no search fails or is wrong meanwhile |
+| `regress` | Counts what every query makes the engine do, and fails if a count is more than 2% above `regress/baseline.json`. Runs in CI |
 
 ## Corpora
 
 `corpora.tsv` pins each repository to a tag and the commit it must point at. Searched are the files that `trawl-ingest` indexes: regular files of
-up to 8 MiB without a NUL byte. In the kernel this leaves out 11 generated register headers of the amdgpu driver, 158 MB in total.
+up to 8 MiB without a NUL byte or a line of more than 256 KiB. In the kernel this leaves out 18 of 96,007: 11 generated register headers of the
+amdgpu driver, which are too large and make up 158 MB, 5 binary files, and 2 with a longer line. Every report says how many were left out.
+
+The indexes for `huge` would not fit into memory together. There, unlike for the others, one tool is measured after the other and its data is deleted
+before the next one starts, ripgrep runs every query only once, and a search of Trawl or Zoekt is given up after 60 seconds. The report shows such
+a search as `> 60000` and counts it as 60 seconds, which flatters the tool that was given up on. ripgrep has no limit, because Trawl is checked
+against its counts.
 
 ## Queries
 
@@ -86,6 +103,7 @@ experimental. In Zoekt a negated class such as `[^)]` also matches a line break,
 
 - All servers and the client share one machine, so there is no network, and with several replicas they compete for the same cores.
 - Percentiles are over the runs of all queries of a group. With 20 runs of 10 queries, p99 is the third-worst of 200, so it says less than p50.
-  On `mix`, `run.sh` does 10 runs, because the slow patterns take ripgrep and Zoekt several seconds each.
+  `run.sh` does only 5 runs on `mix` and 3 on `huge`, because the slow patterns take ripgrep and Zoekt many seconds each. There, p99 is little
+  else than the slowest search.
 - `tail` slows a replica artificially, holding up a fixed share of its searches for a fixed time. Real hiccups are less regular.
 - A laptop slows down when it gets hot. The random order spreads that over all three tools, but does not remove it.

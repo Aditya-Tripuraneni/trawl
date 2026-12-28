@@ -3,7 +3,7 @@
 # machine, replaces all servers, evicts them all as draining their nodes would,
 # and replaces the index, while searches keep coming.
 # Every answer must be there, be complete, and have the totals that a plain scan
-# of the files finds.
+# of the files finds. Writes the counts to bench/results/DATE-rollout.json.
 #
 # usage: bench/rollout/run.sh
 #
@@ -117,7 +117,7 @@ step() {
     exit 1
   fi
   until [[ "$(k get job "$name" --output 'jsonpath={.status.conditions[*].type}')" =~ (Complete|Failed) ]]; do sleep 1; done
-  k logs "job/$name"
+  k logs "job/$name" | tee "$work/$name.log" | grep -v '^{'
   [[ "$(k get job "$name" --output 'jsonpath={.status.succeeded}')" == 1 ]] || exit 1
 }
 
@@ -158,6 +158,11 @@ update_index() {
 step restart "$old_generation" "$old_generation" restart_everything
 step evictions "$old_generation" "$old_generation" evict_everything
 step index-update "$old_generation" "$new_generation" update_index
-echo PASSED
+mkdir -p bench/results
+result="bench/results/$(date +%F)-rollout.json"
+"$work/rollout" report restart="$work/restart.log" evictions="$work/evictions.log" \
+  index-update="$work/index-update.log" >"$work/report.json"
+mv -- "$work/report.json" "$result"
+echo "PASSED; wrote $result"
 echo "Docker still has the images trawl-shard, trawl-ingest and trawl-server, kindest/node, and the build cache."
 echo "To delete the images: docker image rm trawl-shard trawl-ingest trawl-server \$(docker image ls --quiet kindest/node)"

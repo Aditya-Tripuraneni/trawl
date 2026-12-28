@@ -1,9 +1,29 @@
 # Repositories used by the benchmarks. Tab-separated: name, URL, tag, commit the tag must point at, corpora.
 # The corpus "small" is for trying out the scripts, not for results.
-linux	https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git	v7.3.11	5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f	linux,mix
-llvm-project	https://github.com/llvm/llvm-project.git	llvmorg-23.1.8	8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3	mix
-gcc	https://github.com/gcc-mirror/gcc.git	releases/gcc-16.2.0	78d4ac73dd391005b895a6148cd9831e28e1208b	mix
-kubernetes	https://github.com/kubernetes/kubernetes.git	v1.37.4	f1f5c455cad34a306c94bf844cc68f5feb1ee861	mix
-go	https://github.com/golang/go.git	go1.27.5	f5502b774a978526436e7e00b1ddcdd37467d183	mix
-postgres	https://github.com/postgres/postgres.git	REL_19_0	5c839a2a08b9b87a349be97371fac6c5a2873b10	mix,small
-cpython	https://github.com/python/cpython.git	v3.15.3	3c3c05ec04b647b404a16fc93ec6ab8bd2e1e2d3	mix
+linux	https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git	v7.3.11	5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f	linux,mix,huge
+llvm-project	https://github.com/llvm/llvm-project.git	llvmorg-23.1.8	8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3	mix,huge
+gcc	https://github.com/gcc-mirror/gcc.git	releases/gcc-16.2.0	78d4ac73dd391005b895a6148cd9831e28e1208b	mix,huge
+kubernetes	https://github.com/kubernetes/kubernetes.git	v1.37.4	f1f5c455cad34a306c94bf844cc68f5feb1ee861	mix,huge
+go	https://github.com/golang/go.git	go1.27.5	f5502b774a978526436e7e00b1ddcdd37467d183	mix,huge
+postgres	https://github.com/postgres/postgres.git	REL_19_0	5c839a2a08b9b87a349be97371fac6c5a2873b10	mix,small,huge
+cpython	https://github.com/python/cpython.git	v3.15.3	3c3c05ec04b647b404a16fc93ec6ab8bd2e1e2d3	mix,huge
+chromium	https://chromium.googlesource.com/chromium/src.git	159.0.8154.115	e5982cbe73ad11a203eb68b4c9ca5147251f7056	huge
+firefox	https://github.com/mozilla-firefox/firefox.git	FIREFOX_162_0_RELEASE	e1faf9f52600559fe0ac1366c4f05c58cf746cd7	huge
+webkit	https://github.com/WebKit/WebKit.git	webkitgtk-2.54.6	57bd049a46a7b7259b5c6af5acc9d4ac8322b752	huge
+android-base	https://android.googlesource.com/platform/frameworks/base	android-17.0.0_r2	008444ab4b0b846a884dcbe6de97d8d5cd4e7451	huge
+aws-sdk-java	https://github.com/aws/aws-sdk-java-v2.git	2.61.7	286744c6fbbe0bc5a9684c3ea788e5ccc13ece2f	huge
+intellij	https://github.com/JetBrains/intellij-community.git	idea/2026.3.2	ff79ae7f8b023021e23ee0bca87931b04981cb5b	huge
+freebsd	https://git.freebsd.org/src.git	release/15.2.0	188a89823921121b43c933fdee8060a1775d8dab	huge
+dotnet-runtime	https://github.com/dotnet/runtime.git	v11.0.1	ee358105ac01d75539f3b08a5afd8230664af4ff	huge
+kibana	https://github.com/elastic/kibana.git	v9.6.0	7cd2c77d4e30b20bab895da66b523614d1df4931	huge
+mongodb	https://github.com/mongodb/mongo.git	r9.0.9	34f129027322b9c3b07cc9ebcaf53aa3ea92b594	huge
+libreoffice	https://git.libreoffice.org/core	libreoffice-27.2.0.1	c5272660094e1c2794425e39cc10a3cf11b7317e	huge
+elasticsearch	https://github.com/elastic/elasticsearch.git	v9.6.0	652adcbb4f0ec11fa3948fb0a1a1192149dcc5cf	huge
+jdk	https://github.com/openjdk/jdk.git	jdk-29+3	5084c621c09dfcbaf8d1d8eda76f8c7588ad5f5d	huge
+rust	https://github.com/rust-lang/rust.git	1.101.0	4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25	huge
+google-cloud-java	https://github.com/googleapis/google-cloud-java.git	v1.100.1	663602313cce390168e9037aab46a5ac51398c13	huge
+swift	https://github.com/swiftlang/swift.git	swift-6.4.4-RELEASE	92e53ed5986fdf5c873876b5fb2ea6e0e4143eda	huge
+tensorflow	https://github.com/tensorflow/tensorflow.git	v2.22.1	fde59a78b2b7d95140bcbec4d704db5e07739a1a	huge
+mysql	https://github.com/mysql/mysql-server.git	mysql-26.10.0.1	4573da3722ad8cb3395b032b06f990226dd2db4d	huge
+node	https://github.com/nodejs/node.git	v26.15.1	941629326e97614302fbb7094fc4881da338ca26	huge
+pytorch	https://github.com/pytorch/pytorch.git	v2.16.0	27e20e8715c941909a0fabc8d9efb408936a04b1	huge

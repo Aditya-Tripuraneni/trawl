@@ -39,7 +39,8 @@ func DescribeSetup(root string) (Setup, error) {
 		return s, err
 	}
 	s.Commit = commit
-	status, err := command("git", "-C", root, "status", "--porcelain")
+	// Results of the run so far do not make it another version.
+	status, err := command("git", "-C", root, "status", "--porcelain", "--", ".", ":!bench/results")
 	if err != nil {
 		return s, err
 	}

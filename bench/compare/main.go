@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,12 @@ type options struct {
 	throughput time.Duration
 	out        string
 	rg         string
+	cores      int
+	rehearsal  bool
+
+	oneAtATime  bool
+	ripgrepReps int
+	limit       time.Duration
 }
 
 func main() {
@@ -51,6 +58,13 @@ func main() {
 	flag.DurationVar(&opts.throughput, "throughput", 5*time.Second, "how long to measure throughput per group and engine; 0 skips it")
 	flag.StringVar(&opts.out, "out", "", "where to write results, without extension (default bench/results/DATE-CORPUS, plus the name of another query set)")
 	flag.StringVar(&opts.rg, "rg", "", "ripgrep program (default: the first rg in PATH)")
+	flag.IntVar(&opts.cores, "cores", runtime.NumCPU(), "cores for each engine to use, and clients to measure throughput with")
+	flag.BoolVar(&opts.rehearsal, "rehearsal", false,
+		"check that everything works and all counts agree: no warm-up, and the report is marked as not to be used")
+	flag.BoolVar(&opts.oneAtATime, "one-at-a-time", false,
+		"measure one tool after the other and delete the data of each before the next, for a corpus that is too large to keep all of it")
+	flag.IntVar(&opts.ripgrepReps, "ripgrep-reps", 0, "with --one-at-a-time, how often to run every query on ripgrep (default: as --reps)")
+	flag.DurationVar(&opts.limit, "limit", 0, "with --one-at-a-time, give up on a search of Trawl or Zoekt after this long, and report that")
 	flag.Parse()
 	harness.Main("compare", func(ctx context.Context) error { return run(ctx, opts) })
 }
@@ -75,6 +89,9 @@ type queryResult struct {
 	Answers   map[string]answer          `json:"answers"`
 	Latencies map[string][]float64       `json:"latencies_ms"` // in the order measured
 	Summary   map[string]harness.Summary `json:"summary"`
+	// GaveUp names the engines that took longer than the limit. Their latency is
+	// recorded as the limit.
+	GaveUp []string `json:"gave_up,omitempty"`
 }
 
 type groupResult struct {
@@ -86,11 +103,21 @@ type groupResult struct {
 }
 
 func run(ctx context.Context, opts options) error {
-	if opts.reps < 1 || opts.shards < 1 || opts.maxFiles < 1 || opts.maxLines < 1 {
-		return errors.New("--reps, --shards, --max-files and --max-lines must be at least 1")
+	if opts.reps < 1 || opts.shards < 1 || opts.maxFiles < 1 || opts.maxLines < 1 || opts.cores < 1 {
+		return errors.New("--reps, --shards, --cores, --max-files and --max-lines must be at least 1")
 	}
 	if opts.workers == 0 {
-		opts.workers = (runtime.NumCPU() + opts.shards - 1) / opts.shards // rounded up
+		opts.workers = (opts.cores + opts.shards - 1) / opts.shards // rounded up
+	}
+	if opts.cores < runtime.NumCPU() {
+		// For Zoekt, trawl-server and trawl-ingest, which are started from here.
+		if err := os.Setenv("GOMAXPROCS", strconv.Itoa(opts.cores)); err != nil {
+			return err
+		}
+	}
+	warmupRounds := 2
+	if opts.rehearsal {
+		warmupRounds = 0
 	}
 	root, err := harness.Root()
 	if err != nil {
@@ -119,40 +146,25 @@ func run(ctx context.Context, opts options) error {
 		return err
 	}
 	res := &results{Setup: setup, Versions: versions, Options: map[string]any{
-		"shards": opts.shards, "workers": opts.workers, "reps": opts.reps, "warmup_rounds": warmupRounds,
+		"shards": opts.shards, "workers": opts.workers, "cores": opts.cores, "rehearsal": opts.rehearsal, "reps": opts.reps, "warmup_rounds": warmupRounds,
 		"queries": filepath.Base(opts.queries), "max_files": opts.maxFiles, "max_lines_per_file": opts.maxLines, "throughput_seconds": opts.throughput.Seconds(),
+		"one_at_a_time": opts.oneAtATime, "ripgrep_reps": opts.ripgrepReps, "limit_seconds": opts.limit.Seconds(),
 	}}
 
 	l := layout{filepath.Join(harness.DataDir(root), opts.corpus)}
 	res.Corpus = &corpusInfo{
 		Name: opts.corpus, Repos: repos, MaxFileBytes: harness.MaxFileBytes, ZoektVersion: versions["zoekt"],
 	}
-	if err := prepare(ctx, l, t, res.Corpus, harness.IngestArgs(root, repos), opts.shards, setup.Cores); err != nil {
+	if res.RipgrepStartup, err = ripgrepStartup(ctx, t.rg, opts.cores); err != nil {
 		return err
 	}
-	if total := res.Corpus.Bytes + res.Corpus.Trawl.Bytes + res.Corpus.Zoekt.Bytes; total > setup.RAMBytes*3/4 {
-		res.Notes = append(res.Notes, fmt.Sprintf("The files and both indexes take %s, too close to the %s of memory "+
-			"for everything to stay cached.", gigabytes(total), gigabytes(setup.RAMBytes)))
+	ingestArgs := harness.IngestArgs(root, repos)
+	if opts.oneAtATime {
+		err = measureOneAtATime(ctx, l, t, opts, res, queries, ingestArgs, min(warmupRounds, 1))
+	} else {
+		err = measureTogether(ctx, l, t, opts, res, queries, ingestArgs, warmupRounds)
 	}
-
-	engines, closeEngines, err := startEngines(ctx, l, t, opts, res.Corpus, setup.Cores)
 	if err != nil {
-		return err
-	}
-	defer closeEngines()
-	for _, e := range engines {
-		res.Engines = append(res.Engines, e.name())
-	}
-	if res.RipgrepStartup, err = ripgrepStartup(ctx, t.rg, setup.Cores); err != nil {
-		return err
-	}
-	if res.Queries, err = measureLatency(ctx, engines, queries, opts.reps); err != nil {
-		return err
-	}
-	if err := checkAgreement(res.Queries); err != nil {
-		return err
-	}
-	if res.Groups, err = summarizeGroups(ctx, engines, queries, res.Queries, opts.throughput, setup.Cores); err != nil {
 		return err
 	}
 
@@ -174,6 +186,45 @@ func run(ctx context.Context, opts options) error {
 	}
 	fmt.Printf("wrote %s.md and .json\n", opts.out)
 	return nil
+}
+
+// measureTogether keeps everything ready and runs all tools in turn, which is
+// the fairest way.
+func measureTogether(ctx context.Context, l layout, t tools, opts options, res *results, queries []harness.Query,
+	ingestArgs []string, warmupRounds int,
+) error {
+	if err := prepare(ctx, l, t, res.Corpus, ingestArgs, opts.shards, opts.cores); err != nil {
+		return err
+	}
+	if total := res.Corpus.Bytes + res.Corpus.Trawl.Bytes + res.Corpus.Zoekt.Bytes; total > res.Setup.RAMBytes*3/4 {
+		res.Notes = append(res.Notes, fmt.Sprintf("The files and both indexes take %s, too close to the %d GB of memory "+
+			"for everything to stay cached.", gigabytes(total), res.Setup.RAMBytes>>30))
+	}
+	fmt.Println("starting servers")
+	trawl, closeTrawl, err := startTrawl(ctx, l, t, opts)
+	if err != nil {
+		return err
+	}
+	defer closeTrawl()
+	zoekt, closeZoekt, err := startZoekt(ctx, l, t, opts, res.Corpus)
+	if err != nil {
+		return err
+	}
+	defer closeZoekt()
+	engines := append([]engine{trawl}, zoekt...)
+	engines = append(engines, &ripgrepEngine{program: t.rg, dir: l.files(), threads: opts.cores})
+	for _, e := range engines {
+		res.Engines = append(res.Engines, e.name())
+	}
+	res.Queries = newQueryResults(queries)
+	if err := measureLatency(ctx, engines, res.Queries, warmupRounds, opts.reps, 0); err != nil {
+		return err
+	}
+	if err := checkAgreement(res.Queries); err != nil {
+		return err
+	}
+	res.Groups, err = summarizeGroups(ctx, engines, queries, res.Queries, opts.throughput, opts.cores)
+	return err
 }
 
 func findTools(root, rg string) (tools, map[string]string, error) {
@@ -201,9 +252,7 @@ func findTools(root, rg string) (tools, map[string]string, error) {
 	return t, versions, nil
 }
 
-// startEngines starts the servers. ripgrep needs none.
-func startEngines(ctx context.Context, l layout, t tools, opts options, corpus *corpusInfo, cores int) ([]engine, func(), error) {
-	fmt.Println("starting servers")
+func startTrawl(ctx context.Context, l layout, t tools, opts options) (engine, func(), error) {
 	cluster, err := harness.StartCluster(ctx, harness.ClusterConfig{
 		BinDir: t.bin, Index: filepath.Join(l.trawl(), "current"), LogDir: l.logs(),
 		Replicas: 1, Workers: opts.workers,
@@ -212,60 +261,66 @@ func startEngines(ctx context.Context, l layout, t tools, opts options, corpus *
 	if err != nil {
 		return nil, nil, err
 	}
+	return &trawlEngine{client: cluster.Client, maxFiles: opts.maxFiles, maxLines: opts.maxLines},
+		func() { warn(cluster.Close()) }, nil
+}
+
+// startZoekt returns the two ways to ask Zoekt; see newZoekt.
+func startZoekt(ctx context.Context, l layout, t tools, opts options, corpus *corpusInfo) ([]engine, func(), error) {
 	zoekt, url, err := harness.StartHTTPServer(ctx, l.logs(), "zoekt", nil, "/healthz", t.zoektHTTP,
 		func(addr string) []string {
 			return []string{"-index", l.zoekt(), "-listen", addr, "-rpc", "-html=false"}
 		})
 	if err != nil {
-		return nil, nil, errors.Join(err, cluster.Close())
+		return nil, nil, err
 	}
-	closeAll := func() {
-		if err := errors.Join(zoekt.Stop(10*time.Second), cluster.Close()); err != nil {
-			fmt.Fprintln(os.Stderr, "compare:", err)
-		}
-	}
+	stop := func() { warn(zoekt.Stop(10 * time.Second)) }
 	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 1024, DisableCompression: true}}
-	documents, err := zoektDocuments(ctx, client, url)
-	if err == nil && documents != corpus.Files {
-		err = fmt.Errorf("Zoekt indexed %d files, not the %d that were exported", documents, corpus.Files)
-	}
-	if err != nil {
-		closeAll()
+	if err := waitForZoekt(ctx, client, url, corpus.Files, zoekt.Exited()); err != nil {
+		stop()
 		return nil, nil, err
 	}
 	exhaustive, limited := newZoekt(url, client, opts.maxFiles, opts.maxLines)
-	return []engine{
-		&trawlEngine{client: cluster.Client, maxFiles: opts.maxFiles, maxLines: opts.maxLines},
-		exhaustive,
-		limited,
-		&ripgrepEngine{program: t.rg, dir: l.files(), threads: cores},
-	}, closeAll, nil
+	return []engine{exhaustive, limited}, stop, nil
 }
 
-// warmupRounds run every query on every engine without being measured, which
-// brings the files and both indexes into the page cache.
-const warmupRounds = 2
-
-// measureLatency runs one search at a time. Every round runs all queries on all
-// engines in a new random order, so that drift, such as the machine heating
-// up, and what the previous search left in the caches affect all alike.
-func measureLatency(ctx context.Context, engines []engine, queries []harness.Query, reps int) ([]queryResult, error) {
-	type task struct {
-		query  int
-		engine engine
+func warn(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "compare:", err)
 	}
-	var tasks []task
+}
+
+func newQueryResults(queries []harness.Query) []queryResult {
 	res := make([]queryResult, len(queries))
 	for i, q := range queries {
 		res[i] = queryResult{
 			Query: q, Answers: map[string]answer{}, Latencies: map[string][]float64{},
 			Summary: map[string]harness.Summary{},
 		}
+	}
+	return res
+}
+
+// measureLatency runs one search at a time and adds what it measures to res.
+// Every round runs all queries on all engines in a new random order, so that
+// drift, such as the machine heating up, and what the previous search left in
+// the caches affect all alike. The warm-up rounds are not measured; they bring
+// the files and the indexes into the page cache.
+//
+// A search that takes longer than limit, unless that is 0, is given up and
+// counts as having taken that long. That query is not tried on that engine again.
+func measureLatency(ctx context.Context, engines []engine, res []queryResult, warmupRounds, reps int, limit time.Duration) error {
+	type task struct {
+		query  int
+		engine engine
+	}
+	var tasks []task
+	for i := range res {
 		for _, e := range engines {
 			tasks = append(tasks, task{i, e})
 		}
 	}
-	durations := make([]map[string][]time.Duration, len(queries))
+	durations := make([]map[string][]time.Duration, len(res))
 	for i := range durations {
 		durations[i] = map[string][]time.Duration{}
 	}
@@ -274,16 +329,26 @@ func measureLatency(ctx context.Context, engines []engine, queries []harness.Que
 		start := time.Now()
 		random.Shuffle(len(tasks), func(i, j int) { tasks[i], tasks[j] = tasks[j], tasks[i] })
 		for _, t := range tasks {
-			name := t.engine.name()
-			got, elapsed, err := t.engine.search(ctx, queries[t.query])
+			name, q := t.engine.name(), &res[t.query]
+			if slices.Contains(q.GaveUp, name) {
+				continue
+			}
+			got, elapsed, err := searchWithin(ctx, t.engine, q.Query, limit)
+			if errors.Is(err, errGaveUp) {
+				fmt.Printf("%s took more than %v for query %s\n", name, limit, q.Name)
+				q.GaveUp = append(q.GaveUp, name)
+				durations[t.query][name] = slices.Repeat([]time.Duration{limit}, reps)
+				delete(q.Answers, name)
+				continue
+			}
 			if err != nil {
-				return nil, fmt.Errorf("%s, query %s: %w", name, queries[t.query].Name, err)
+				return fmt.Errorf("%s, query %s: %w", name, q.Name, err)
 			}
 			// An engine that stops early may find something else each time.
-			if before, ok := res[t.query].Answers[name]; ok && before != got && name != "zoekt-limited" {
-				return nil, fmt.Errorf("%s, query %s: found %+v, but %+v before", name, queries[t.query].Name, got, before)
+			if before, ok := q.Answers[name]; ok && before != got && name != "zoekt-limited" {
+				return fmt.Errorf("%s, query %s: found %+v, but %+v before", name, q.Name, got, before)
 			}
-			res[t.query].Answers[name] = got
+			q.Answers[name] = got
 			if round >= warmupRounds {
 				durations[t.query][name] = append(durations[t.query][name], elapsed)
 			}
@@ -302,7 +367,22 @@ func measureLatency(ctx context.Context, engines []engine, queries []harness.Que
 			res[i].Summary[name] = harness.Summarize(d)
 		}
 	}
-	return res, nil
+	return nil
+}
+
+var errGaveUp = errors.New("took longer than the limit")
+
+func searchWithin(ctx context.Context, e engine, q harness.Query, limit time.Duration) (answer, time.Duration, error) {
+	if limit == 0 {
+		return e.search(ctx, q)
+	}
+	limited, cancel := context.WithTimeoutCause(ctx, limit, errGaveUp)
+	defer cancel()
+	got, elapsed, err := e.search(limited, q)
+	if err != nil && errors.Is(context.Cause(limited), errGaveUp) {
+		err = errGaveUp
+	}
+	return got, elapsed, err
 }
 
 // checkAgreement fails if Trawl and ripgrep disagree about any query. Zoekt is
@@ -310,6 +390,9 @@ func measureLatency(ctx context.Context, engines []engine, queries []harness.Que
 func checkAgreement(queries []queryResult) error {
 	var wrong []string
 	for _, q := range queries {
+		if slices.Contains(q.GaveUp, "trawl") {
+			continue // no answer to check; the report shows that it was given up
+		}
 		if trawl, rg := q.Answers["trawl"], q.Answers["ripgrep"]; trawl != rg {
 			wrong = append(wrong, fmt.Sprintf("  %s: %q: trawl found %d lines in %d files, ripgrep %d lines in %d files",
 				q.Name, q.Pattern, trawl.Lines, trawl.Files, rg.Lines, rg.Files))

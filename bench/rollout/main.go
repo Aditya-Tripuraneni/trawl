@@ -3,6 +3,7 @@
 //
 //	rollout truth GENERATION=DIR...   scans exported files for the right answers
 //	rollout check                     sends searches and compares the answers
+//	rollout report STEP=OUTPUT...     sums up the outputs of check as JSON
 package main
 
 import (
@@ -31,9 +32,11 @@ func main() {
 				return writeTruth(args)
 			case "check":
 				return check(ctx, args)
+			case "report":
+				return writeReport(args)
 			}
 		}
-		return errors.New("usage: rollout truth|check [options]; see run.sh")
+		return errors.New("usage: rollout truth|check|report [options]; see run.sh")
 	})
 }
 
@@ -58,13 +61,17 @@ func writeTruth(args []string) error {
 }
 
 type tally struct {
-	mu         sync.Mutex
-	sent       int
-	failed     int
-	incomplete int
-	wrong      int
-	examples   []string
-	answeredBy map[string]int // by generations
+	mu       sync.Mutex
+	examples []string
+	counts
+}
+
+type counts struct {
+	Sent       int            `json:"sent"`
+	Failed     int            `json:"failed"`
+	Incomplete int            `json:"incomplete"`
+	Wrong      int            `json:"wrong_totals"`
+	AnsweredBy map[string]int `json:"answered_by"` // by generations
 }
 
 func check(ctx context.Context, args []string) error {
@@ -89,7 +96,7 @@ func check(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	result := &tally{answeredBy: map[string]int{}}
+	result := &tally{counts: counts{AnsweredBy: map[string]int{}}}
 	if err := t.onlyFrom(ctx, client, result, *first); err != nil {
 		return fmt.Errorf("at the start: %w", err)
 	}
@@ -113,21 +120,77 @@ func check(ctx context.Context, args []string) error {
 	searches.Wait()
 	err = t.onlyFrom(ctx, client, result, *last)
 
-	fmt.Printf("%d searches in %v: %d failed, %d incomplete, %d with wrong totals\n", result.sent,
-		time.Since(begin).Round(time.Second), result.failed, result.incomplete, result.wrong)
-	for _, g := range slices.Sorted(maps.Keys(result.answeredBy)) {
-		fmt.Printf("%7d answered from generation %s\n", result.answeredBy[g], g)
+	fmt.Printf("%d searches in %v: %d failed, %d incomplete, %d with wrong totals\n", result.Sent,
+		time.Since(begin).Round(time.Second), result.Failed, result.Incomplete, result.Wrong)
+	for _, g := range slices.Sorted(maps.Keys(result.AnsweredBy)) {
+		fmt.Printf("%7d answered from generation %s\n", result.AnsweredBy[g], g)
 	}
 	for _, e := range result.examples {
 		fmt.Println("  ", e)
 	}
+	// For writeReport, which finds it as the only line that begins with "{".
+	summary, jsonErr := json.Marshal(result.counts)
+	if jsonErr != nil {
+		return jsonErr
+	}
+	fmt.Println(string(summary))
 	if err != nil {
 		return fmt.Errorf("at the end: %w", err)
 	}
-	if bad := result.failed + result.incomplete + result.wrong; bad > 0 {
-		return fmt.Errorf("%d of %d searches went wrong", bad, result.sent)
+	if bad := result.Failed + result.Incomplete + result.Wrong; bad > 0 {
+		return fmt.Errorf("%d of %d searches went wrong", bad, result.Sent)
 	}
 	return nil
+}
+
+type stepResult struct {
+	Step string `json:"step"`
+	counts
+}
+
+// writeReport writes the counts of all steps, and what they were measured on.
+func writeReport(args []string) error {
+	root, err := harness.Root()
+	if err != nil {
+		return err
+	}
+	report := struct {
+		Setup harness.Setup `json:"setup"`
+		Steps []stepResult  `json:"steps"`
+	}{}
+	if report.Setup, err = harness.DescribeSetup(root); err != nil {
+		return err
+	}
+	for _, arg := range args {
+		name, path, ok := strings.Cut(arg, "=")
+		if !ok {
+			return fmt.Errorf("%q is not STEP=OUTPUT", arg)
+		}
+		output, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		step := stepResult{Step: name}
+		if step.counts, err = parseCounts(string(output)); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		report.Steps = append(report.Steps, step)
+	}
+	out := json.NewEncoder(os.Stdout)
+	out.SetIndent("", "  ")
+	return out.Encode(report)
+}
+
+// parseCounts finds the counts in the output of check.
+func parseCounts(output string) (counts, error) {
+	for line := range strings.Lines(output) {
+		if strings.HasPrefix(line, "{") {
+			var c counts
+			err := json.Unmarshal([]byte(line), &c)
+			return c, err
+		}
+	}
+	return counts{}, errors.New("no counts; the searches did not run to the end")
 }
 
 // onlyFrom sends every query once and expects answers from one generation.
@@ -150,7 +213,7 @@ func (t *truth) search(ctx context.Context, client *api.Client, result *tally, q
 
 	result.mu.Lock()
 	defer result.mu.Unlock()
-	result.sent++
+	result.Sent++
 	bad := func(count *int, format string, args ...any) {
 		*count++
 		if len(result.examples) < 10 {
@@ -159,20 +222,20 @@ func (t *truth) search(ctx context.Context, client *api.Client, result *tally, q
 		}
 	}
 	if err != nil {
-		bad(&result.failed, "%v", err)
+		bad(&result.Failed, "%v", err)
 		return ""
 	}
 	generations := strings.Join(resp.Generations, " and ")
-	result.answeredBy[generations]++
+	result.AnsweredBy[generations]++
 	if resp.Incomplete {
-		bad(&result.incomplete, "incomplete: %+v", resp.Problems)
+		bad(&result.Incomplete, "incomplete: %+v", resp.Problems)
 		return generations
 	}
 	got := totals{resp.Stats.FilesMatched, resp.Stats.LinesMatched}
 	if ok, err := t.allowed(query, resp.Generations, got); err != nil {
-		bad(&result.wrong, "%v", err)
+		bad(&result.Wrong, "%v", err)
 	} else if !ok {
-		bad(&result.wrong, "%+v is not what %s has", got, generations)
+		bad(&result.Wrong, "%+v is not what %s has", got, generations)
 	}
 	return generations
 }

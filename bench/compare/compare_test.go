@@ -105,12 +105,12 @@ func TestMeasureLatencyInterleavesAndCountsRounds(t *testing.T) {
 	for _, name := range []string{"a", "b", "c", "d", "e"} {
 		queries = append(queries, harness.Query{Name: name, Group: "g", Pattern: name})
 	}
-	res, err := measureLatency(t.Context(), engines, queries, 4)
-	if err != nil {
+	res := newQueryResults(queries)
+	if err := measureLatency(t.Context(), engines, res, 2, 4, 0); err != nil {
 		t.Fatal(err)
 	}
 	perRound := len(engines) * len(queries)
-	if len(order) != (warmupRounds+4)*perRound {
+	if len(order) != (2+4)*perRound {
 		t.Errorf("%d searches", len(order))
 	}
 	for _, q := range res {
@@ -154,5 +154,56 @@ func TestReportSaysWhereTrawlLoses(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("the report lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+// slowEngine takes until the search is given up.
+type slowEngine struct{ searches int }
+
+func (e *slowEngine) name() string { return "zoekt" }
+
+func (e *slowEngine) search(ctx context.Context, _ harness.Query) (answer, time.Duration, error) {
+	e.searches++
+	<-ctx.Done()
+	return answer{}, 0, ctx.Err()
+}
+
+func TestMeasureLatencyGivesUp(t *testing.T) {
+	var order []string
+	slow := &slowEngine{}
+	res := newQueryResults([]harness.Query{{Name: "a", Group: "g", Pattern: "a"}})
+	const limit = 20 * time.Millisecond
+	if err := measureLatency(t.Context(), []engine{&fakeEngine{"trawl", &order, answer{1, 1}}, slow}, res, 1, 3, limit); err != nil {
+		t.Fatal(err)
+	}
+	if slow.searches != 1 {
+		t.Errorf("tried %d times", slow.searches)
+	}
+	q := res[0]
+	if !slices.Equal(q.GaveUp, []string{"zoekt"}) || !slices.Equal(q.Latencies["zoekt"], []float64{20, 20, 20}) {
+		t.Errorf("gave up %q, latencies %v", q.GaveUp, q.Latencies)
+	}
+	if _, ok := q.Answers["zoekt"]; ok {
+		t.Error("has an answer from a search that was given up")
+	}
+	if len(q.Latencies["trawl"]) != 3 {
+		t.Errorf("the other engine was measured %d times", len(q.Latencies["trawl"]))
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := measureLatency(ctx, []engine{&slowEngine{}}, newQueryResults([]harness.Query{q.Query}), 0, 1, time.Minute); err == nil {
+		t.Error("took an interruption for a slow search")
+	}
+}
+
+func TestCheckAgreementSkipsWhatWasGivenUp(t *testing.T) {
+	q := queryResult{Answers: map[string]answer{"ripgrep": {1, 2}}}
+	if err := checkAgreement([]queryResult{q}); err == nil {
+		t.Error("accepted a missing answer")
+	}
+	q.GaveUp = []string{"trawl"}
+	if err := checkAgreement([]queryResult{q}); err != nil {
+		t.Error(err)
 	}
 }

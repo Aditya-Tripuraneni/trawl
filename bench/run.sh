@@ -2,7 +2,17 @@
 # Runs the benchmarks from nothing to results in bench/results/: fetches the
 # corpora, builds everything, and measures.
 #
-# usage: bench/run.sh [CORPUS]     linux (default), mix, or small to try it out
+# usage: bench/run.sh [CORPUS [PART...]]
+#
+#   CORPUS is linux (default), mix, huge, or small to try it out. The parts are
+#   failover, compare and tail; by default all that make sense for the corpus.
+#
+#   REHEARSAL=1 bench/run.sh     every step once, on 5 cores (or CORES=N), to see
+#                                that all works and all counts agree; its reports
+#                                say that the times are not to be used
+#
+#   bench/run.sh --clean         deletes everything that it and fetch.sh put into
+#                                data/, but not the results
 #
 # Needs git, go, ripgrep, and what the engine is built with (see the README).
 # Close other programs first; anything else that runs is in the numbers.
@@ -11,6 +21,38 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 corpus="${1:-linux}"
+
+# What this script and fetch.sh create, apart from bench/results/.
+generated=(data/bench.noindex data/tools/zoekt-index data/tools/zoekt-webserver)
+while IFS=$'\t' read -r name _; do
+  [[ -z "$name" || "$name" == \#* ]] || generated+=("data/src/$name.git")
+done <bench/corpora.tsv
+if [[ "$corpus" == --clean ]]; then
+  rm -rf -- "${generated[@]}"
+  echo "deleted ${generated[*]}"
+  exit
+fi
+
+shift || true
+parts=" $* "
+if (($# == 0)); then
+  # What backup requests do depends on the replicas, not on the corpus, so one
+  # of the smaller ones is enough for tail.
+  case "$corpus" in
+    linux | small) parts=" failover compare tail " ;;
+    *) parts=" failover compare " ;;
+  esac
+fi
+for part in $parts; do
+  case "$part" in
+    failover | compare | tail) ;;
+    *)
+      echo "error: no part $part; there are failover, compare and tail" >&2
+      exit 2
+      ;;
+  esac
+done
+
 zoekt_version=v0.0.0-20261221125438-5405482efa87
 
 command -v rg >/dev/null || {
@@ -31,13 +73,41 @@ work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 go build -o "$work/" ./bench/compare ./bench/tail ./bench/failover
 
-# The larger corpus takes hours with the default of 20 runs of every query.
-reps=20
-if [[ "$corpus" == mix ]]; then reps=10; fi
-
-"$work/failover"
-"$work/compare" --corpus "$corpus" --reps "$reps"
-if [[ "$corpus" == linux ]]; then
-  "$work/compare" --corpus linux --reps "$reps" --queries bench/queries-ripgrep.jsonl
+# The larger corpora would take many hours with 20 runs of every query.
+case "$corpus" in
+  mix) reps=5 ;;
+  huge) reps=3 ;;
+  *) reps=20 ;;
+esac
+compare=("$work/compare" --corpus "$corpus" --reps "$reps")
+if [[ "$corpus" == huge ]]; then
+  # Its indexes do not fit on the disk or into memory together, and one scan of
+  # all files takes ripgrep many seconds.
+  compare+=(--one-at-a-time --ripgrep-reps 1 --limit 60s)
 fi
-"$work/tail" --corpus "$corpus"
+tail=("$work/tail" --corpus "$corpus")
+if [[ -n "${REHEARSAL:-}" ]]; then
+  compare+=(--rehearsal --reps 1 --throughput 1s --cores "${CORES:-5}")
+  tail+=(--rehearsal --qps 20 --seconds 50 --rounds 1 --workers 1)
+fi
+
+if [[ "$parts" == *" failover "* ]]; then
+  "$work/failover"
+fi
+if [[ "$parts" == *" compare "* ]]; then
+  "${compare[@]}"
+  if [[ "$corpus" == linux ]]; then
+    "${compare[@]}" --queries bench/queries-ripgrep.jsonl
+  fi
+fi
+if [[ "$parts" == *" tail "* ]]; then
+  "${tail[@]}"
+fi
+
+present=()
+for path in "${generated[@]}"; do
+  if [[ -e "$path" ]]; then present+=("$path"); fi
+done
+echo
+echo "The clones, exported files and indexes take $(du -ch "${present[@]}" | awk 'END {print $1}') in data/."
+echo "To delete them: bench/run.sh --clean"

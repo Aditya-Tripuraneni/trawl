@@ -16,9 +16,9 @@ list="$root/bench/corpora.tsv"
 want="${1:-all}"
 
 case "$want" in
-  linux | mix | small | all) ;;
+  linux | mix | huge | small | all) ;;
   *)
-    echo "usage: $0 [linux|mix|small|all]" >&2
+    echo "usage: $0 [linux|mix|huge|small|all]" >&2
     exit 2
     ;;
 esac
