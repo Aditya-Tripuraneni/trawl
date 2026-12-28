@@ -103,8 +103,11 @@ LineMatch RenderLine(std::string_view line, uint32_t number, const LineMatcher& 
   const size_t cut = CutPoint(line, kMaxLineBytes);
   LineMatch out{
       .number = number, .text = std::string(line.substr(0, cut)), .ranges = {}, .truncated = cut < line.size()};
+  // Matches are looked for a little past the cut, as one can begin before it and
+  // end after it, but not to the end of a line that may be megabytes long.
+  const std::string_view searched = line.substr(0, 2 * kMaxLineBytes);
   for (size_t from = 0; out.ranges.size() < kMaxRangesPerLine;) {
-    const auto r = matcher.FindInLine(line, from);
+    const auto r = matcher.FindInLine(searched, from);
     if (!r || r->begin >= cut) break;
     if (r->begin == r->end) {
       from = r->end + 1;
@@ -266,6 +269,10 @@ class Searcher {
       ++part.files_scanned;
       Ranker ranker(*worker.matcher);
       for (size_t c = hit.first_chunk; c < hit.last_chunk; ++c) {
+        if (unchecked_bytes >= kBytesPerCheck) {
+          unchecked_bytes = 0;
+          if (ShouldStop()) return false;
+        }
         const std::string_view text = TextOf(c);
         unchecked_bytes += text.size();
         worker.matcher->ForEachLine(text, IsExotic(c), [&](size_t begin, size_t end) {
@@ -282,9 +289,11 @@ class Searcher {
     return true;
   }
 
+  bool IsLate() const { return options_.stop_at && std::chrono::steady_clock::now() >= *options_.stop_at; }
+
   bool ShouldStop() {
     if (cancelled_ && cancelled_()) was_cancelled_ = true;
-    if (options_.stop_at && std::chrono::steady_clock::now() >= *options_.stop_at) out_of_time_ = true;
+    if (IsLate()) out_of_time_ = true;
     return was_cancelled_ || out_of_time_;
   }
 
@@ -314,7 +323,9 @@ class Searcher {
     size_t rendered = 0;
     for (const Hit& hit : hits) {
       if (cancelled_ && cancelled_()) return absl::CancelledError("the search was cancelled");
-      result_.files.push_back(RenderFile(hit, rendered < kMaxRenderedBytes ? options_.max_lines_per_file : 0));
+      // Out of time or space, a file is still worth naming.
+      const bool with_lines = rendered < kMaxRenderedBytes && (result_.files.empty() || !IsLate());
+      result_.files.push_back(RenderFile(hit, with_lines ? options_.max_lines_per_file : 0));
       rendered += RenderedBytes(result_.files.back());
     }
     return absl::OkStatus();

@@ -19,7 +19,8 @@
 // every trigram between them and get scanned from end to end by every search.
 //
 // Open() checks every checksum and every offset, so a damaged file is refused
-// up front and the read path needs no further validation.
+// up front. The one thing left for later is what the posting lists hold: they
+// are decoded only when they are needed, and checked then.
 #pragma once
 
 #include <bit>

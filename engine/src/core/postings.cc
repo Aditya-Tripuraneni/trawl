@@ -148,7 +148,7 @@ void PostingCursor::LoadTail() {
 }
 
 void PostingCursor::Seek(uint32_t target) {
-  if (!Valid() || Doc() >= target) return;
+  if (!Valid() || Id() >= target) return;
   if (buffer_[block_len_ - 1] < target) {
     // Find the first later block whose last id reaches the target. Gallop
     // first: consecutive seeks usually land close by.

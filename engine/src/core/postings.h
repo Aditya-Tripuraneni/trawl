@@ -1,4 +1,4 @@
-// Compressed lists of file ids.
+// Compressed lists of ids, which are those of chunks (see segment.h).
 //
 // A list is stored as
 //
@@ -32,7 +32,7 @@ class PostingCursor {
   PostingCursor(std::string_view data, uint32_t count);
 
   bool Valid() const { return pos_ < block_len_; }
-  uint32_t Doc() const { return buffer_[pos_]; }
+  uint32_t Id() const { return buffer_[pos_]; }
   uint32_t count() const { return count_; }
 
   void Next() {

@@ -326,6 +326,58 @@ TEST(Searcher, SharingTheWorkChangesNothing) {
   for (std::thread& t : threads) t.join();
 }
 
+TEST(Searcher, RefusesPatternsThatNeedTooMuchMemory) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "p", "foo\n"}});
+  EXPECT_EQ(Search(*segment, Everything("(\\pL{100}){10}")).status().code(), absl::StatusCode::kInvalidArgument);
+}
+
+TEST(Searcher, ChecksForCancellationWithinALargeFile) {
+  TempDir dir;
+  std::string content;
+  while (content.size() < 5 << 20) content += "nothing to see on this line\n";
+  auto segment = BuildAndOpen(dir, {{"r", "p", content}});
+  int asked = 0;
+  // A pattern without trigrams, so that all of the file is searched.
+  const auto r = Search(*segment, Everything("[0-9]"), [&] { return ++asked == 4; });
+  EXPECT_EQ(r.status().code(), absl::StatusCode::kCancelled);
+}
+
+TEST(Searcher, HighlightsMatchesThatCrossTheCut) {
+  TempDir dir;
+  const std::string start(kMaxLineBytes - 2, '.');
+  auto segment = BuildAndOpen(dir, {{"r", "p", start + "foobar" + std::string(100000, '.') + "foobar\n"}});
+  const auto r = Search(*segment, Everything("fo+bar"));
+  ASSERT_TRUE(r.ok());
+  const LineMatch& line = r->files.at(0).lines.at(0);
+  EXPECT_TRUE(line.truncated);
+  EXPECT_EQ(line.ranges, (std::vector<ByteRange>{{kMaxLineBytes - 2, kMaxLineBytes}}));
+}
+
+// Text where almost every line looks promising and does not match, so that the
+// matcher gives up on its first strategy and lets RE2 do all of the work.
+TEST(Searcher, SwitchesToThePlainRegexAfterManyMisses) {
+  TempDir dir;
+  std::mt19937 rng(3);
+  std::vector<Doc> docs;
+  for (int i = 0; i < 8; ++i) {
+    std::string text;
+    while (text.size() < 100000) {
+      text += rng() % 50 == 0 ? "x12-ab;" : rng() % 2 ? "12-ab" : "AB_12 :=";
+      text += rng() % 7 == 0 ? "\n" : rng() % 3 == 0 ? "\n\n" : " ";
+    }
+    docs.push_back({"r", std::to_string(i), text});
+  }
+  auto segment = BuildAndOpen(dir, docs);
+  for (const char* p : {"[0-9]{2}-[a-z]{2}[0-9;]$", "\\b[a-z][0-9]+-[a-z]+;", "[A-Z]_[0-9]+ :?=$", ":=.*;", "(;|:)$",
+                        "^[0-9]+-[a-z]+$", "(?-m)^[0-9]+-[a-z]+$", "[A-Z]{2}_[0-9]{2}", "(ab;|_12).*x"}) {
+    ExpectSameAsFullScan(*segment, docs, Everything(p));
+    SearchOptions o = Everything(p);
+    o.ignore_case = true;
+    ExpectSameAsFullScan(*segment, docs, o);
+  }
+}
+
 // A posting list with correct checksums but wrong contents, as a buggy builder
 // might write. The list of "abc" is a single byte: the gap before its only id.
 TEST(Searcher, IgnoresIdsOfChunksThatDoNotExist) {
@@ -369,12 +421,12 @@ class PatternGenerator {
   }
 
   std::string Text() {
-    static const std::vector<std::string> kWords = {"abc",      "abd",  "ABC",      "bcd",      "foo",
-                                                    "Foo",      "k",    "K",        "s",        "S",
-                                                    " ",        " ",    "_",        "a",        "b",
-                                                    "c",        "x1",   "{2}",      ".",        "\\",
-                                                    "-",        "]",    "\xC3\xA9", "\xC3\x89", "\xE2\x84\xAA",
-                                                    "\xC5\xBF", "\xFF", "\t"};
+    static const std::vector<std::string> kWords = {"abc", "abd",  "ABC",      "bcd",      "foo",
+                                                    "Foo", "k",    "K",        "s",        "S",
+                                                    " ",   " ",    "_",        "a",        "b",
+                                                    "c",   "x1",   "{2}",      ".",        "\\",
+                                                    "-",   "]",    "\xC3\xA9", "\xC3\x89", "\xE2\x84\xAA",
+                                                    "12",  "2026", "\xC5\xBF", "\xFF",     "\t"};
     std::string s;
     for (size_t lines = rng_() % 8; lines > 0; --lines) {
       for (size_t words = rng_() % 7; words > 0; --words) s += kWords[rng_() % kWords.size()];
@@ -413,55 +465,35 @@ class PatternGenerator {
       return open + Alternation(depth + 1) + ")";
     }
     if (Chance(55)) return Pick({"abc", "abd", "bcd", "foo", "Foo", "a", "b", "c", "k", "s", "ab", "bc", "ABC", "x1"});
-    return Pick({".",
-                 "\\w",
-                 "\\d",
-                 "\\s",
-                 "\\S",
-                 "\\b",
-                 "\\B",
-                 "[abc]",
-                 "[^abc]",
-                 "[a-c]",
-                 "[A-Ck]",
-                 "[[:alpha:]]",
-                 "[]a]",
-                 "[a\\]-]",
-                 "[\\w-]",
-                 "\\x61",
-                 "\\x{62}",
-                 "\\143",
-                 "\\t",
-                 "\\n",
-                 "\\.",
-                 "\\\\",
-                 "\\Qa.b\\E",
-                 "\\Q{2}\\E",
-                 "{2",
-                 "\\{2}",
-                 "\xC3\xA9",
-                 "[\xC3\xA9x]",
-                 "\xE2\x84\xAA",
-                 "\\pL",
-                 "\\PL",
-                 "\\p{Lu}",
-                 "\\A",
-                 "\\z",
-                 "^",
-                 "$",
-                 "\\C",
-                 "(?i)",
-                 "(?-i)",
-                 "(?s)",
-                 "(?-m)",
-                 "(?s:.)",
-                 "_",
-                 " ",
-                 "-",
-                 "()",
-                 "(\\b$)",
-                 "(^\\b)",
-                 "($\\b)",
+    return Pick({".",           "\\w",
+                 "\\d",         "\\s",
+                 "\\S",         "\\b",
+                 "\\B",         "[abc]",
+                 "[^abc]",      "[a-c]",
+                 "[A-Ck]",      "[[:alpha:]]",
+                 "[]a]",        "[a\\]-]",
+                 "[\\w-]",      "\\x61",
+                 "\\x{62}",     "\\143",
+                 "\\t",         "\\n",
+                 "\\.",         "\\\\",
+                 "\\Qa.b\\E",   "\\Q{2}\\E",
+                 "[0-9]{2}",    "[A-Z]{3}",
+                 "[a-c]{2,}",   "[a-z_]+",
+                 "[^\\n ]{4}",  "[[:^alpha:]]",
+                 "[^\\d\\W]",   "[^\\pL]",
+                 "[a-cx-z]\\W", "{2",
+                 "\\{2}",       "\xC3\xA9",
+                 "[\xC3\xA9x]", "\xE2\x84\xAA",
+                 "\\pL",        "\\PL",
+                 "\\p{Lu}",     "\\A",
+                 "\\z",         "^",
+                 "$",           "\\C",
+                 "(?i)",        "(?-i)",
+                 "(?s)",        "(?-m)",
+                 "(?s:.)",      "_",
+                 " ",           "-",
+                 "()",          "(\\b$)",
+                 "(^\\b)",      "($\\b)",
                  "(\\b^)"});
   }
 

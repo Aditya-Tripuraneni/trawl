@@ -59,8 +59,9 @@ inline constexpr size_t kMaxPatternBytes = 4096;
 inline constexpr size_t kMaxLineBytes = 512;
 inline constexpr size_t kMaxRangesPerLine = 64;
 // Once this much has been collected for the caller, the remaining files come
-// back without their lines. Keeps a response well under gRPC's 4 MiB default.
-inline constexpr size_t kMaxRenderedBytes = size_t{3} << 20;
+// back without their lines. The last file with lines can add another megabyte,
+// and the names of the rest come on top.
+inline constexpr size_t kMaxRenderedBytes = size_t{2} << 20;
 
 // Runs a task on another thread if one is free right now; otherwise returns
 // false and drops the task.

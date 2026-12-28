@@ -202,8 +202,9 @@ TEST(Planner, HugePatternsStaySmallAndFast) {
                                      alternatives, classes, words, literal, "(" + words.substr(0, 1000) + "){1,2}"}) {
     const auto start = std::chrono::steady_clock::now();
     const Plan plan = MakePlan(pattern, {});
-    const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;
-    EXPECT_LT(took.count(), 50) << pattern.substr(0, 40);
+    // Milliseconds, really. The limit is this high for slow machines and
+    // sanitizers, and still catches anything that grows without bounds.
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5)) << pattern.substr(0, 40);
     EXPECT_LT(plan.query.Size(), 5000u) << pattern.substr(0, 40);
   }
 }

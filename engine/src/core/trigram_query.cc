@@ -130,7 +130,7 @@ std::vector<uint32_t> ReadAll(PostingCursor cursor, uint32_t chunk_count) {
   std::vector<uint32_t> chunks;
   chunks.reserve(std::min(cursor.count(), chunk_count));
   for (uint32_t next_valid = 0; cursor.Valid(); cursor.Next()) {
-    const uint32_t chunk = cursor.Doc();
+    const uint32_t chunk = cursor.Id();
     if (chunk < next_valid || chunk >= chunk_count) break;
     chunks.push_back(chunk);
     next_valid = chunk + 1;
@@ -143,7 +143,7 @@ void IntersectWith(PostingCursor cursor, std::vector<uint32_t>* chunks) {
   for (uint32_t chunk : *chunks) {
     cursor.Seek(chunk);
     if (!cursor.Valid()) break;
-    if (cursor.Doc() == chunk) (*chunks)[kept++] = chunk;
+    if (cursor.Id() == chunk) (*chunks)[kept++] = chunk;
   }
   chunks->resize(kept);
 }
@@ -204,7 +204,7 @@ Candidates EvaluateOr(const TrigramQuery& query, const Segment& segment) {
   for (uint32_t trigram : query.trigrams) {
     auto cursor = segment.Find(trigram);
     if (!cursor) continue;
-    for (; cursor->Valid(); cursor->Next()) mark(cursor->Doc());
+    for (; cursor->Valid(); cursor->Next()) mark(cursor->Id());
   }
   for (const TrigramQuery& sub : query.subs) {
     const Candidates other = Evaluate(sub, segment);

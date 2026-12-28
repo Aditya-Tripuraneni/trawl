@@ -56,13 +56,14 @@ absl::Status Segment::Validate() {
   if (std::memcmp(header_->magic, kSegmentMagic, sizeof(kSegmentMagic)) != 0) {
     return absl::DataLossError("not a trawl segment");
   }
-  const auto header_crc = absl::ComputeCrc32c({base_, offsetof(SegmentHeader, header_crc)});
-  if (static_cast<uint32_t>(header_crc) != header_->header_crc) {
-    return absl::DataLossError("damaged header");
-  }
+  // Before the checksum, whose place depends on the version.
   if (header_->version != kSegmentVersion) {
     return absl::FailedPreconditionError(
         absl::StrCat("format version ", header_->version, ", expected ", kSegmentVersion));
+  }
+  const auto header_crc = absl::ComputeCrc32c({base_, offsetof(SegmentHeader, header_crc)});
+  if (static_cast<uint32_t>(header_crc) != header_->header_crc) {
+    return absl::DataLossError("damaged header");
   }
   if (header_->file_size != size_) return absl::DataLossError("wrong file size");
 

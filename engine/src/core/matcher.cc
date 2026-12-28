@@ -49,7 +49,6 @@ absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOpt
   re2_options.set_literal(options.literal);
   re2_options.set_never_nl(true);
   re2_options.set_never_capture(true);
-  re2_options.set_max_mem(int64_t{64} << 20);
   auto regex = std::make_unique<RE2>(options.pattern, re2_options);
   if (!regex->ok()) return absl::InvalidArgumentError(absl::StrCat("bad pattern: ", regex->error()));
 
@@ -58,6 +57,7 @@ absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOpt
     // Makes "^" and "$" match at every line when many are searched at once.
     // The pattern was checked on its own first, so that a stray ")" cannot
     // pair up with anything added here.
+    regex.reset();  // the two need not take up memory at the same time
     regex = std::make_unique<RE2>(absl::StrCat("(?m)", options.pattern), re2_options);
     if (!regex->ok()) return absl::InvalidArgumentError(absl::StrCat("bad pattern: ", regex->error()));
   }

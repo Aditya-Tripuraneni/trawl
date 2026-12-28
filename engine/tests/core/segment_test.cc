@@ -20,7 +20,7 @@ std::vector<uint32_t> Ids(const Segment& s, const char* t) {
   std::vector<uint32_t> out;
   auto cursor = s.Find(Trigram(t[0], t[1], t[2]));
   if (!cursor) return out;
-  for (; cursor->Valid(); cursor->Next()) out.push_back(cursor->Doc());
+  for (; cursor->Valid(); cursor->Next()) out.push_back(cursor->Id());
   return out;
 }
 
@@ -74,7 +74,7 @@ TEST(Segment, EveryTrigramOfARandomCorpusIsFound) {
     std::set<uint32_t> got;
     auto cursor = segment->Find(trigram);
     ASSERT_TRUE(cursor.has_value());
-    for (; cursor->Valid(); cursor->Next()) got.insert(cursor->Doc());
+    for (; cursor->Valid(); cursor->Next()) got.insert(cursor->Id());
     EXPECT_EQ(got, ids);
   }
 }

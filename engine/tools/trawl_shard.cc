@@ -14,8 +14,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <thread>
+#include <type_traits>
 
 #include "absl/log/globals.h"
 #include "absl/log/initialize.h"

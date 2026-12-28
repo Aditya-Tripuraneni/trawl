@@ -22,7 +22,7 @@ std::vector<uint32_t> RandomIds(size_t n, uint32_t max_gap, std::mt19937& rng) {
 
 std::vector<uint32_t> ReadAll(PostingCursor c) {
   std::vector<uint32_t> out;
-  for (; c.Valid(); c.Next()) out.push_back(c.Doc());
+  for (; c.Valid(); c.Next()) out.push_back(c.Id());
   return out;
 }
 
@@ -75,13 +75,13 @@ TEST(Postings, SeekMatchesLowerBound) {
       expected = std::lower_bound(expected, ids.end(), target);
       ASSERT_EQ(cursor.Valid(), expected != ids.end());
       if (!cursor.Valid()) break;
-      ASSERT_EQ(cursor.Doc(), *expected);
+      ASSERT_EQ(cursor.Id(), *expected);
       if (rng() % 2) {
         cursor.Next();
         ++expected;
         ASSERT_EQ(cursor.Valid(), expected != ids.end());
         if (!cursor.Valid()) break;
-        ASSERT_EQ(cursor.Doc(), *expected);
+        ASSERT_EQ(cursor.Id(), *expected);
       }
     }
   }
@@ -96,7 +96,7 @@ TEST(Postings, MalformedDataNeverReadsOutOfBounds) {
     PostingCursor c(std::string_view(data.data(), data.size()), rng() % 600);
     for (int steps = 0; c.Valid() && steps < 1000; ++steps) {
       if (rng() % 3 == 0) {
-        c.Seek(c.Doc() + rng() % 100);
+        c.Seek(c.Id() + rng() % 100);
       } else {
         c.Next();
       }
