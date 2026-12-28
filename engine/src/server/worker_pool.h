@@ -26,6 +26,9 @@ class WorkerPool {
   // Returns false, without running the task, if the queue is full.
   [[nodiscard]] bool TrySubmit(Task task);
 
+  // Like TrySubmit, but only if a thread is free to start right away.
+  [[nodiscard]] bool TrySubmitIfIdle(Task task);
+
  private:
   void Run();
 
@@ -33,6 +36,7 @@ class WorkerPool {
   std::mutex mutex_;
   std::condition_variable wake_;
   std::deque<Task> queue_;
+  size_t idle_ = 0;  // threads waiting for work
   bool stopping_ = false;
   std::vector<std::thread> threads_;
 };

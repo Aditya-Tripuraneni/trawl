@@ -49,9 +49,8 @@ TrigramQuery Combine(Op op, TrigramQuery a, TrigramQuery b) {
   // In "x or (x and y)" the second half adds nothing, and likewise with "and"
   // and "or" swapped.
   std::erase_if(a.subs, [&](const TrigramQuery& sub) {
-    return std::any_of(sub.trigrams.begin(), sub.trigrams.end(), [&](uint32_t t) {
-      return std::binary_search(a.trigrams.begin(), a.trigrams.end(), t);
-    });
+    return std::any_of(sub.trigrams.begin(), sub.trigrams.end(),
+                       [&](uint32_t t) { return std::binary_search(a.trigrams.begin(), a.trigrams.end(), t); });
   });
   if (a.trigrams.empty() && a.subs.size() == 1) return std::move(a.subs.front());
   return a;
@@ -142,6 +141,14 @@ void IntersectWith(PostingCursor cursor, std::vector<uint32_t>* chunks) {
   chunks->resize(kept);
 }
 
+// How many ids evaluating the query would read at most.
+size_t CountPostings(const TrigramQuery& query, const Segment& segment) {
+  size_t n = 0;
+  for (uint32_t trigram : query.trigrams) n += segment.Frequency(trigram);
+  for (const TrigramQuery& sub : query.subs) n += CountPostings(sub, segment);
+  return n;
+}
+
 Candidates EvaluateAnd(const TrigramQuery& query, const Segment& segment) {
   // Shortest list first: it bounds the work done on all the others.
   std::vector<PostingCursor> cursors;
@@ -151,8 +158,7 @@ Candidates EvaluateAnd(const TrigramQuery& query, const Segment& segment) {
     if (!cursor) return {};
     cursors.push_back(*std::move(cursor));
   }
-  std::sort(cursors.begin(), cursors.end(),
-            [](const auto& a, const auto& b) { return a.count() < b.count(); });
+  std::sort(cursors.begin(), cursors.end(), [](const auto& a, const auto& b) { return a.count() < b.count(); });
 
   Candidates result{.all = true, .chunks = {}};
   for (PostingCursor& cursor : cursors) {
@@ -164,6 +170,10 @@ Candidates EvaluateAnd(const TrigramQuery& query, const Segment& segment) {
     if (result.chunks.empty()) return result;
   }
   for (const TrigramQuery& sub : query.subs) {
+    // Reading long lists to narrow down a few chunks costs more than simply
+    // searching those chunks.
+    constexpr size_t kPostingsWorthReadingPerChunk = 64;
+    if (!result.all && CountPostings(sub, segment) > result.chunks.size() * kPostingsWorthReadingPerChunk) continue;
     Candidates other = Evaluate(sub, segment);
     if (other.all) continue;
     if (result.all) {

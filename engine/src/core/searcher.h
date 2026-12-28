@@ -62,10 +62,16 @@ inline constexpr size_t kMaxRangesPerLine = 64;
 // back without their lines. Keeps a response well under gRPC's 4 MiB default.
 inline constexpr size_t kMaxRenderedBytes = size_t{3} << 20;
 
+// Runs a task on another thread if one is free right now; otherwise returns
+// false and drops the task.
+using Spawn = std::function<bool(std::function<void()>)>;
+
 // Totals always cover every match, however few files are returned. Returns
 // INVALID_ARGUMENT for a bad pattern and CANCELLED once `cancelled` returns
-// true, which it is asked every few hundred microseconds.
+// true. It is asked often, and by several threads if `spawn` is given, which
+// lets a search that has a lot to read share the work out. The answer is the
+// same either way.
 absl::StatusOr<SearchResult> Search(const Segment& segment, const SearchOptions& options,
-                                    const std::function<bool()>& cancelled = {});
+                                    const std::function<bool()>& cancelled = {}, const Spawn& spawn = {});
 
 }  // namespace trawl

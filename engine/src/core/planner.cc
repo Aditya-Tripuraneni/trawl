@@ -15,12 +15,12 @@ namespace {
 
 using StringSet = std::set<std::string>;
 
-constexpr size_t kMaxExact = 16;       // strings tracked exactly
-constexpr size_t kMaxEdges = 20;       // prefixes or suffixes tracked
-constexpr size_t kMaxClass = 10;       // characters in a class before it means "any"
-constexpr size_t kMaxLiterals = 32;    // strings to look for at once
-constexpr int kMaxCopies = 3;          // copies of x analysed in x{n}
-constexpr int kMaxDepth = 200;         // nested groups before giving up
+constexpr size_t kMaxExact = 64;     // strings tracked exactly
+constexpr size_t kMaxEdges = 64;     // prefixes or suffixes tracked
+constexpr size_t kMaxClass = 26;     // characters in a class before it means "any"
+constexpr size_t kMaxLiterals = 32;  // strings to look for at once
+constexpr int kMaxCopies = 3;        // copies of x analysed in x{n}
+constexpr int kMaxDepth = 200;       // nested groups before giving up
 constexpr uint32_t kMaxRune = 0x10FFFF;
 
 bool IsAsciiLetter(uint32_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
@@ -82,9 +82,8 @@ struct Strings {
   // Bounds the sets, first moving what they imply into the query.
   void Shrink() {
     if (exact) {
-      const auto shortest = std::min_element(exact->begin(), exact->end(), [](const auto& a, const auto& b) {
-        return a.size() < b.size();
-      });
+      const auto shortest = std::min_element(exact->begin(), exact->end(),
+                                             [](const auto& a, const auto& b) { return a.size() < b.size(); });
       const bool long_enough = shortest != exact->end() && shortest->size() > 3;
       if (exact->size() <= kMaxExact && !long_enough) return;
       Open();
@@ -172,8 +171,12 @@ struct Run {
       // Whatever held at this empty run holds where the next one starts.
       const Edge start = before;
       const Edge end = after;
-      *this = {.text = next.text, .before = next.before, .after = next.after, .folded = next.folded,
-               .cased = next.cased, .pure = pure};
+      *this = {.text = next.text,
+               .before = next.before,
+               .after = next.after,
+               .folded = next.folded,
+               .cased = next.cased,
+               .pure = pure};
       pure &= Combine(start, &before);
       if (next.text.empty()) {
         pure &= Combine(end, &after);
@@ -241,7 +244,8 @@ RequiredLiterals Union(RequiredLiterals a, RequiredLiterals b) {
             [](const auto& x, const auto& y) { return x.size() != y.size() ? x.size() < y.size() : x < y; });
   std::vector<std::string> kept;
   for (std::string& s : a.any_of) {
-    const bool covered = std::any_of(kept.begin(), kept.end(), [&](const auto& k) { return s.find(k) != std::string::npos; });
+    const bool covered =
+        std::any_of(kept.begin(), kept.end(), [&](const auto& k) { return s.find(k) != std::string::npos; });
     if (!covered) kept.push_back(std::move(s));
   }
   a.any_of = std::move(kept);
@@ -254,9 +258,7 @@ struct Node {
   RequiredLiterals best;   // otherwise, the best that is known
 
   static Node Unknown() { return {.strings = Strings::Unknown(), .run = {}, .best = {}}; }
-  static Node ZeroWidth(Run run) {
-    return {.strings = Strings::Exactly({""}), .run = std::move(run), .best = {}};
-  }
+  static Node ZeroWidth(Run run) { return {.strings = Strings::Exactly({""}), .run = std::move(run), .best = {}}; }
   static Node Empty() { return ZeroWidth(Run::ZeroWidth(Edge::kNone, Edge::kNone, true)); }
 
   RequiredLiterals Best() const { return run ? run->ToLiterals(/*whole=*/false) : best; }

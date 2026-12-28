@@ -36,8 +36,7 @@
 
 namespace trawl {
 
-static_assert(std::endian::native == std::endian::little,
-              "the segment format is little-endian and read in place");
+static_assert(std::endian::native == std::endian::little, "the segment format is little-endian and read in place");
 
 inline constexpr char kSegmentMagic[8] = {'T', 'R', 'A', 'W', 'L', 'S', 'G', '1'};
 inline constexpr uint32_t kSegmentVersion = 1;

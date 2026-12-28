@@ -40,8 +40,7 @@ struct ByteTest {
   unsigned char value;
   unsigned char case_bit;
 
-  ByteTest(unsigned char c, bool ignore_case)
-      : value(c), case_bit(ignore_case && IsLowerLetter(c) ? 0x20 : 0) {}
+  ByteTest(unsigned char c, bool ignore_case) : value(c), case_bit(ignore_case && IsLowerLetter(c) ? 0x20 : 0) {}
 };
 
 #if defined(__ARM_NEON)
@@ -118,8 +117,7 @@ bool StartsWith(std::string_view text, std::string_view needle, bool ignore_case
 
 }  // namespace
 
-LiteralFinder::LiteralFinder(std::string_view needle, bool ignore_case)
-    : needle_(needle), ignore_case_(ignore_case) {
+LiteralFinder::LiteralFinder(std::string_view needle, bool ignore_case) : needle_(needle), ignore_case_(ignore_case) {
   if (ignore_case_) {
     for (char& c : needle_) c = static_cast<char>(FoldAscii(static_cast<unsigned char>(c)));
   }

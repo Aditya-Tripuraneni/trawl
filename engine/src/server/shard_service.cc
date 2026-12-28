@@ -81,8 +81,7 @@ absl::StatusOr<LoadedSegment> LoadSegment(const std::string& path) {
   if (error) return absl::NotFoundError(absl::StrCat(path, ": ", error.message()));
   auto segment = Segment::Open(resolved.string());
   if (!segment.ok()) return segment.status();
-  return LoadedSegment{.segment = *std::move(segment),
-                       .generation = resolved.parent_path().filename().string()};
+  return LoadedSegment{.segment = *std::move(segment), .generation = resolved.parent_path().filename().string()};
 }
 
 ShardServiceImpl::ShardServiceImpl(LoadedSegment segment, const ShardOptions& options)
@@ -102,8 +101,7 @@ LoadedSegment ShardServiceImpl::Current() const {
 }
 
 grpc::ServerUnaryReactor* ShardServiceImpl::Search(grpc::CallbackServerContext* context,
-                                                   const v1::SearchRequest* request,
-                                                   v1::SearchResponse* response) {
+                                                   const v1::SearchRequest* request, v1::SearchResponse* response) {
   grpc::ServerUnaryReactor* reactor = context->DefaultReactor();
   const bool accepted = pool_.TrySubmit([this, context, request, response, reactor, received = Clock::now()] {
     reactor->Finish(RunSearch(context, *request, received, response));
@@ -113,7 +111,7 @@ grpc::ServerUnaryReactor* ShardServiceImpl::Search(grpc::CallbackServerContext* 
 }
 
 grpc::Status ShardServiceImpl::RunSearch(grpc::CallbackServerContext* context, const v1::SearchRequest& request,
-                                         Clock::time_point received, v1::SearchResponse* response) const {
+                                         Clock::time_point received, v1::SearchResponse* response) {
   // The caller may have given up, or found an answer elsewhere, while this
   // search was queued.
   if (context->IsCancelled()) return grpc::Status::CANCELLED;
@@ -121,13 +119,14 @@ grpc::Status ShardServiceImpl::RunSearch(grpc::CallbackServerContext* context, c
 
   const LoadedSegment current = Current();
   const auto start = Clock::now();
-  auto result = trawl::Search(*current.segment, ToOptions(request, received),
-                              [context] { return context->IsCancelled(); });
+  auto result = trawl::Search(
+      *current.segment, ToOptions(request, received), [context] { return context->IsCancelled(); },
+      [this](std::function<void()> task) { return pool_.TrySubmitIfIdle(std::move(task)); });
   if (!result.ok()) return ToGrpc(result.status());
   FillResponse(*std::move(result), current.segment->doc_count(), response);
   response->set_generation(current.generation);
-  response->mutable_stats()->set_engine_micros(static_cast<uint64_t>(
-      std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count()));
+  response->mutable_stats()->set_engine_micros(
+      static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count()));
   return grpc::Status::OK;
 }
 

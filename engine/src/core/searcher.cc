@@ -1,9 +1,11 @@
 #include "core/searcher.h"
 
 #include <algorithm>
-#include <array>
-#include <memory>
+#include <atomic>
+#include <condition_variable>
 #include <iterator>
+#include <memory>
+#include <mutex>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -11,6 +13,7 @@
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 #include "core/matcher.h"
+#include "core/ranker.h"
 #include "core/trigram_query.h"
 #include "re2/re2.h"
 
@@ -19,9 +22,10 @@ namespace {
 
 // How much text to search between checks for cancellation and the time.
 constexpr size_t kBytesPerCheck = size_t{1} << 20;
-constexpr size_t kFilesPerCheck = 256;
-// How many of a file's matching lines are examined for ranking.
-constexpr uint32_t kLinesForRanking = 32;
+// How much one thread takes on at a time. Small searches are a single part and
+// stay on one thread.
+constexpr size_t kChunksPerPart = 128;
+constexpr size_t kMaxThreads = 32;
 
 absl::StatusOr<std::unique_ptr<RE2>> CompileFilter(std::string_view name, const std::string& pattern) {
   if (pattern.empty()) return nullptr;
@@ -62,41 +66,12 @@ class FileFilter {
   bool last_repo_accepted_ = true;
 };
 
-bool IsWholeWord(std::string_view line, ByteRange r) {
-  if (r.begin == r.end) return false;
-  const bool starts = r.begin == 0 || !IsWordByte(line[r.begin - 1]) || !IsWordByte(line[r.begin]);
-  const bool ends = r.end == line.size() || !IsWordByte(line[r.end]) || !IsWordByte(line[r.end - 1]);
-  return starts && ends;
-}
-
-// Guesses whether the line defines the matched name, without parsing the
-// language: either a defining keyword comes right before it, or it looks like
-// the first line of a C function.
-bool LooksLikeDefinition(std::string_view line, ByteRange r) {
-  size_t end = r.begin;
-  while (end > 0 && (line[end - 1] == ' ' || line[end - 1] == '\t')) --end;
-  size_t begin = end;
-  while (begin > 0 && (IsWordByte(line[begin - 1]) || line[begin - 1] == '#')) --begin;
-  static constexpr std::array<std::string_view, 19> kKeywords = {
-      "#define", "class", "const", "def",       "enum",  "fn",    "func", "function", "interface", "let",
-      "macro",   "mod",   "module", "namespace", "struct", "trait", "type", "union",    "var"};
-  const std::string_view before = line.substr(begin, end - begin);
-  const bool is_use = line.ends_with(';') && !line.starts_with("type");
-  if (end < r.begin && std::find(kKeywords.begin(), kKeywords.end(), before) != kKeywords.end()) {
-    // "struct page *p;" uses the name; "struct page {" defines it.
-    const bool c_tag = before == "struct" || before == "union" || before == "enum" || before == "class";
-    return c_tag ? line.find('{', r.end) != std::string_view::npos || r.end == line.size() : true;
-  }
-  const bool starts_at_margin = !line.empty() && IsWordByte(line.front());
-  const bool takes_arguments = r.end < line.size() && line[r.end] == '(';
-  return starts_at_margin && takes_arguments && r.begin > 0 && !is_use;
-}
-
 // The chunks that have to be searched.
 class ChunkList {
  public:
   ChunkList(const Segment& segment, Candidates candidates)
-      : all_(candidates.all), count_(all_ ? segment.chunk_count() : candidates.chunks.size()),
+      : all_(candidates.all),
+        count_(all_ ? segment.chunk_count() : candidates.chunks.size()),
         chunks_(std::move(candidates.chunks)) {}
 
   size_t size() const { return count_; }
@@ -116,34 +91,6 @@ struct Hit {
   size_t last_chunk;   // one past the end
 };
 
-// Adds up to a score whose parts are easy to explain: a definition beats a
-// match in the file name, which beats a whole word. Short paths break ties.
-class Ranker {
- public:
-  void See(std::string_view line, const LineMatcher& matcher) {
-    if (definition_ || lines_seen_ == kLinesForRanking) return;
-    ++lines_seen_;
-    const auto r = matcher.FindInLine(line);
-    if (!r || !IsWholeWord(line, *r)) return;
-    whole_word_ = true;
-    definition_ = LooksLikeDefinition(line, *r);
-  }
-
-  double Score(const DocView& doc, const LineMatcher& matcher) const {
-    const std::string_view name = doc.path.substr(doc.path.rfind('/') + 1);
-    double score = 0;
-    if (definition_) score += 8;
-    if (const auto r = matcher.FindInLine(name); r && r->begin != r->end) score += IsWholeWord(name, *r) ? 4 : 2;
-    if (whole_word_) score += 1;
-    return score + 1.0 / (1.0 + static_cast<double>(doc.path.size()));
-  }
-
- private:
-  uint32_t lines_seen_ = 0;
-  bool whole_word_ = false;
-  bool definition_ = false;
-};
-
 // The longest prefix of at most `limit` bytes that does not split a character.
 size_t CutPoint(std::string_view s, size_t limit) {
   if (s.size() <= limit) return s.size();
@@ -154,7 +101,8 @@ size_t CutPoint(std::string_view s, size_t limit) {
 
 LineMatch RenderLine(std::string_view line, uint32_t number, const LineMatcher& matcher) {
   const size_t cut = CutPoint(line, kMaxLineBytes);
-  LineMatch out{.number = number, .text = std::string(line.substr(0, cut)), .ranges = {}, .truncated = cut < line.size()};
+  LineMatch out{
+      .number = number, .text = std::string(line.substr(0, cut)), .ranges = {}, .truncated = cut < line.size()};
   for (size_t from = 0; out.ranges.size() < kMaxRangesPerLine;) {
     const auto r = matcher.FindInLine(line, from);
     if (!r || r->begin >= cut) break;
@@ -175,28 +123,59 @@ size_t RenderedBytes(const FileMatch& file) {
   return bytes;
 }
 
+// What one thread needs to search chunks. RE2 objects can be shared between
+// threads, but then they contend for a lock on every line; compiling the
+// pattern once per thread is far cheaper.
+struct Worker {
+  std::unique_ptr<LineMatcher> matcher;
+  FileFilter filter;
+
+  static absl::StatusOr<Worker> Create(const SearchOptions& options) {
+    auto matcher = LineMatcher::Create(options);
+    if (!matcher.ok()) return matcher.status();
+    auto filter = FileFilter::Create(options);
+    if (!filter.ok()) return filter.status();
+    return Worker{.matcher = *std::move(matcher), .filter = *std::move(filter)};
+  }
+};
+
 // One search, holding what its steps share.
 class Searcher {
  public:
-  Searcher(const Segment& segment, const SearchOptions& options, const LineMatcher& matcher, FileFilter filter,
-           const std::function<bool()>& cancelled)
-      : segment_(segment), options_(options), matcher_(matcher), filter_(std::move(filter)), cancelled_(cancelled),
-        chunks_(segment, FindCandidates()) {}
+  Searcher(const Segment& segment, const SearchOptions& options, const std::function<bool()>& cancelled, Worker worker)
+      : segment_(segment),
+        options_(options),
+        cancelled_(cancelled),
+        worker_(std::move(worker)),
+        chunks_(segment, FindCandidates()),
+        parts_(SplitIntoParts()) {}
 
-  absl::StatusOr<SearchResult> Run() {
-    if (auto s = FindHits(); !s.ok()) return s;
-    KeepBest();
-    if (auto s = Render(); !s.ok()) return s;
+  absl::StatusOr<SearchResult> Run(const Spawn& spawn) {
+    SearchParts(spawn);
+    if (was_cancelled_) return absl::CancelledError("the search was cancelled");
+    std::vector<Hit> best = TakeBestHits();
+    result_.incomplete = out_of_time_;
+    if (auto s = Render(best); !s.ok()) return s;
     return std::move(result_);
   }
 
  private:
+  // A run of chunks for one thread to search, and what it found there.
+  struct Part {
+    size_t begin;
+    size_t end;
+    std::vector<Hit> hits;
+    uint64_t files_scanned = 0;
+    uint64_t lines_matched = 0;
+  };
+
   // The chunks the index could not rule out, including those whose case
   // folding the index does not cover.
   Candidates FindCandidates() const {
-    Candidates candidates = Evaluate(matcher_.plan().query, segment_);
+    const Plan& plan = worker_.matcher->plan();
+    Candidates candidates = Evaluate(plan.query, segment_);
     const auto exotic = segment_.exotic_chunks();
-    if (candidates.all || !matcher_.plan().folds_case || exotic.empty()) return candidates;
+    if (candidates.all || !plan.folds_case || exotic.empty()) return candidates;
     std::vector<uint32_t> merged;
     merged.reserve(candidates.chunks.size() + exotic.size());
     std::set_union(candidates.chunks.begin(), candidates.chunks.end(), exotic.begin(), exotic.end(),
@@ -205,70 +184,135 @@ class Searcher {
     return candidates;
   }
 
-  bool IsExotic(uint32_t chunk) const {
-    const auto exotic = segment_.exotic_chunks();
-    return std::binary_search(exotic.begin(), exotic.end(), chunk);
+  // Never splits a file, so that each file gets one score.
+  std::vector<Part> SplitIntoParts() const {
+    std::vector<Part> parts;
+    for (size_t begin = 0; begin < chunks_.size();) {
+      size_t end = std::min(begin + kChunksPerPart, chunks_.size());
+      while (end < chunks_.size() && DocOf(end) == DocOf(end - 1)) ++end;
+      parts.push_back({.begin = begin, .end = end, .hits = {}});
+      begin = end;
+    }
+    return parts;
   }
 
-  absl::Status FindHits() {
-    size_t unchecked_bytes = kBytesPerCheck;  // check before the first file
-    size_t unchecked_files = 0;
-    for (size_t i = 0; i < chunks_.size();) {
-      if (unchecked_bytes >= kBytesPerCheck || unchecked_files >= kFilesPerCheck) {
-        unchecked_bytes = unchecked_files = 0;
-        if (cancelled_ && cancelled_()) return absl::CancelledError("the search was cancelled");
-        if (options_.stop_at && std::chrono::steady_clock::now() >= *options_.stop_at) {
-          result_.incomplete = true;
-          return absl::OkStatus();
-        }
-      }
-      if (chunks_[i] >= segment_.chunk_count()) break;
-      const uint32_t id = segment_.chunk(chunks_[i]).doc;
-      const DocView doc = segment_.doc(id);
-      const bool accepted = filter_.Accepts(doc);
-      ++unchecked_files;
+  uint32_t DocOf(size_t i) const { return segment_.chunk(chunks_[i]).doc; }
 
+  std::string_view TextOf(size_t i) const {
+    const ChunkRecord& chunk = segment_.chunk(chunks_[i]);
+    return segment_.doc(chunk.doc).content.substr(chunk.begin, chunk.end - chunk.begin);
+  }
+
+  bool IsExotic(size_t i) const {
+    const auto exotic = segment_.exotic_chunks();
+    return std::binary_search(exotic.begin(), exotic.end(), chunks_[i]);
+  }
+
+  // Searches every part on this thread and on any others that are free. This
+  // thread never waits for a helper to begin, only for those that have begun
+  // to finish, so a busy pool cannot hold up a search or deadlock.
+  void SearchParts(const Spawn& spawn) {
+    struct Helpers {
+      std::mutex mutex;
+      std::condition_variable done;
+      size_t running = 0;
+      bool closed = false;  // too late to join in: the Searcher may be gone
+    };
+    const auto helpers = std::make_shared<Helpers>();
+    for (size_t i = 1; spawn && i < std::min(parts_.size(), kMaxThreads); ++i) {
+      const bool started = spawn([this, helpers] {
+        {
+          const std::lock_guard lock(helpers->mutex);
+          if (helpers->closed) return;
+          ++helpers->running;
+        }
+        // Compiled once already, so it cannot fail now.
+        if (auto worker = Worker::Create(options_); worker.ok()) SearchRemainingParts(*worker);
+        const std::lock_guard lock(helpers->mutex);
+        --helpers->running;
+        helpers->done.notify_all();
+      });
+      if (!started) break;
+    }
+    SearchRemainingParts(worker_);
+    std::unique_lock lock(helpers->mutex);
+    helpers->closed = true;
+    helpers->done.wait(lock, [&] { return helpers->running == 0; });
+  }
+
+  void SearchRemainingParts(Worker& worker) {
+    for (size_t i; (i = next_part_.fetch_add(1)) < parts_.size();) {
+      if (!SearchPart(parts_[i], worker)) return;
+    }
+  }
+
+  // Returns false if the search should stop.
+  bool SearchPart(Part& part, Worker& worker) {
+    size_t unchecked_bytes = kBytesPerCheck;  // check before the first file
+    for (size_t i = part.begin; i < part.end;) {
+      if (unchecked_bytes >= kBytesPerCheck) {
+        unchecked_bytes = 0;
+        if (ShouldStop()) return false;
+      }
+      const uint32_t id = DocOf(i);
+      const DocView doc = segment_.doc(id);
       Hit hit{.doc = id, .lines = 0, .score = 0, .first_chunk = i, .last_chunk = i};
-      Ranker ranker;
-      for (; i < chunks_.size() && chunks_[i] < segment_.chunk_count(); ++i) {
-        const ChunkRecord& chunk = segment_.chunk(chunks_[i]);
-        if (chunk.doc != id) break;
-        if (!accepted) continue;
-        const std::string_view text = doc.content.substr(chunk.begin, chunk.end - chunk.begin);
+      while (hit.last_chunk < part.end && DocOf(hit.last_chunk) == id) ++hit.last_chunk;
+      i = hit.last_chunk;
+      // Even a file that is not searched costs a little time.
+      unchecked_bytes += kBytesPerCheck / 1024;
+      if (!worker.filter.Accepts(doc)) continue;
+
+      ++part.files_scanned;
+      Ranker ranker(*worker.matcher);
+      for (size_t c = hit.first_chunk; c < hit.last_chunk; ++c) {
+        const std::string_view text = TextOf(c);
         unchecked_bytes += text.size();
-        matcher_.ForEachLine(text, IsExotic(chunks_[i]), [&](size_t begin, size_t end) {
+        worker.matcher->ForEachLine(text, IsExotic(c), [&](size_t begin, size_t end) {
           ++hit.lines;
-          ranker.See(text.substr(begin, end - begin), matcher_);
+          ranker.See(text.substr(begin, end - begin));
           return true;
         });
       }
-      hit.last_chunk = i;
-      result_.files_scanned += accepted;
       if (hit.lines == 0) continue;
-      hit.score = ranker.Score(doc, matcher_);
-      result_.lines_matched += hit.lines;
-      ++result_.files_matched;
-      hits_.push_back(hit);
+      hit.score = ranker.Score(doc);
+      part.lines_matched += hit.lines;
+      part.hits.push_back(hit);
     }
-    return absl::OkStatus();
+    return true;
   }
 
-  void KeepBest() {
+  bool ShouldStop() {
+    if (cancelled_ && cancelled_()) was_cancelled_ = true;
+    if (options_.stop_at && std::chrono::steady_clock::now() >= *options_.stop_at) out_of_time_ = true;
+    return was_cancelled_ || out_of_time_;
+  }
+
+  // Adds up the totals and returns the files to show, best first.
+  std::vector<Hit> TakeBestHits() {
+    std::vector<Hit> hits;
+    for (const Part& part : parts_) {
+      result_.files_scanned += part.files_scanned;
+      result_.files_matched += part.hits.size();
+      result_.lines_matched += part.lines_matched;
+      hits.insert(hits.end(), part.hits.begin(), part.hits.end());
+    }
     const auto better = [&](const Hit& a, const Hit& b) {
       if (a.score != b.score) return a.score > b.score;
       const DocView x = segment_.doc(a.doc);
       const DocView y = segment_.doc(b.doc);
       return std::tie(x.repo, x.path) < std::tie(y.repo, y.path);
     };
-    const size_t keep = std::min<size_t>(options_.max_files, hits_.size());
-    std::partial_sort(hits_.begin(), hits_.begin() + static_cast<ptrdiff_t>(keep), hits_.end(), better);
-    hits_.resize(keep);
+    const size_t keep = std::min<size_t>(options_.max_files, hits.size());
+    std::partial_sort(hits.begin(), hits.begin() + static_cast<ptrdiff_t>(keep), hits.end(), better);
+    hits.resize(keep);
+    return hits;
   }
 
-  absl::Status Render() {
-    result_.files.reserve(hits_.size());
+  absl::Status Render(const std::vector<Hit>& hits) {
+    result_.files.reserve(hits.size());
     size_t rendered = 0;
-    for (const Hit& hit : hits_) {
+    for (const Hit& hit : hits) {
       if (cancelled_ && cancelled_()) return absl::CancelledError("the search was cancelled");
       result_.files.push_back(RenderFile(hit, rendered < kMaxRenderedBytes ? options_.max_lines_per_file : 0));
       rendered += RenderedBytes(result_.files.back());
@@ -277,6 +321,7 @@ class Searcher {
   }
 
   FileMatch RenderFile(const Hit& hit, uint32_t max_lines) const {
+    const LineMatcher& matcher = *worker_.matcher;
     const DocView doc = segment_.doc(hit.doc);
     FileMatch out{.doc = hit.doc,
                   .repo = std::string(doc.repo),
@@ -285,14 +330,13 @@ class Searcher {
                   .score = hit.score,
                   .lines = {}};
     for (size_t i = hit.first_chunk; i < hit.last_chunk && out.lines.size() < max_lines; ++i) {
-      const ChunkRecord& chunk = segment_.chunk(chunks_[i]);
-      const std::string_view text = doc.content.substr(chunk.begin, chunk.end - chunk.begin);
-      uint32_t number = chunk.first_line;
+      const std::string_view text = TextOf(i);
+      uint32_t number = segment_.chunk(chunks_[i]).first_line;
       size_t counted_to = 0;
-      matcher_.ForEachLine(text, IsExotic(chunks_[i]), [&](size_t begin, size_t end) {
+      matcher.ForEachLine(text, IsExotic(i), [&](size_t begin, size_t end) {
         number += static_cast<uint32_t>(std::count(text.begin() + counted_to, text.begin() + begin, '\n'));
         counted_to = begin;
-        out.lines.push_back(RenderLine(text.substr(begin, end - begin), number, matcher_));
+        out.lines.push_back(RenderLine(text.substr(begin, end - begin), number, matcher));
         return out.lines.size() < max_lines;
       });
     }
@@ -301,23 +345,23 @@ class Searcher {
 
   const Segment& segment_;
   const SearchOptions& options_;
-  const LineMatcher& matcher_;
-  FileFilter filter_;
   const std::function<bool()>& cancelled_;
+  Worker worker_;
   const ChunkList chunks_;
-  std::vector<Hit> hits_;
+  std::vector<Part> parts_;
+  std::atomic<size_t> next_part_ = 0;
+  std::atomic<bool> was_cancelled_ = false;
+  std::atomic<bool> out_of_time_ = false;
   SearchResult result_;
 };
 
 }  // namespace
 
 absl::StatusOr<SearchResult> Search(const Segment& segment, const SearchOptions& options,
-                                    const std::function<bool()>& cancelled) {
-  const auto matcher = LineMatcher::Create(options);
-  if (!matcher.ok()) return matcher.status();
-  auto filter = FileFilter::Create(options);
-  if (!filter.ok()) return filter.status();
-  return Searcher(segment, options, **matcher, *std::move(filter), cancelled).Run();
+                                    const std::function<bool()>& cancelled, const Spawn& spawn) {
+  auto worker = Worker::Create(options);
+  if (!worker.ok()) return worker.status();
+  return Searcher(segment, options, cancelled, *std::move(worker)).Run(spawn);
 }
 
 }  // namespace trawl

@@ -15,9 +15,7 @@ uint64_t Load64(const char* p) {
   return v;
 }
 
-void AppendU32(uint32_t v, std::string* out) {
-  out->append(reinterpret_cast<const char*>(&v), sizeof(v));
-}
+void AppendU32(uint32_t v, std::string* out) { out->append(reinterpret_cast<const char*>(&v), sizeof(v)); }
 
 constexpr size_t PackedBytes(uint32_t width) { return size_t{kPostingBlock} * width / 8; }
 

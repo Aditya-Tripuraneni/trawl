@@ -22,8 +22,7 @@ constexpr uint64_t kMax32 = std::numeric_limits<uint32_t>::max();
 // U+212A KELVIN SIGN folds to "k" and U+017F LONG S folds to "s". No other
 // non-ASCII character folds to an ASCII letter.
 bool HasExoticFold(std::string_view text) {
-  return text.find("\xE2\x84\xAA") != std::string_view::npos ||
-         text.find("\xC5\xBF") != std::string_view::npos;
+  return text.find("\xE2\x84\xAA") != std::string_view::npos || text.find("\xC5\xBF") != std::string_view::npos;
 }
 
 template <typename T>
@@ -34,9 +33,7 @@ std::string_view AsBytes(const std::vector<T>& v) {
 }  // namespace
 
 SegmentBuilder::SegmentBuilder(std::string path)
-    : path_(std::move(path)),
-      temp_path_(absl::StrCat(path_, ".tmp.", ::getpid())),
-      slot_of_(kTrigramSpace, 0) {}
+    : path_(std::move(path)), temp_path_(absl::StrCat(path_, ".tmp.", ::getpid())), slot_of_(kTrigramSpace, 0) {}
 
 SegmentBuilder::~SegmentBuilder() {
   if (file_ != nullptr) {
@@ -52,8 +49,7 @@ absl::StatusOr<std::unique_ptr<SegmentBuilder>> SegmentBuilder::Create(const std
     return absl::ErrnoToStatus(errno, absl::StrCat("creating ", builder->temp_path_));
   }
   // Reserves room for the header, which can only be filled in at the end.
-  if (auto s = builder->Write({reinterpret_cast<const char*>(&builder->header_), sizeof(SegmentHeader)});
-      !s.ok()) {
+  if (auto s = builder->Write({reinterpret_cast<const char*>(&builder->header_), sizeof(SegmentHeader)}); !s.ok()) {
     return s;
   }
   return builder;
@@ -73,11 +69,11 @@ uint32_t SegmentBuilder::InternString(std::string_view s) {
   return offset;
 }
 
-absl::Status SegmentBuilder::Add(std::string_view repo, std::string_view path,
-                                 std::string_view content) {
+absl::Status SegmentBuilder::Add(std::string_view repo, std::string_view path, std::string_view content) {
   if (file_ == nullptr) return absl::FailedPreconditionError("the segment is already finished");
   if (content.size() > kMax32) return absl::InvalidArgumentError(absl::StrCat(path, " is over 4 GiB"));
-  if (docs_.size() >= kMax32 || chunks_.size() + content.size() / kChunkBytes >= kMax32 - 1 || strings_.size() + repo.size() + path.size() > kMax32) {
+  if (docs_.size() >= kMax32 || chunks_.size() + content.size() / kChunkBytes >= kMax32 - 1 ||
+      strings_.size() + repo.size() + path.size() > kMax32) {
     return absl::ResourceExhaustedError("too many files for one segment");
   }
 
@@ -215,8 +211,7 @@ absl::Status SegmentBuilder::Finish() {
   header_.posting_count = posting_count;
   header_.file_size = written_;
   const auto* header_bytes = reinterpret_cast<const char*>(&header_);
-  header_.header_crc =
-      static_cast<uint32_t>(absl::ComputeCrc32c({header_bytes, offsetof(SegmentHeader, header_crc)}));
+  header_.header_crc = static_cast<uint32_t>(absl::ComputeCrc32c({header_bytes, offsetof(SegmentHeader, header_crc)}));
 
   const auto failed = [&](std::string_view what) {
     return absl::ErrnoToStatus(errno, absl::StrCat(what, " ", temp_path_));

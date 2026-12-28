@@ -51,11 +51,14 @@ struct Flags {
 // Returns false if a value is not acceptable.
 bool ParseFlags(int argc, char** argv, Flags* flags) {
   static constexpr option kOptions[] = {
-      {"segment", required_argument, nullptr, 's'}, {"listen", required_argument, nullptr, 'l'},
-      {"workers", required_argument, nullptr, 'w'}, {"queue", required_argument, nullptr, 'q'},
+      {"segment", required_argument, nullptr, 's'},
+      {"listen", required_argument, nullptr, 'l'},
+      {"workers", required_argument, nullptr, 'w'},
+      {"queue", required_argument, nullptr, 'q'},
       {"inject-delay-ms", required_argument, nullptr, 'd'},
       {"inject-delay-fraction", required_argument, nullptr, 'f'},
-      {"help", no_argument, nullptr, 'h'},          {nullptr, 0, nullptr, 0},
+      {"help", no_argument, nullptr, 'h'},
+      {nullptr, 0, nullptr, 0},
   };
   const auto number = [](const char* text, uint32_t min, uint32_t max, auto* out) {
     uint32_t value = 0;

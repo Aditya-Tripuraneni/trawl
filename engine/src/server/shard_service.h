@@ -49,7 +49,7 @@ class ShardServiceImpl final : public v1::ShardService::CallbackService {
  private:
   LoadedSegment Current() const;
   grpc::Status RunSearch(grpc::CallbackServerContext* context, const v1::SearchRequest& request,
-                         std::chrono::steady_clock::time_point received, v1::SearchResponse* response) const;
+                         std::chrono::steady_clock::time_point received, v1::SearchResponse* response);
   void MaybeDelay(const grpc::CallbackServerContext& context) const;
 
   const ShardOptions options_;

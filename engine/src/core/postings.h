@@ -51,7 +51,10 @@ class PostingCursor {
   Skip SkipAt(uint32_t block) const;
   void LoadBlock(uint32_t block);
   void LoadTail();
-  void Stop() { pos_ = block_len_ = 0; block_ = full_blocks_ + 1; }
+  void Stop() {
+    pos_ = block_len_ = 0;
+    block_ = full_blocks_ + 1;
+  }
 
   const char* skips_ = nullptr;
   std::string_view data_;

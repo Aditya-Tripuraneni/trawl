@@ -51,7 +51,7 @@ class SegmentBuilder {
   absl::flat_hash_map<std::string, uint32_t> repo_offsets_;
   std::vector<uint32_t> exotic_;
 
-  std::vector<uint32_t> slot_of_;               // trigram -> slot + 1, 0 if unseen
+  std::vector<uint32_t> slot_of_;                // trigram -> slot + 1, 0 if unseen
   std::vector<std::vector<uint32_t>> postings_;  // by slot
   std::vector<uint32_t> last_chunk_;             // by slot: last id added + 1
 };

@@ -109,8 +109,7 @@ absl::Status Segment::Validate() {
     }
     doc = c.doc;
   }
-  if (!StrictlyIncreasing(keys_) ||
-      !std::is_sorted(offsets_.begin(), offsets_.end()) ||
+  if (!StrictlyIncreasing(keys_) || !std::is_sorted(offsets_.begin(), offsets_.end()) ||
       offsets_.back() != header_->sections[kPostings].length) {
     return absl::DataLossError("bad trigram dictionary");
   }

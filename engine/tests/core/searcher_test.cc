@@ -1,8 +1,11 @@
 #include "core/searcher.h"
 
 #include <algorithm>
+#include <atomic>
+#include <mutex>
 #include <random>
 #include <set>
+#include <thread>
 
 #include "re2/re2.h"
 #include "test_util.h"
@@ -79,8 +82,8 @@ TEST(Searcher, LineNumbersAndRanges) {
 
 TEST(Searcher, NoPhantomLastLine) {
   TempDir dir;
-  const std::vector<Doc> docs = {
-      {"r", "0", ""}, {"r", "1", "\n"}, {"r", "2", "a"}, {"r", "3", "a\n"}, {"r", "4", "a\n\n"}, {"r", "5", "\n\na"}};
+  const std::vector<Doc> docs = {{"r", "0", ""},    {"r", "1", "\n"},    {"r", "2", "a"},
+                                 {"r", "3", "a\n"}, {"r", "4", "a\n\n"}, {"r", "5", "\n\na"}};
   auto segment = BuildAndOpen(dir, docs);
   for (const char* p : {"^$", "$", "^", "x*", "a", "^a$", "\\A", "\\z", "\\B"}) {
     ExpectSameAsFullScan(*segment, docs, Everything(p));
@@ -115,10 +118,9 @@ TEST(Searcher, KelvinSign) {
 
 TEST(Searcher, SyntaxThatOnlyLooksLikeARepetitionOrNamedClass) {
   TempDir dir;
-  const std::vector<Doc> docs = {
-      {"r", "a", "abc{02}d\n"}, {"r", "b", "abccd\n"},     {"r", "c", "abc\n"},
-      {"r", "d", "abc{01}\n"},  {"r", "e", "ab\n"},        {"r", "f", "abc{00}\n"},
-      {"r", "g", "abc{2,03}d\n"}, {"r", "h", "[a\n"},      {"r", "i", "b]cde\n"}};
+  const std::vector<Doc> docs = {{"r", "a", "abc{02}d\n"},   {"r", "b", "abccd\n"}, {"r", "c", "abc\n"},
+                                 {"r", "d", "abc{01}\n"},    {"r", "e", "ab\n"},    {"r", "f", "abc{00}\n"},
+                                 {"r", "g", "abc{2,03}d\n"}, {"r", "h", "[a\n"},    {"r", "i", "b]cde\n"}};
   auto segment = BuildAndOpen(dir, docs);
   for (const char* p : {"abc{02}d", "abc{01}", "abc{00}", "abc{2,03}d", "abc{0}", "[[:]a|b]cde"}) {
     ExpectSameAsFullScan(*segment, docs, Everything(p));
@@ -180,7 +182,8 @@ TEST(Searcher, LargeResultsStopCarryingLines) {
 
 TEST(Searcher, Filters) {
   TempDir dir;
-  auto segment = BuildAndOpen(dir, {{"linux", "mm/slab.c", "foo"}, {"linux", "mm/slab.h", "foo"}, {"go", "slab.c", "foo"}});
+  auto segment =
+      BuildAndOpen(dir, {{"linux", "mm/slab.c", "foo"}, {"linux", "mm/slab.h", "foo"}, {"go", "slab.c", "foo"}});
   const auto count = [&](std::string repo, std::string path) {
     SearchOptions o = Everything("foo");
     o.repo_filter = std::move(repo);
@@ -269,6 +272,47 @@ TEST(Searcher, StopsWhenCancelledOrOutOfTime) {
   EXPECT_FALSE(Search(*segment, Everything("foo"))->incomplete);
 }
 
+TEST(Searcher, SharingTheWorkChangesNothing) {
+  TempDir dir;
+  std::vector<Doc> docs;
+  std::string big;
+  for (int i = 0; i < 20000; ++i) big += "a foo in a big file\n";
+  for (int i = 0; i < 3000; ++i) {
+    docs.push_back({"r", std::to_string(i), i % 500 == 7 ? big : i % 3 ? "x\nfoo\n" : "nothing\n"});
+  }
+  auto segment = BuildAndOpen(dir, docs);
+  std::mutex mutex;
+  std::vector<std::thread> threads;
+  const Spawn spawn = [&](std::function<void()> task) {
+    const std::lock_guard lock(mutex);
+    threads.emplace_back(std::move(task));
+    return true;
+  };
+  for (const char* p : {"foo", "f[a-z]+", "[a-z]"}) {
+    SearchOptions o;
+    o.pattern = p;
+    const auto alone = Search(*segment, o);
+    const auto shared = Search(*segment, o, {}, spawn);
+    ASSERT_TRUE(alone.ok() && shared.ok());
+    EXPECT_EQ(shared->files_matched, alone->files_matched);
+    EXPECT_EQ(shared->lines_matched, alone->lines_matched);
+    EXPECT_EQ(shared->files_scanned, alone->files_scanned);
+    ASSERT_EQ(shared->files.size(), alone->files.size());
+    for (size_t i = 0; i < alone->files.size(); ++i) {
+      EXPECT_EQ(shared->files[i].doc, alone->files[i].doc);
+      EXPECT_EQ(shared->files[i].matching_lines, alone->files[i].matching_lines);
+    }
+  }
+  std::atomic<int> asked = 0;
+  EXPECT_EQ(Search(
+                *segment, Everything("[a-z]"), [&] { return ++asked > 5; }, spawn)
+                .status()
+                .code(),
+            absl::StatusCode::kCancelled);
+  EXPECT_GT(threads.size(), 10u);
+  for (std::thread& t : threads) t.join();
+}
+
 // Builds random patterns from a small alphabet, so that matches, near misses
 // and shared trigrams are all common.
 class PatternGenerator {
@@ -284,9 +328,12 @@ class PatternGenerator {
   }
 
   std::string Text() {
-    static const std::vector<std::string> kWords = {
-        "abc", "abd", "ABC", "bcd", "foo", "Foo", "k", "K", "s", "S", " ", " ", "_", "a", "b", "c", "x1",
-        "{2}", ".", "\\", "-", "]", "\xC3\xA9", "\xC3\x89", "\xE2\x84\xAA", "\xC5\xBF", "\xFF", "\t"};
+    static const std::vector<std::string> kWords = {"abc",      "abd",  "ABC",      "bcd",      "foo",
+                                                    "Foo",      "k",    "K",        "s",        "S",
+                                                    " ",        " ",    "_",        "a",        "b",
+                                                    "c",        "x1",   "{2}",      ".",        "\\",
+                                                    "-",        "]",    "\xC3\xA9", "\xC3\x89", "\xE2\x84\xAA",
+                                                    "\xC5\xBF", "\xFF", "\t"};
     std::string s;
     for (size_t lines = rng_() % 8; lines > 0; --lines) {
       for (size_t words = rng_() % 7; words > 0; --words) s += kWords[rng_() % kWords.size()];
@@ -320,14 +367,61 @@ class PatternGenerator {
 
   std::string Atom(int depth) {
     if (depth < 3 && Chance(18)) {
-      const std::string open = Chance(15) ? "(?P<n" + std::to_string(name_++) + ">" : Pick({"(", "(?:", "(?i:", "(?-i:"});
+      const std::string open =
+          Chance(15) ? "(?P<n" + std::to_string(name_++) + ">" : Pick({"(", "(?:", "(?i:", "(?-i:"});
       return open + Alternation(depth + 1) + ")";
     }
     if (Chance(55)) return Pick({"abc", "abd", "bcd", "foo", "Foo", "a", "b", "c", "k", "s", "ab", "bc", "ABC", "x1"});
-    return Pick({".", "\\w", "\\d", "\\s", "\\S", "\\b", "\\B", "[abc]", "[^abc]", "[a-c]", "[A-Ck]", "[[:alpha:]]",
-                 "[]a]", "[a\\]-]", "[\\w-]", "\\x61", "\\x{62}", "\\143", "\\t", "\\n", "\\.", "\\\\", "\\Qa.b\\E",
-                 "\\Q{2}\\E", "{2", "\\{2}", "\xC3\xA9", "[\xC3\xA9x]", "\xE2\x84\xAA", "\\pL", "\\PL", "\\p{Lu}",
-                 "\\A", "\\z", "^", "$", "\\C", "(?i)", "(?-i)", "(?s)", "(?-m)", "(?s:.)", "_", " ", "-", "()", "(\\b$)", "(^\\b)", "($\\b)", "(\\b^)"});
+    return Pick({".",
+                 "\\w",
+                 "\\d",
+                 "\\s",
+                 "\\S",
+                 "\\b",
+                 "\\B",
+                 "[abc]",
+                 "[^abc]",
+                 "[a-c]",
+                 "[A-Ck]",
+                 "[[:alpha:]]",
+                 "[]a]",
+                 "[a\\]-]",
+                 "[\\w-]",
+                 "\\x61",
+                 "\\x{62}",
+                 "\\143",
+                 "\\t",
+                 "\\n",
+                 "\\.",
+                 "\\\\",
+                 "\\Qa.b\\E",
+                 "\\Q{2}\\E",
+                 "{2",
+                 "\\{2}",
+                 "\xC3\xA9",
+                 "[\xC3\xA9x]",
+                 "\xE2\x84\xAA",
+                 "\\pL",
+                 "\\PL",
+                 "\\p{Lu}",
+                 "\\A",
+                 "\\z",
+                 "^",
+                 "$",
+                 "\\C",
+                 "(?i)",
+                 "(?-i)",
+                 "(?s)",
+                 "(?-m)",
+                 "(?s:.)",
+                 "_",
+                 " ",
+                 "-",
+                 "()",
+                 "(\\b$)",
+                 "(^\\b)",
+                 "($\\b)",
+                 "(\\b^)"});
   }
 
   std::mt19937 rng_;

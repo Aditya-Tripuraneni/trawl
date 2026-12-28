@@ -37,5 +37,22 @@ TEST(WorkerPool, RefusesWorkOnceTheQueueIsFull) {
   EXPECT_EQ(ran, 2);
 }
 
+TEST(WorkerPool, TrySubmitIfIdleNeedsAFreeThread) {
+  std::promise<void> started;
+  std::promise<void> release;
+  const std::shared_future<void> released = release.get_future().share();
+  WorkerPool pool(1, 100);
+  ASSERT_TRUE(pool.TrySubmit([&] {
+    started.set_value();
+    released.wait();
+  }));
+  started.get_future().wait();
+  EXPECT_FALSE(pool.TrySubmitIfIdle([] {})) << "the only thread is busy";
+  release.set_value();
+  std::promise<void> ran;
+  while (!pool.TrySubmitIfIdle([&] { ran.set_value(); })) std::this_thread::yield();
+  ran.get_future().wait();
+}
+
 }  // namespace
 }  // namespace trawl

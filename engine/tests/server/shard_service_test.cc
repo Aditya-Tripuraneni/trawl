@@ -20,8 +20,7 @@ using testing::TempDir;
 // A real server on a loopback port.
 class Shard {
  public:
-  Shard(const std::string& segment_path, const ShardOptions& options)
-      : service_(*LoadSegment(segment_path), options) {
+  Shard(const std::string& segment_path, const ShardOptions& options) : service_(*LoadSegment(segment_path), options) {
     grpc::ServerBuilder builder;
     int port = 0;
     builder.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &port);
@@ -134,8 +133,9 @@ TEST_F(ShardServiceTest, FullQueueIsResourceExhausted) {
 
 TEST_F(ShardServiceTest, CancellationFreesTheWorker) {
   // One worker, and every search would hold it for ten seconds.
-  std::optional<Shard> shard(std::in_place, Segment("g", {{"r", "a", "foo"}}),
-                             ShardOptions{.workers = 1, .max_queued = 10, .inject_delay = 10s, .inject_delay_fraction = 1});
+  std::optional<Shard> shard(
+      std::in_place, Segment("g", {{"r", "a", "foo"}}),
+      ShardOptions{.workers = 1, .max_queued = 10, .inject_delay = 10s, .inject_delay_fraction = 1});
   const auto start = std::chrono::steady_clock::now();
   for (int i = 0; i < 3; ++i) {
     grpc::ClientContext context;
