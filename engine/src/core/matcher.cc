@@ -60,14 +60,21 @@ absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOpt
     regex = std::make_unique<RE2>(absl::StrCat("(?m)", options.pattern), re2_options);
     if (!regex->ok()) return absl::InvalidArgumentError(absl::StrCat("bad pattern: ", regex->error()));
   }
-  return std::unique_ptr<LineMatcher>(new LineMatcher(std::move(plan), std::move(regex)));
+  return std::unique_ptr<LineMatcher>(new LineMatcher(std::make_shared<const Plan>(std::move(plan)), std::move(regex)));
 }
 
-LineMatcher::LineMatcher(Plan plan, std::unique_ptr<RE2> regex) : plan_(std::move(plan)), regex_(std::move(regex)) {
+std::unique_ptr<LineMatcher> LineMatcher::Clone() const {
+  // Compiled once already, so it cannot fail now.
+  auto regex = std::make_unique<RE2>(regex_->pattern(), regex_->options());
+  return std::unique_ptr<LineMatcher>(new LineMatcher(plan_, std::move(regex)));
+}
+
+LineMatcher::LineMatcher(std::shared_ptr<const Plan> plan, std::unique_ptr<RE2> regex)
+    : plan_(std::move(plan)), regex_(std::move(regex)) {
   ChooseStrategy();
-  const RequiredLiterals& literals = plan_.literals;
+  const RequiredLiterals& literals = plan_->literals;
   if (strategy_ == Strategy::kWindow || strategy_ == Strategy::kWindowFirst) {
-    window_.emplace(plan_.window.window);
+    window_.emplace(plan_->window.window);
   } else if (strategy_ == Strategy::kLiteral || strategy_ == Strategy::kLiteralFirst) {
     if (literals.any_of.size() == 1) {
       one_literal_.emplace(literals.any_of[0], literals.ignore_case);
@@ -78,13 +85,13 @@ LineMatcher::LineMatcher(Plan plan, std::unique_ptr<RE2> regex) : plan_(std::mov
 }
 
 void LineMatcher::ChooseStrategy() {
-  const RequiredLiterals& literals = plan_.literals;
+  const RequiredLiterals& literals = plan_->literals;
   if (literals.is_whole) {
     strategy_ = Strategy::kLiteral;
     return;
   }
   strategy_ = RegexOnly();
-  double lowest = plan_.line_by_line ? kLineByLineNs : kWholeTextNs;
+  double lowest = plan_->line_by_line ? kLineByLineNs : kWholeTextNs;
   const auto consider = [&](Strategy strategy, double cost) {
     if (cost >= lowest) return;
     lowest = cost;
@@ -95,9 +102,9 @@ void LineMatcher::ChooseStrategy() {
   } else if (literals.ShortestLength() >= MultiLiteralFinder::kMinLength) {
     consider(Strategy::kLiteralFirst, kManyLiteralsNs + Frequency(literals) * kConfirmNs);
   }
-  if (!plan_.window.window.empty()) {
-    const double frequency = std::exp2(-plan_.window.rarity / 16.0);
-    if (plan_.window.is_match) {
+  if (!plan_->window.window.empty()) {
+    const double frequency = std::exp2(-plan_->window.rarity / 16.0);
+    if (plan_->window.is_match) {
       consider(Strategy::kWindow, kWindowNs + frequency * kNextLineNs);
     } else {
       consider(Strategy::kWindowFirst, kWindowNs + frequency * kConfirmNs);
@@ -111,7 +118,7 @@ bool LineMatcher::NeedsConfirming(Strategy strategy) {
 
 LineMatcher::Strategy LineMatcher::StrategyFor(bool exotic) const {
   // The finders fold only ASCII letters, which is not enough here.
-  return exotic && plan_.folds_case ? RegexOnly() : strategy_;
+  return exotic && plan_->folds_case ? RegexOnly() : strategy_;
 }
 
 size_t LineMatcher::FindCandidate(Strategy strategy, std::string_view text, size_t from) const {
@@ -154,8 +161,8 @@ bool LineMatcher::EdgesHold(std::string_view text, size_t begin, size_t end) con
   };
   const bool at_start = begin == 0;
   const bool at_end = end == text.size();
-  return holds(plan_.literals.before, at_start, at_start ? '\0' : text[begin - 1], text[begin]) &&
-         holds(plan_.literals.after, at_end, at_end ? '\0' : text[end], text[end - 1]);
+  return holds(plan_->literals.before, at_start, at_start ? '\0' : text[begin - 1], text[begin]) &&
+         holds(plan_->literals.after, at_end, at_end ? '\0' : text[end], text[end - 1]);
 }
 
 bool LineMatcher::Matches(std::string_view line) const {
@@ -164,7 +171,7 @@ bool LineMatcher::Matches(std::string_view line) const {
 }
 
 std::optional<ByteRange> LineMatcher::FindInLine(std::string_view line, size_t from) const {
-  if (strategy_ == Strategy::kLiteral && !plan_.folds_case) {
+  if (strategy_ == Strategy::kLiteral && !plan_->folds_case) {
     const size_t at = FindWholeLiteral(line, from);
     if (at == npos) return std::nullopt;
     return ByteRange{static_cast<uint32_t>(at), static_cast<uint32_t>(at + one_literal_->size())};

@@ -45,5 +45,21 @@ TEST(LineMatcher, SurvivesDeeplyNestedPatterns) {
   });
 }
 
+// Planning can take far longer than compiling the pattern.
+TEST(LineMatcher, ClonesShareThePlan) {
+  for (const char* pattern : {"needle", "foo|needle", "[a-z]{4}le", "n.*le", "[0-9]"}) {
+    SearchOptions options;
+    options.pattern = pattern;
+    options.ignore_case = true;
+    const auto matcher = LineMatcher::Create(options);
+    ASSERT_TRUE(matcher.ok()) << matcher.status();
+    const auto clone = (*matcher)->Clone();
+    EXPECT_EQ(&clone->plan(), &(*matcher)->plan()) << pattern;
+    for (const char* line : {"a needle", "A NEEDLE", "nothing", "7"}) {
+      EXPECT_EQ(clone->FindInLine(line), (*matcher)->FindInLine(line)) << pattern << " in " << line;
+    }
+  }
+}
+
 }  // namespace
 }  // namespace trawl

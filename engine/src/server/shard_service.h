@@ -25,8 +25,8 @@ struct LoadedSegment {
 absl::StatusOr<LoadedSegment> LoadSegment(const std::string& path);
 
 struct ShardOptions {
-  size_t workers = 4;
-  size_t max_queued = 256;
+  size_t workers = 4;       // threads shared by all searches; one more is kept for small ones
+  size_t max_queued = 256;  // searches, beyond one per worker
   // Makes this replica slow on purpose, to show how the rest of the system
   // copes: this share of searches waits this long before starting.
   std::chrono::milliseconds inject_delay{0};
@@ -48,9 +48,7 @@ class ShardServiceImpl final : public v1::ShardService::CallbackService {
 
  private:
   LoadedSegment Current() const;
-  grpc::Status RunSearch(grpc::CallbackServerContext* context, const v1::SearchRequest& request,
-                         std::chrono::steady_clock::time_point received, v1::SearchResponse* response);
-  void MaybeDelay(const grpc::CallbackServerContext& context) const;
+  std::chrono::milliseconds PickDelay() const;
 
   const ShardOptions options_;
   mutable std::mutex mutex_;

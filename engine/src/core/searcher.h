@@ -1,9 +1,10 @@
-// Runs one search over one segment.
+// Searches one segment, all at once or in parts.
 #pragma once
 
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -63,16 +64,35 @@ inline constexpr size_t kMaxRangesPerLine = 64;
 // and the names of the rest come on top.
 inline constexpr size_t kMaxRenderedBytes = size_t{2} << 20;
 
-// Runs a task on another thread if one is free right now; otherwise returns
-// false and drops the task.
-using Spawn = std::function<bool(std::function<void()>)>;
+// A search that knows what it has to read but has not read it yet. The reading
+// is divided into parts of about a megabyte, or more if one file is larger.
+// A server can take turns between the parts of several searches, and share out
+// those of one among its threads. None of that changes the answer.
+class PreparedSearch {
+ public:
+  virtual ~PreparedSearch() = default;
 
-// Totals always cover every match, however few files are returned. Returns
-// INVALID_ARGUMENT for a bad pattern and CANCELLED once `cancelled` returns
-// true. It is asked often, and by several threads if `spawn` is given, which
-// lets a search that has a lot to read share the work out. The answer is the
-// same either way.
+  // How many parts there are. None if the index rules out every file.
+  virtual size_t parts() const = 0;
+
+  // Searches one part. Different parts can be searched at the same time.
+  // Returns false once the search is cancelled or out of time; the parts that
+  // have not begun by then can be left out.
+  virtual bool SearchPart(size_t i) = 0;
+
+  // The answer. Call it once, when no part is being searched any more.
+  virtual absl::StatusOr<SearchResult> Finish() = 0;
+};
+
+// Returns INVALID_ARGUMENT for a bad pattern. The segment has to outlive the
+// search. `cancelled` is asked often, and by every thread that takes part.
+// Once it returns true, Finish() returns CANCELLED.
+absl::StatusOr<std::unique_ptr<PreparedSearch>> Prepare(const Segment& segment, const SearchOptions& options,
+                                                        std::function<bool()> cancelled = {});
+
+// Does the whole search on this thread. Totals always cover every match,
+// however few files are returned.
 absl::StatusOr<SearchResult> Search(const Segment& segment, const SearchOptions& options,
-                                    const std::function<bool()>& cancelled = {}, const Spawn& spawn = {});
+                                    std::function<bool()> cancelled = {});
 
 }  // namespace trawl

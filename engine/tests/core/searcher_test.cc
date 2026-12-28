@@ -4,7 +4,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstring>
-#include <mutex>
 #include <random>
 #include <set>
 #include <thread>
@@ -294,18 +293,21 @@ TEST(Searcher, SharingTheWorkChangesNothing) {
     docs.push_back({"r", std::to_string(i), i % 500 == 7 ? big : i % 3 ? "x\nfoo\n" : "nothing\n"});
   }
   auto segment = BuildAndOpen(dir, docs);
-  std::mutex mutex;
-  std::vector<std::thread> threads;
-  const Spawn spawn = [&](std::function<void()> task) {
-    const std::lock_guard lock(mutex);
-    threads.emplace_back(std::move(task));
-    return true;
+  // Every part on a thread of its own.
+  const auto search_with_threads = [&](const SearchOptions& o, const std::function<bool()>& cancelled) {
+    const auto search = Prepare(*segment, o, cancelled);
+    EXPECT_TRUE(search.ok()) << search.status();
+    EXPECT_GT((*search)->parts(), 10u);
+    std::vector<std::thread> threads;
+    for (size_t i = 0; i < (*search)->parts(); ++i) threads.emplace_back([&, i] { (*search)->SearchPart(i); });
+    for (std::thread& t : threads) t.join();
+    return (*search)->Finish();
   };
   for (const char* p : {"foo", "f[a-z]+", "[a-z]"}) {
     SearchOptions o;
     o.pattern = p;
     const auto alone = Search(*segment, o);
-    const auto shared = Search(*segment, o, {}, spawn);
+    const auto shared = search_with_threads(o, {});
     ASSERT_TRUE(alone.ok() && shared.ok());
     EXPECT_EQ(shared->files_matched, alone->files_matched);
     EXPECT_EQ(shared->lines_matched, alone->lines_matched);
@@ -317,13 +319,8 @@ TEST(Searcher, SharingTheWorkChangesNothing) {
     }
   }
   std::atomic<int> asked = 0;
-  EXPECT_EQ(Search(
-                *segment, Everything("[a-z]"), [&] { return ++asked > 5; }, spawn)
-                .status()
-                .code(),
+  EXPECT_EQ(search_with_threads(Everything("[a-z]"), [&] { return ++asked > 5; }).status().code(),
             absl::StatusCode::kCancelled);
-  EXPECT_GT(threads.size(), 10u);
-  for (std::thread& t : threads) t.join();
 }
 
 TEST(Searcher, RefusesPatternsThatNeedTooMuchMemory) {
@@ -341,6 +338,84 @@ TEST(Searcher, ChecksForCancellationWithinALargeFile) {
   // A pattern without trigrams, so that all of the file is searched.
   const auto r = Search(*segment, Everything("[0-9]"), [&] { return ++asked == 4; });
   EXPECT_EQ(r.status().code(), absl::StatusCode::kCancelled);
+}
+
+// RE2 gives up on its automaton for kSlowPattern, and then needs about a second
+// for each megabyte of this text. Nothing in it matches.
+std::string SlowText(size_t size) {
+  std::mt19937 rng(1);
+  std::string text;
+  while (text.size() < size) {
+    for (int i = 0; i < 88; ++i) text += "abcdefghijklmnopq "[rng() % 18];
+    text += "!\n";
+  }
+  return text;
+}
+constexpr char kSlowPattern[] = "[a-h][^!]{100}!";
+
+TEST(Searcher, KeepsTheTimeLimitWithinALargeFile) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "p", SlowText(4 << 20)}});
+  SearchOptions o = Everything(kSlowPattern);
+  const auto start = std::chrono::steady_clock::now();
+  o.stop_at = start + std::chrono::milliseconds(50);
+  const auto r = Search(*segment, o);
+  ASSERT_TRUE(r.ok());
+  EXPECT_TRUE(r->incomplete);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(700));
+}
+
+TEST(Searcher, KeepsWhatItFoundInAFileBeforeTheTimeRanOut) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "p", "a needle\n" + SlowText(1 << 20)}});
+  SearchOptions o = Everything("needle|" + std::string(kSlowPattern));
+  o.stop_at = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  // Lets the time run out after the first chunks of the file.
+  int asked = 0;
+  const auto r = Search(*segment, o, [&] {
+    if (++asked == 2) std::this_thread::sleep_until(*o.stop_at);
+    return false;
+  });
+  ASSERT_TRUE(r.ok());
+  EXPECT_TRUE(r->incomplete);
+  EXPECT_EQ(r->files_scanned, 1u);
+  EXPECT_EQ(r->lines_matched, 1u);
+  ASSERT_EQ(r->files.size(), 1u);
+  ASSERT_EQ(r->files[0].lines.size(), 1u);
+  EXPECT_EQ(r->files[0].lines[0].text, "a needle");
+}
+
+TEST(Searcher, SaysSoWhenLinesAreMissingForLackOfTime) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "a", "foo\n"}, {"r", "b", "foo\n"}, {"r", "c", "foo\n"}});
+  SearchOptions o = Everything("foo");
+  o.stop_at = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  bool searched = false;
+  const auto search = Prepare(*segment, o, [&] {
+    if (searched) std::this_thread::sleep_until(*o.stop_at);
+    return false;
+  });
+  ASSERT_TRUE(search.ok());
+  for (size_t i = 0; i < (*search)->parts(); ++i) ASSERT_TRUE((*search)->SearchPart(i));
+  searched = true;
+  const auto r = (*search)->Finish();
+  ASSERT_TRUE(r.ok());
+  EXPECT_EQ(r->files_matched, 3u);
+  ASSERT_EQ(r->files.size(), 3u) << "a file is still worth naming";
+  EXPECT_EQ(r->files[0].lines.size(), 1u);
+  EXPECT_EQ(r->files[1].lines.size(), 0u);
+  EXPECT_TRUE(r->incomplete);
+}
+
+TEST(Searcher, NoticesTheTimeLimitEvenIfAFilterLeavesNothingToSearch) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "a", "foo\n"}, {"r", "b", "foo\n"}});
+  SearchOptions o = Everything("foo");
+  o.path_filter = "nothing";
+  o.stop_at = std::chrono::steady_clock::now();
+  const auto r = Search(*segment, o);
+  ASSERT_TRUE(r.ok());
+  EXPECT_TRUE(r->incomplete);
 }
 
 // RE2 simplifies patterns further if told that groups do not matter, and these
@@ -398,7 +473,7 @@ TEST(Searcher, IgnoresIdsOfChunksThatDoNotExist) {
   TempDir dir;
   testing::Build(dir.file("a.seg"), {{"r", "p", "abc\n"}});
   const std::string good = testing::ReadFile(dir.file("a.seg"));
-  for (const char id : {1, 3, 127}) {
+  for (const char id : {'\x01', '\x03', '\x7F'}) {
     std::string bytes = good;
     SegmentHeader header;
     std::memcpy(&header, bytes.data(), sizeof(header));

@@ -1,12 +1,12 @@
 #include "limited.h"
 
 #include <algorithm>
-#include <functional>
+#include <atomic>
 #include <string_view>
 #include <thread>
-#include <utility>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 
 namespace trawl::validation {
@@ -16,20 +16,26 @@ namespace {
 constexpr uint32_t kFiles = 3;
 constexpr uint32_t kLines = 2;
 
-// Runs every task at once in a thread of its own.
-class Threads {
- public:
-  ~Threads() {
-    for (std::thread& t : threads_) t.join();
-  }
-  bool Run(std::function<void()> task) {
-    threads_.emplace_back(std::move(task));
-    return true;
-  }
+// Shares the work among more threads than there are cores, so that parts end in
+// another order than they began.
+constexpr size_t kThreads = 32;
 
- private:
-  std::vector<std::thread> threads_;  // only the thread that searches adds any
-};
+absl::StatusOr<SearchResult> SearchWithThreads(const Segment& segment, const SearchOptions& options) {
+  const auto search = Prepare(segment, options);
+  if (!search.ok()) return search.status();
+  const size_t parts = (*search)->parts();
+  std::atomic<size_t> next = 0;
+  std::vector<std::thread> threads;
+  for (size_t t = 0; t < std::min(parts, kThreads); ++t) {
+    threads.emplace_back([&] {
+      for (size_t i; (i = next.fetch_add(1)) < parts;) {
+        if (!(*search)->SearchPart(i)) return;
+      }
+    });
+  }
+  for (std::thread& t : threads) t.join();
+  return (*search)->Finish();
+}
 
 bool SameLine(const LineMatch& a, const LineMatch& b) {
   return a.number == b.number && a.text == b.text && a.ranges == b.ranges && a.truncated == b.truncated;
@@ -51,9 +57,7 @@ std::string_view Difference(const FileMatch& got, const FileMatch& want) {
 std::optional<Disagreement> CompareLimited(const Segment& segment, SearchOptions options, const SearchResult& full) {
   options.max_files = kFiles;
   options.max_lines_per_file = kLines;
-  Threads threads;
-  const auto limited =
-      Search(segment, options, {}, [&](std::function<void()> task) { return threads.Run(std::move(task)); });
+  const auto limited = SearchWithThreads(segment, options);
   const auto complain = [](uint32_t doc, std::string_view what) {
     return Disagreement{.what = absl::StrCat("with limits and threads: ", what), .doc = doc, .line = 0, .text = ""};
   };

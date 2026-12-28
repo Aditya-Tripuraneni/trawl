@@ -5,6 +5,7 @@
 #include <atomic>
 #include <filesystem>
 #include <optional>
+#include <random>
 #include <thread>
 #include <vector>
 
@@ -159,6 +160,66 @@ TEST_F(ShardServiceTest, TimeBudgetGivesAPartialAnswer) {
   EXPECT_TRUE(response.incomplete()) << "waiting counts against the budget";
 }
 
+// RE2 needs about ten seconds to find that kSlowPattern matches nothing in here.
+std::vector<Doc> SlowDocs() {
+  std::mt19937 rng(1);
+  std::string text;
+  while (text.size() < 64 << 10) {
+    for (int i = 0; i < 88; ++i) text += "abcdefghijklmnopq "[rng() % 18];
+    text += "!\n";
+  }
+  std::vector<Doc> docs(200, {"r", "", text});
+  for (size_t i = 0; i < docs.size(); ++i) docs[i].path = std::to_string(i);
+  docs.push_back({"r", "needle", "a needle\n"});
+  return docs;
+}
+constexpr char kSlowPattern[] = "[a-h][^!]{100}!";
+
+TEST_F(ShardServiceTest, SmallSearchDoesNotWaitForLargeOnes) {
+  Shard shard(Segment("g", SlowDocs()), {.workers = 1});
+  std::vector<grpc::ClientContext> contexts(4);
+  std::atomic<size_t> unfinished = contexts.size();
+  std::vector<std::thread> clients;
+  for (grpc::ClientContext& context : contexts) {
+    clients.emplace_back([&] {
+      v1::SearchResponse response;
+      const auto status = shard.stub().Search(&context, Request(kSlowPattern), &response);
+      --unfinished;
+      EXPECT_EQ(status.error_code(), grpc::StatusCode::CANCELLED) << status.error_message();
+    });
+  }
+  std::this_thread::sleep_for(50ms);  // for the large ones to arrive
+  grpc::ClientContext context;
+  context.set_deadline(std::chrono::system_clock::now() + 5s);
+  v1::SearchResponse response;
+  const auto status = shard.stub().Search(&context, Request("needle"), &response);
+  EXPECT_TRUE(status.ok()) << status.error_message();
+  EXPECT_EQ(unfinished, contexts.size()) << "the small search waited for a large one";
+  EXPECT_EQ(response.stats().files_matched(), 1u);
+  for (grpc::ClientContext& large : contexts) large.TryCancel();
+  for (auto& c : clients) c.join();
+}
+
+TEST_F(ShardServiceTest, AnswerDoesNotDependOnTheNumberOfThreads) {
+  std::vector<Doc> docs(12800, {"r", "", ""});
+  for (size_t i = 0; i < docs.size(); ++i) {
+    docs[i].path = std::to_string(i);
+    for (size_t line = 0; line < 20; ++line)
+      docs[i].content += "nothing to see here, only text that takes a while to read\n";
+  }
+  const std::string segment = Segment("g", docs);
+  std::string expected;
+  for (const size_t workers : {1, 2, 8}) {
+    Shard shard(segment, {.workers = workers});
+    v1::SearchResponse response;
+    ASSERT_TRUE(shard.Search(Request("to (read|see)"), &response).ok());
+    EXPECT_EQ(response.stats().files_matched(), 12800u);
+    response.mutable_stats()->clear_engine_micros();
+    if (expected.empty()) expected = response.SerializeAsString();
+    EXPECT_EQ(response.SerializeAsString(), expected) << workers << " workers";
+  }
+}
+
 TEST_F(ShardServiceTest, SwapsSegmentsUnderLoad) {
   const std::string first = Segment("one", {{"r", "a", "foo\n"}});
   const std::string second = Segment("two", {{"r", "a", "foo\nfoo\n"}});
@@ -171,19 +232,18 @@ TEST_F(ShardServiceTest, SwapsSegmentsUnderLoad) {
       while (!done) {
         v1::SearchResponse response;
         const auto status = shard.Search(Request("foo"), &response);
-        ASSERT_TRUE(status.ok()) << status.error_message();
-        ASSERT_EQ(response.stats().lines_matched(), response.generation() == "one" ? 1u : 2u);
+        EXPECT_TRUE(status.ok()) << status.error_message();
+        EXPECT_EQ(response.stats().lines_matched(), response.generation() == "one" ? 1u : 2u);
         ++searches;
       }
     });
   }
-  for (int i = 0; i < 200; ++i) {
+  for (int i = 0; i < 200 || searches < 200; ++i) {
     shard.service().Swap(*LoadSegment(i % 2 ? first : second));
     std::this_thread::sleep_for(1ms);
   }
   done = true;
   for (auto& c : clients) c.join();
-  EXPECT_GT(searches, 100);
 }
 
 TEST_F(ShardServiceTest, GenerationIsTheResolvedDirectory) {

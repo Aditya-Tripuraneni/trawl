@@ -41,6 +41,11 @@ class LineMatcher {
  public:
   static absl::StatusOr<std::unique_ptr<LineMatcher>> Create(const SearchOptions& options);
 
+  // A matcher for another thread, without planning again. RE2 objects can be
+  // shared, but then the threads contend for a lock on every line; compiling
+  // the pattern once for each of them is far cheaper.
+  std::unique_ptr<LineMatcher> Clone() const;
+
   // Calls `visit(begin, end)` with the bounds of each matching line, without
   // its newline, in order, until it returns false. `text` must consist of
   // whole lines. `exotic` says that it is in Segment::exotic_chunks().
@@ -50,17 +55,17 @@ class LineMatcher {
   // The first match within a single line, at or after `from`.
   std::optional<ByteRange> FindInLine(std::string_view line, size_t from = 0) const;
 
-  const Plan& plan() const { return plan_; }
+  const Plan& plan() const { return *plan_; }
 
  private:
   enum class Strategy { kLiteral, kWindow, kLiteralFirst, kWindowFirst, kWholeText, kLineByLine };
 
-  LineMatcher(Plan plan, std::unique_ptr<RE2> regex);
+  LineMatcher(std::shared_ptr<const Plan> plan, std::unique_ptr<RE2> regex);
 
   void ChooseStrategy();
   Strategy StrategyFor(bool exotic) const;
   // Runs RE2 over everything, which is always right.
-  Strategy RegexOnly() const { return plan_.line_by_line ? Strategy::kLineByLine : Strategy::kWholeText; }
+  Strategy RegexOnly() const { return plan_->line_by_line ? Strategy::kLineByLine : Strategy::kWholeText; }
   // Whether what FindCandidate() finds still has to be checked.
   static bool NeedsConfirming(Strategy strategy);
   // A place in the next line that may match, or npos if there is none.
@@ -77,7 +82,7 @@ class LineMatcher {
   // Misses are not counted against a strategy before this much text.
   static constexpr size_t kPatienceBytes = 2048;
 
-  Plan plan_;
+  std::shared_ptr<const Plan> plan_;
   std::unique_ptr<RE2> regex_;
   std::optional<LiteralFinder> one_literal_;
   std::optional<MultiLiteralFinder> many_literals_;

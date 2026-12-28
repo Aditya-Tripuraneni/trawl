@@ -1,6 +1,7 @@
 #include "server/shard_service.h"
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <system_error>
 #include <thread>
@@ -73,6 +74,89 @@ grpc::Status ToGrpc(const absl::Status& status) {
   return {static_cast<grpc::StatusCode>(status.code()), std::string(status.message())};
 }
 
+// One search, which answers the caller at the end.
+class SearchJob final : public Job {
+ public:
+  // `reactor` is how gRPC learns that the response is complete. The pointers
+  // are valid until then.
+  SearchJob(LoadedSegment segment, std::chrono::milliseconds delay, const v1::SearchRequest& request,
+            const grpc::CallbackServerContext* context, v1::SearchResponse* response, grpc::ServerUnaryReactor* reactor)
+      : segment_(std::move(segment)),
+        delay_(delay),
+        options_(ToOptions(request, Clock::now())),
+        context_(context),
+        response_(response),
+        reactor_(reactor) {}
+
+  size_t Start() override {
+    Delay();
+    // The caller may have given up, or found an answer elsewhere, in the
+    // meantime.
+    if (context_->IsCancelled()) {
+      status_ = grpc::Status::CANCELLED;
+      return 0;
+    }
+    const auto start = Clock::now();
+    auto search = Prepare(*segment_.segment, options_, [this] { return context_->IsCancelled(); });
+    if (!search.ok()) {
+      status_ = ToGrpc(search.status());
+      return 0;
+    }
+    search_ = *std::move(search);
+    AddTimeSince(start);
+    return search_->parts();
+  }
+
+  bool Step(size_t i) override {
+    const auto start = Clock::now();
+    const bool go_on = search_->SearchPart(i);
+    AddTimeSince(start);
+    return go_on;
+  }
+
+  void Finish() override {
+    if (search_) status_ = Answer();
+    reactor_->Finish(status_);
+  }
+
+  bool Stopped() const override {
+    return context_->IsCancelled() || (options_.stop_at && Clock::now() >= *options_.stop_at);
+  }
+
+ private:
+  void Delay() const {
+    // In small steps, so that a cancelled search frees its thread.
+    const auto until = Clock::now() + delay_;
+    while (Clock::now() < until && !context_->IsCancelled()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }
+
+  void AddTimeSince(Clock::time_point start) { time_spent_ += (Clock::now() - start).count(); }
+
+  grpc::Status Answer() {
+    const auto start = Clock::now();
+    auto result = search_->Finish();
+    if (!result.ok()) return ToGrpc(result.status());
+    FillResponse(*std::move(result), segment_.segment->doc_count(), response_);
+    response_->set_generation(segment_.generation);
+    AddTimeSince(start);
+    response_->mutable_stats()->set_engine_micros(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(Clock::duration(time_spent_)).count()));
+    return grpc::Status::OK;
+  }
+
+  const LoadedSegment segment_;
+  const std::chrono::milliseconds delay_;
+  const SearchOptions options_;
+  const grpc::CallbackServerContext* const context_;
+  v1::SearchResponse* const response_;
+  grpc::ServerUnaryReactor* const reactor_;
+  std::unique_ptr<PreparedSearch> search_;
+  std::atomic<Clock::rep> time_spent_ = 0;  // by all threads together
+  grpc::Status status_;
+};
+
 }  // namespace
 
 absl::StatusOr<LoadedSegment> LoadSegment(const std::string& path) {
@@ -85,7 +169,9 @@ absl::StatusOr<LoadedSegment> LoadSegment(const std::string& path) {
 }
 
 ShardServiceImpl::ShardServiceImpl(LoadedSegment segment, const ShardOptions& options)
-    : options_(options), current_(std::move(segment)), pool_(options.workers, options.max_queued) {}
+    : options_(options),
+      current_(std::move(segment)),
+      pool_({.for_any_job = options.workers, .for_small_jobs = 1}, options.max_queued) {}
 
 void ShardServiceImpl::Swap(LoadedSegment segment) {
   {
@@ -103,42 +189,17 @@ LoadedSegment ShardServiceImpl::Current() const {
 grpc::ServerUnaryReactor* ShardServiceImpl::Search(grpc::CallbackServerContext* context,
                                                    const v1::SearchRequest* request, v1::SearchResponse* response) {
   grpc::ServerUnaryReactor* reactor = context->DefaultReactor();
-  const bool accepted = pool_.TrySubmit([this, context, request, response, reactor, received = Clock::now()] {
-    reactor->Finish(RunSearch(context, *request, received, response));
-  });
+  const bool accepted =
+      pool_.TrySubmit(std::make_unique<SearchJob>(Current(), PickDelay(), *request, context, response, reactor));
   if (!accepted) reactor->Finish({grpc::StatusCode::RESOURCE_EXHAUSTED, "too many searches are waiting"});
   return reactor;
 }
 
-grpc::Status ShardServiceImpl::RunSearch(grpc::CallbackServerContext* context, const v1::SearchRequest& request,
-                                         Clock::time_point received, v1::SearchResponse* response) {
-  // The caller may have given up, or found an answer elsewhere, while this
-  // search was queued.
-  if (context->IsCancelled()) return grpc::Status::CANCELLED;
-  MaybeDelay(*context);
-
-  const LoadedSegment current = Current();
-  const auto start = Clock::now();
-  auto result = trawl::Search(
-      *current.segment, ToOptions(request, received), [context] { return context->IsCancelled(); },
-      [this](std::function<void()> task) { return pool_.TrySubmitIfIdle(std::move(task)); });
-  if (!result.ok()) return ToGrpc(result.status());
-  FillResponse(*std::move(result), current.segment->doc_count(), response);
-  response->set_generation(current.generation);
-  response->mutable_stats()->set_engine_micros(
-      static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count()));
-  return grpc::Status::OK;
-}
-
-void ShardServiceImpl::MaybeDelay(const grpc::CallbackServerContext& context) const {
-  if (options_.inject_delay.count() == 0) return;
+// How long to hold up the next search.
+std::chrono::milliseconds ShardServiceImpl::PickDelay() const {
+  if (options_.inject_delay.count() == 0) return {};
   thread_local absl::BitGen random;
-  if (!absl::Bernoulli(random, options_.inject_delay_fraction)) return;
-  // In small steps, so that a cancelled search frees its thread.
-  const auto until = Clock::now() + options_.inject_delay;
-  while (Clock::now() < until && !context.IsCancelled()) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
+  return absl::Bernoulli(random, options_.inject_delay_fraction) ? options_.inject_delay : std::chrono::milliseconds{};
 }
 
 grpc::ServerUnaryReactor* ShardServiceImpl::Info(grpc::CallbackServerContext* context, const v1::InfoRequest*,

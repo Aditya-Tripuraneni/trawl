@@ -10,19 +10,18 @@
 #include <pthread.h>
 #include <signal.h>
 
-#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
-#include <thread>
 #include <type_traits>
 
 #include "absl/log/globals.h"
 #include "absl/log/initialize.h"
 #include "absl/log/log.h"
 #include "absl/strings/numbers.h"
+#include "server/available_cpus.h"
 #include "server/shard_service.h"
 
 namespace {
@@ -34,7 +33,8 @@ constexpr char kUsage[] =
     "\n"
     "  --segment FILE                 the segment to serve; may be reached through a symlink\n"
     "  --listen ADDRESS               where to listen (default 127.0.0.1:9000)\n"
-    "  --workers N                    searches to run at once (default: one per core)\n"
+    "  --workers N                    threads that search (default: one for each CPU this process may use);\n"
+    "                                 one more is kept for small searches, and seldom busy\n"
     "  --queue N                      searches that may wait before new ones are refused (default 256)\n"
     "  --inject-delay-ms N            for experiments: how long to hold up a search\n"
     "  --inject-delay-fraction F      for experiments: the share of searches to hold up, 0 to 1\n"
@@ -47,7 +47,7 @@ constexpr char kUsage[] =
 struct Flags {
   std::string segment;
   std::string listen = "127.0.0.1:9000";
-  trawl::ShardOptions shard{.workers = std::max(1u, std::thread::hardware_concurrency())};
+  trawl::ShardOptions shard{.workers = trawl::AvailableCpus()};
 };
 
 // Returns false if a value is not acceptable.
