@@ -89,6 +89,6 @@ Files are assigned to shards by a hash of their name. The query server sends a s
 | Choice | Instead of | Price |
 |---|---|---|
 | Trigrams without positions | Positions for every trigram, as in Zoekt | More candidates to check, for a much smaller index |
-| Chunks of 8 KiB | Whole files, or larger chunks | Longer posting lists, for far less text to read. On the Linux kernel the index is 16.4% of the text |
+| Chunks of 8 KiB | Whole files, or larger chunks | Longer posting lists, for far less text to read. On the Linux kernel, in four shards, the index is 15.8% of the text |
 | Whole new generations | Updates in place | A rebuild for every change, but no locks and no half-updated index |
 | RE2 | A backtracking engine | No backreferences or lookaround, but no pattern can take exponential time |
