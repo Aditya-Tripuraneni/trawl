@@ -2,6 +2,7 @@
 
 #include <unistd.h>
 
+#include <chrono>
 #include <filesystem>
 #include <iterator>
 #include <string_view>
@@ -21,6 +22,8 @@ static_assert(std::size(kModeNames) == kModeCount);
 // Reducing builds a segment for each try, at some 20 ms apiece.
 constexpr int kMaxReductions = 40;
 constexpr int kMaxTries = 400;
+// Some patterns need a second for one try. Nothing is reported meanwhile.
+constexpr std::chrono::seconds kMaxTime{20};
 
 // One name per failure being reduced; reductions never overlap, because the
 // report's lock is held.
@@ -98,17 +101,21 @@ void Report::Describe(const Query& query, const char* kind, const Disagreement& 
                                  "\n  text    ", quoted(d.text), "  (file ", d.doc, ", line ", d.line, ")\n");
   const bool plan_only = std::string_view(kind) == "plan";
   if (failures() <= kMaxReductions && Fails(query, d.text, plan_only)) {
+    const auto give_up = std::chrono::steady_clock::now() + kMaxTime;
+    const auto still_fails = [&](const Query& q, const std::string& t) {
+      return std::chrono::steady_clock::now() < give_up && Fails(q, t, plan_only);
+    };
     Query small = query;
     std::string text = d.text;
     // Twice, because a shorter pattern often needs less text and vice versa.
     for (int round = 0; round < 2; ++round) {
-      text = Reduce(text, [&](const std::string& t) { return Fails(small, t, plan_only); }, kMaxTries);
+      text = Reduce(text, [&](const std::string& t) { return still_fails(small, t); }, kMaxTries);
       small.pattern = Reduce(
           small.pattern,
           [&](const std::string& p) {
             Query candidate = small;
             candidate.pattern = p;
-            return Fails(candidate, text, plan_only);
+            return still_fails(candidate, text);
           },
           kMaxTries);
     }
