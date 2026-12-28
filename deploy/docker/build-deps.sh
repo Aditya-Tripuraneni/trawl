@@ -26,7 +26,7 @@ trap 'rm -rf -- "$work"' EXIT
 
 fetch() { # name url sha256
   local tarball="$work/$1.tar.gz"
-  curl --fail --silent --show-error --location --retry 5 --retry-connrefused \
+  curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
     --output "$tarball" "$2"
   if command -v sha256sum >/dev/null; then
     echo "$3  $tarball" | sha256sum --check --quiet -
