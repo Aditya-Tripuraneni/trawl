@@ -3,8 +3,10 @@
 Regular-expression search over large codebases. A C++ engine builds and searches the index; Go services read repositories, spread searches over
 shards and replicas, and serve the results.
 
-Trawl returns exactly the lines that a full scan with [RE2](https://github.com/google/re2) would, or says that the answer is incomplete. The answers stay
-the same when a replica dies, as long as its shard has another.
+Trawl finds exactly the lines that a full scan of the indexed files with [RE2](https://github.com/google/re2) would, or says that the answer is
+incomplete. The totals count all of them, and the list shows the best matches up to a limit. The answers stay the same when a replica dies, as long as
+its shard has another. Binary files, very large files and files with extremely long lines are not indexed;
+[`docs/design.md`](docs/design.md#what-it-does-not-do) has the exact limits.
 
 <!-- RESULTS: filled in from bench/results after the final run -->
 

@@ -99,6 +99,8 @@ Files are assigned to shards by a hash of their name. The query server sends a s
 - It searches one commit per repository, not the history.
 - A match cannot span lines.
 - It leaves out binary files, files over 8 MiB (unless told otherwise), files with a line over 256 KiB, symbolic links and submodules.
+- It does not page through results. The totals are exact, but an answer lists at most 1,000 files with 1,000 lines each, and at most about 2 MiB of text
+  from each shard.
 - It cannot stop early once it has enough results, because it always reports exact totals. For very common strings, engines that stop early have an
   advantage.
 
