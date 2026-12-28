@@ -177,6 +177,22 @@ class ClassMembers {
     }
   }
 
+  // Whether the class is like "[sS]". RE2 reads that as an "s" that ignores
+  // case, and if it merges that with an alternative, as in "[sS]|x", then the
+  // variants of "s" and "k" outside ASCII match too.
+  bool MayFoldCase(bool negated) const {
+    ByteSet set = set_;
+    if (negated) set.Invert();
+    set.Remove('\n');  // as RE2 does before it looks
+    const auto is_both_cases_of = [&](char lower) {
+      ByteSet both = ByteSet::Of(static_cast<unsigned char>(lower));
+      both.FoldCase();
+      if (set.has_non_ascii()) both.AddNonAscii();
+      return set == both;
+    };
+    return !known_ || is_both_cases_of('k') || is_both_cases_of('s');
+  }
+
   Node ToNode(bool negated) && {
     ByteSet set = known_ ? set_ : ByteSet::Any();
     if (negated && known_) {
@@ -549,6 +565,7 @@ class Parser {
       members.AddRange(*low, *high, ignore_case);
     }
     rest_.remove_prefix(1);
+    if (members.MayFoldCase(negated)) folds_case_ = true;
     return std::move(members).ToNode(negated);
   }
 

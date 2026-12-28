@@ -16,6 +16,7 @@ SEARCHES = [
     (rb"^foo$", b"foo\nfoo \n\x1efoo"),
     (rb"-(\b$)", b"-\na-"),
     (rb"(?i)mask[a-c]+x?", "ma\u017f\u212aab\nMASKC".encode()),
+    (rb"[sS]y|[kK]x", "\u017fy\nSy\u212ax\nkx".encode()),
     (rb"(?i:foo)BAR|[^x]{2,3}y", b"FOOBAR\nabcy"),
     (rb"a(bc|de){2,}f*?g", b"abcdeg\nabcg"),
     (rb"\Qa.b\E{2}\.", b"a.bb.\na.b"),

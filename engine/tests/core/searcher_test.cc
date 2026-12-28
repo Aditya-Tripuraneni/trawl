@@ -119,6 +119,23 @@ TEST(Searcher, KelvinSign) {
   }
 }
 
+// RE2 reads "[sS]" as an "s" that ignores case. If it then merges that with an
+// alternative, the result also matches the variants of "s" outside ASCII.
+TEST(Searcher, ClassOfOneLetterInBothCases) {
+  TempDir dir;
+  const std::vector<Doc> docs = {{"r", "long s", "\xC5\xBFystem_call\n"},
+                                 {"r", "kelvin",
+                                  "\xE2\x84\xAA"
+                                  "elvin_sign\n"},
+                                 {"r", "ascii", "System_call Kelvin_sign\n"}};
+  auto segment = BuildAndOpen(dir, docs);
+  for (const char* pattern :
+       {"(?:[sS]|N)ystem_call", "(?:[Kk]|N)elvin_sign", "([sS]|[N])y", "[N]|[s\\x53]", "[sS]ystem", "[kK\\n]|N"}) {
+    ExpectSameAsFullScan(*segment, docs, Everything(pattern));
+  }
+  EXPECT_EQ(Search(*segment, Everything("(?:[sS]|N)ystem_call"))->files.size(), 2);
+}
+
 TEST(Searcher, SyntaxThatOnlyLooksLikeARepetitionOrNamedClass) {
   TempDir dir;
   const std::vector<Doc> docs = {{"r", "a", "abc{02}d\n"},
