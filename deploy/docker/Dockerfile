@@ -11,10 +11,10 @@
 #
 # Builds natively for linux/amd64 and linux/arm64. The C++
 # stages do not cross-compile: with --platform for another architecture they
-# run under emulation, where building gRPC takes hours.
+# run under emulation, which is slow: gRPC for amd64 alone took 41 minutes on
+# an Apple M5 Pro with Rosetta and 3 cores.
 #
-# Compiling gRPC can take 1 GB of memory per core. If Docker has less, limit it
-# with --build-arg JOBS=4 or so.
+# jobs.sh decides how many compilers run at once; --build-arg JOBS=N overrides it.
 
 ARG DEBIAN=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 ARG GOLANG=golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
@@ -28,10 +28,10 @@ RUN apt-get update \
     ca-certificates cmake curl g++ libc-ares-dev libssl-dev ninja-build pkg-config zlib1g-dev \
   && rm -rf /var/lib/apt/lists/*
 # Copied alone, so that this stage, by far the slowest, is rebuilt only when
-# the script changes.
-COPY deploy/docker/build-deps.sh /build-deps.sh
+# the scripts change.
+COPY deploy/docker/jobs.sh deploy/docker/build-deps.sh /
 ARG JOBS=
-RUN CMAKE_BUILD_PARALLEL_LEVEL=$JOBS /build-deps.sh /opt/deps
+RUN CMAKE_BUILD_PARALLEL_LEVEL="${JOBS:-$(/jobs.sh)}" /build-deps.sh /opt/deps
 
 FROM cpp-deps AS cpp-build
 WORKDIR /src
@@ -40,7 +40,7 @@ COPY proto proto
 COPY engine engine
 ARG JOBS=
 RUN cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/opt/deps \
-  && CMAKE_BUILD_PARALLEL_LEVEL=$JOBS cmake --build build --target trawl-index trawl-shard \
+  && CMAKE_BUILD_PARALLEL_LEVEL="${JOBS:-$(/jobs.sh)}" cmake --build build --target trawl-index trawl-shard \
   && install -D --strip --target-directory=/out build/trawl-index build/trawl-shard
 
 # What the C++ binaries need at run time. A user id rather than a name in USER,
