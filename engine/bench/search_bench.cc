@@ -41,6 +41,8 @@ constexpr Query kQueries[] = {
     {"anchored", "^static inline void [a-z]+_lock\\("},
     {"no_trigram", "[0-9]+ms"},
     {"short_literal", "if"},
+    {"capitals", "[A-Z]{20}"},
+    {"digits", "[0-9]{8}"},
     {"any_word", "\\w{5}\\s+\\w{5}\\s+\\w{5}\\s+\\w{5}\\s+\\w{5}"},
 };
 

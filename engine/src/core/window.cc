@@ -33,17 +33,24 @@ std::vector<size_t> ChooseOffsets(const Window& window, size_t count) {
 }
 
 #ifdef TRAWL_SIMD
+struct LoadedProbe {
+  size_t offset;
+  bool inverted;
+  Simd::Vector low;
+  Simd::Vector high;
+
+  // Which of the places from `p` on have a byte that the probe accepts.
+  TRAWL_SIMD uint64_t Hits(const char* p) const {
+    const Simd::Vector found = Simd::LookUp(low, high, Simd::Load(p + offset));
+    return Simd::NonZero(inverted ? Simd::IsZero(found) : found);
+  }
+};
+
 // Finds the first place from `at` on where every probe accepts its byte and
 // `matches` agrees. Each place has `window` bytes of text.
 template <size_t kMaxProbes, typename Probe, typename Matches>
 TRAWL_SIMD Progress FindWithProbes(std::string_view text, size_t at, size_t window, const std::vector<Probe>& probes,
                                    Matches matches) {
-  struct LoadedProbe {
-    size_t offset;
-    bool inverted;
-    Simd::Vector low;
-    Simd::Vector high;
-  };
   LoadedProbe loaded[kMaxProbes];
   const size_t count = probes.size();
   for (size_t k = 0; k < count; ++k) {
@@ -52,14 +59,15 @@ TRAWL_SIMD Progress FindWithProbes(std::string_view text, size_t at, size_t wind
     loaded[k].low = Simd::LoadTable(probes[k].low.data());
     loaded[k].high = Simd::LoadTable(probes[k].high.data());
   }
+  // In a window of one byte, the only probe counts twice.
+  const LoadedProbe& first = loaded[0];
+  const LoadedProbe& second = loaded[count > 1 ? 1 : 0];
   for (; at + Simd::kWidth + window - 1 <= text.size(); at += Simd::kWidth) {
     const char* const p = text.data() + at;
-    uint64_t hits = ~uint64_t{0};
-    for (size_t k = 0; k < count && hits != 0; ++k) {
-      const LoadedProbe& probe = loaded[k];
-      const Simd::Vector found = Simd::LookUp(probe.low, probe.high, Simd::Load(p + probe.offset));
-      hits &= Simd::NonZero(probe.inverted ? Simd::IsZero(found) : found);
-    }
+    // Many a set alone has a hit in about every other vector, which is the
+    // worst case for predicting a branch. Hits of two at once are rarer.
+    uint64_t hits = first.Hits(p) & second.Hits(p);
+    for (size_t k = 2; k < count && hits != 0; ++k) hits &= loaded[k].Hits(p);
     while (hits != 0) {
       const size_t place = at + TakeFirst(&hits);
       if (matches(place)) return {.found = true, .at = place};
