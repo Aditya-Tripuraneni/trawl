@@ -24,10 +24,19 @@ k -n trawl delete job trawl-load --ignore-not-found >&2
 sed -e "s|TRAWL_REGISTRY|$REGISTRY|g" -e "s|TRAWL_TAG|$tag|g" \
   -e "s|TRAWL_QPS|$qps|g" -e "s|TRAWL_DURATION|$duration|g" "$here/load-job.yaml" |
   k apply -f - >&2
-k -n trawl wait --for=condition=complete --timeout=30m job/trawl-load >&2 || {
+# Waiting for "complete" alone would not notice a job that has failed.
+echo "waiting for the job trawl-load" >&2
+state=""
+for ((i = 0; i < 360; i++)); do # 30 minutes
+  state="$(k -n trawl get job trawl-load -o jsonpath='{.status.conditions[?(@.status=="True")].type}')"
+  [[ $state == *Complete* || $state == *Failed* ]] && break
+  sleep 5
+done
+if [[ $state != *Complete* ]]; then
+  echo "error: the job trawl-load has not completed: ${state:-still running after 30 minutes}" >&2
   k -n trawl logs job/trawl-load >&2 || true
   exit 1
-}
+fi
 report="$(k -n trawl logs job/trawl-load)"
 printf '%s\n' "$report"
 if grep -Eq '"(errors|incomplete)": [1-9]' <<<"$report"; then
