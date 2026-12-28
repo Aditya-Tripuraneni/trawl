@@ -37,7 +37,10 @@ func measureOneAtATime(ctx context.Context, l layout, t tools, opts options, res
 	if err != nil {
 		return err
 	}
-	err = measure(opts.reps, warmupRounds, opts.limit, trawl)
+	// At the same time a round for warming up.
+	if err = checkAnswers(ctx, trawl, queries, opts.limit); err == nil {
+		err = measure(opts.reps, max(warmupRounds-1, 0), opts.limit, trawl)
+	}
 	closeTrawl()
 	if err != nil {
 		return err

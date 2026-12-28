@@ -7,7 +7,8 @@
 #   CORPUS is linux (default), mix, huge, or small to try it out. The parts are
 #   failover, compare and tail; by default all that make sense for the corpus.
 #   The part prepare only downloads and builds what is missing, which happens
-#   before every other part too, so that the next run needs no network.
+#   before every other part too, so that the next run needs no network. The part
+#   check builds Trawl's index and sees whether every query gets a complete answer.
 #
 #   REHEARSAL=1 bench/run.sh     every step once, on 5 cores (or CORES=N), to see
 #                                that all works and all counts agree; its reports
@@ -47,9 +48,9 @@ if (($# == 0)); then
 fi
 for part in $parts; do
   case "$part" in
-    prepare | failover | compare | tail) ;;
+    prepare | check | failover | compare | tail) ;;
     *)
-      echo "error: no part $part; there are prepare, failover, compare and tail" >&2
+      echo "error: no part $part; there are prepare, check, failover, compare and tail" >&2
       exit 2
       ;;
   esac
@@ -92,9 +93,16 @@ fi
 tail=("$work/tail" --corpus "$corpus")
 if [[ -n "${REHEARSAL:-}" ]]; then
   compare+=(--rehearsal --reps 1 --throughput 1s --cores "${CORES:-5}")
-  tail+=(--rehearsal --qps 20 --seconds 50 --rounds 1 --workers 1)
+  # At the real rate, because whether that works is part of what to find out.
+  tail+=(--rehearsal --seconds 20 --rounds 1)
 fi
 
+if [[ "$parts" == *" check "* ]]; then
+  "${compare[@]}" --check-only
+  if [[ "$corpus" == linux ]]; then
+    "${compare[@]}" --check-only --queries bench/queries-ripgrep.jsonl
+  fi
+fi
 if [[ "$parts" == *" failover "* ]]; then
   "$work/failover"
 fi

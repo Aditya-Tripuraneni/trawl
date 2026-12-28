@@ -18,7 +18,7 @@ It needs `git`, `go`, `ripgrep` and the engine's build dependencies, and some 10
 other programs first.
 
 `bench/rollout/run.sh` runs on its own, because it needs Docker. `bench/all.sh` runs that and everything else, one part after the other, and waits
-before each until the computer is on mains power and idle; it takes hours. After half an hour it no longer waits for other programs, and says so in
+before each until the computer is on mains power and idle; it takes hours. Before the first part it checks that Trawl answers every query completely. After half an hour it no longer waits for other programs, and says so in
 the log. Afterwards `go run ./bench/summary --write README.md` puts the latest results into the
 README of the project. It refuses results of a rehearsal, of different versions of Trawl, or of one with uncommitted changes.
 

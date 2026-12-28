@@ -70,15 +70,11 @@ type tools struct {
 	rg, zoektIndex, zoektHTTP string
 }
 
-// prepare builds both indexes and exports the files that they hold, and fills in
-// the rest of info, of which the name, the input and the version are given.
-// Trawl's index is always built anew, because the engine may have changed. The
-// export and Zoekt's index are kept from an earlier run if they are of the same
-// files.
-func prepare(ctx context.Context, l layout, t tools, info *corpusInfo, ingestArgs []string, shards, cores int) error {
-	if err := buildTrawl(ctx, l, t, info, ingestArgs, shards); err != nil {
-		return err
-	}
+// prepareOthers exports the files that Trawl has indexed and builds Zoekt's index
+// of them. Both are kept from an earlier run if they are of the same files.
+// Trawl's index, in contrast, is always built anew, because the engine may have
+// changed.
+func prepareOthers(ctx context.Context, l layout, t tools, info *corpusInfo, ingestArgs []string, cores int) error {
 	if old, err := readInfo(l.info()); err == nil && old.Generation == info.Generation && old.ZoektVersion == info.ZoektVersion {
 		info.Zoekt = old.Zoekt
 		fmt.Println("keeping the exported files and Zoekt's index from the last run")
@@ -101,6 +97,8 @@ func prepare(ctx context.Context, l layout, t tools, info *corpusInfo, ingestArg
 	return writeJSON(l.info(), info)
 }
 
+// buildTrawl builds Trawl's index and fills in what info says about the files and
+// the index. The name, the input and the versions are given.
 func buildTrawl(ctx context.Context, l layout, t tools, info *corpusInfo, ingestArgs []string, shards int) error {
 	if err := os.RemoveAll(l.trawl()); err != nil {
 		return err

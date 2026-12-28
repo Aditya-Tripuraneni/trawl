@@ -44,6 +44,7 @@ type options struct {
 	oneAtATime  bool
 	ripgrepReps int
 	limit       time.Duration
+	checkOnly   bool
 }
 
 func main() {
@@ -65,6 +66,8 @@ func main() {
 		"measure one tool after the other and delete the data of each before the next, for a corpus that is too large to keep all of it")
 	flag.IntVar(&opts.ripgrepReps, "ripgrep-reps", 0, "with --one-at-a-time, how often to run every query on ripgrep (default: as --reps)")
 	flag.DurationVar(&opts.limit, "limit", 0, "with --one-at-a-time, give up on a search of Trawl or Zoekt after this long, and report that")
+	flag.BoolVar(&opts.checkOnly, "check-only", false,
+		"only build Trawl's index, see whether it answers every query completely, and delete it again")
 	flag.Parse()
 	harness.Main("compare", func(ctx context.Context) error { return run(ctx, opts) })
 }
@@ -155,10 +158,17 @@ func run(ctx context.Context, opts options) error {
 	res.Corpus = &corpusInfo{
 		Name: opts.corpus, Repos: repos, MaxFileBytes: harness.MaxFileBytes, ZoektVersion: versions["zoekt"],
 	}
+	ingestArgs := harness.IngestArgs(root, repos)
+	if opts.checkOnly {
+		defer func() { warn(os.RemoveAll(l.trawl())) }()
+		if err := buildTrawl(ctx, l, t, res.Corpus, ingestArgs, opts.shards); err != nil {
+			return err
+		}
+		return checkTrawl(ctx, l, t, opts, queries)
+	}
 	if res.RipgrepStartup, err = ripgrepStartup(ctx, t.rg, opts.cores); err != nil {
 		return err
 	}
-	ingestArgs := harness.IngestArgs(root, repos)
 	if opts.oneAtATime {
 		err = measureOneAtATime(ctx, l, t, opts, res, queries, ingestArgs, min(warmupRounds, 1))
 	} else {
@@ -193,7 +203,14 @@ func run(ctx context.Context, opts options) error {
 func measureTogether(ctx context.Context, l layout, t tools, opts options, res *results, queries []harness.Query,
 	ingestArgs []string, warmupRounds int,
 ) error {
-	if err := prepare(ctx, l, t, res.Corpus, ingestArgs, opts.shards, opts.cores); err != nil {
+	if err := buildTrawl(ctx, l, t, res.Corpus, ingestArgs, opts.shards); err != nil {
+		return err
+	}
+	// Now rather than after the preparations of the others, which take long.
+	if err := checkTrawl(ctx, l, t, opts, queries); err != nil {
+		return err
+	}
+	if err := prepareOthers(ctx, l, t, res.Corpus, ingestArgs, opts.cores); err != nil {
 		return err
 	}
 	if total := res.Corpus.Bytes + res.Corpus.Trawl.Bytes + res.Corpus.Zoekt.Bytes; total > res.Setup.RAMBytes*3/4 {
@@ -367,6 +384,45 @@ func measureLatency(ctx context.Context, engines []engine, res []queryResult, wa
 			res[i].Summary[name] = harness.Summarize(d)
 		}
 	}
+	return nil
+}
+
+// checkTrawl starts Trawl's servers just to see whether they answer every query.
+func checkTrawl(ctx context.Context, l layout, t tools, opts options, queries []harness.Query) error {
+	trawl, closeTrawl, err := startTrawl(ctx, l, t, opts)
+	if err != nil {
+		return err
+	}
+	defer closeTrawl()
+	return checkAnswers(ctx, trawl, queries, opts.limit)
+}
+
+// checkAnswers runs every query once and names all that fail, which includes
+// incomplete answers. A search that takes longer than limit, unless that is 0,
+// is not a failure, but is named too.
+func checkAnswers(ctx context.Context, e engine, queries []harness.Query, limit time.Duration) error {
+	var failed []string
+	var slowest time.Duration
+	var slowestQuery string
+	for _, q := range queries {
+		_, elapsed, err := searchWithin(ctx, e, q, limit)
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, errGaveUp):
+			fmt.Printf("%s took more than %v for query %s\n", e.name(), limit, q.Name)
+			elapsed = limit
+		case err != nil:
+			failed = append(failed, fmt.Sprintf("  %s: %q: %v", q.Name, q.Pattern, err))
+		}
+		if elapsed > slowest {
+			slowest, slowestQuery = elapsed, q.Name
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("%s does not answer %d of %d queries:\n%s", e.name(), len(failed), len(queries), strings.Join(failed, "\n"))
+	}
+	fmt.Printf("%s answers all %d queries; the slowest is %s with %.0f ms\n", e.name(), len(queries), slowestQuery, harness.Millis(slowest))
 	return nil
 }
 

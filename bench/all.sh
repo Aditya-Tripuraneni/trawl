@@ -7,24 +7,29 @@
 # when the power is back. If the battery is below 40% although the charger is
 # attached, it does not start another part.
 #
-# usage: bench/all.sh [PART...]     default: linux tail rollout mix huge
+# usage: bench/all.sh [PART...]     default: tail linux rollout mix huge
 #
 #   LOG=FILE    where all output goes (default data/bench-all.log)
 #
-# First it downloads and builds what is missing, and ends if that fails; later
-# it needs no network. Takes hours. Refuses to run with uncommitted changes, because the results name
-# the commit. Afterwards: go run ./bench/summary --write README.md
+# First it downloads and builds what is missing and runs every query once on
+# Trawl, and ends if any of that fails; later it needs no network. Takes hours.
+# Refuses to run with uncommitted changes, because the results name the commit.
+# Afterwards: go run ./bench/summary --write README.md
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 log="${LOG:-data/bench-all.log}"
-if (($# == 0)); then set -- linux tail rollout mix huge; fi
+if (($# == 0)); then
+  # tail first, because it notices most what the computer has just done, such as
+  # deleting the many files of another part.
+  set -- tail linux rollout mix huge
+fi
 for part in "$@"; do
   case "$part" in
     linux | tail | rollout | mix | huge) ;;
     *)
-      echo "usage: $0 [linux] [tail] [rollout] [mix] [huge]" >&2
+      echo "usage: $0 [tail] [linux] [rollout] [mix] [huge]" >&2
       exit 2
       ;;
   esac
@@ -40,10 +45,10 @@ if ! unchanged; then
 fi
 
 mkdir -p "$(dirname "$log")"
-echo "downloading and building what is missing"
+echo "downloading and building what is missing, and checking that Trawl answers every query"
 for part in "$@"; do
   case "$part" in
-    linux | mix | huge) bench/run.sh "$part" prepare ;;
+    linux | mix | huge) bench/run.sh "$part" check ;;
     tail) bench/run.sh linux prepare ;;
     rollout) bench/rollout/run.sh --prepare ;;
   esac
@@ -169,6 +174,7 @@ for part in "$@"; do
     fi
     say "$part: started; $(usage | tr -d '\n')"
     began=$SECONDS
+    before="$(wc -l <"$log")"
     status=0
     run_part "$part" || status=$?
     took="$(((SECONDS - began) / 60)) min"
@@ -178,8 +184,10 @@ for part in "$@"; do
   if ((status == 0)); then
     say "$part: done in $took; $(usage | tr -d '\n')"
   else
+    # Before this script adds something to the log.
+    last="$(tail -n "+$((before + 1))" "$log" | tail -5 | sed 's/^/    /')"
     say "$part: FAILED after $took; the last lines are:"
-    tail -5 "$log" | sed 's/^/    /'
+    echo "$last" | tee -a "$log"
     failed+=("$part")
   fi
   # Nothing in here is needed again, and it is large.

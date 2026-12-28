@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -205,5 +206,47 @@ func TestCheckAgreementSkipsWhatWasGivenUp(t *testing.T) {
 	q.GaveUp = []string{"trawl"}
 	if err := checkAgreement([]queryResult{q}); err != nil {
 		t.Error(err)
+	}
+}
+
+// pickyEngine fails for some queries and never answers one.
+type pickyEngine struct{ asked []string }
+
+func (e *pickyEngine) name() string { return "trawl" }
+
+func (e *pickyEngine) search(ctx context.Context, q harness.Query) (answer, time.Duration, error) {
+	e.asked = append(e.asked, q.Name)
+	switch q.Name {
+	case "bad", "worse":
+		return answer{}, 0, errors.New("incomplete answer")
+	case "endless":
+		<-ctx.Done()
+		return answer{}, 0, ctx.Err()
+	}
+	return answer{1, 1}, time.Millisecond, nil
+}
+
+func TestCheckAnswers(t *testing.T) {
+	queries := func(names ...string) (qs []harness.Query) {
+		for _, name := range names {
+			qs = append(qs, harness.Query{Name: name, Pattern: name})
+		}
+		return qs
+	}
+	e := &pickyEngine{}
+	err := checkAnswers(t.Context(), e, queries("bad", "good", "worse"), 0)
+	if err == nil || !strings.Contains(err.Error(), "2 of 3") || !strings.Contains(err.Error(), "bad") || !strings.Contains(err.Error(), "worse") {
+		t.Errorf("want an error that names both queries, got %v", err)
+	}
+	if len(e.asked) != 3 {
+		t.Errorf("stopped after %q", e.asked)
+	}
+	if err := checkAnswers(t.Context(), &pickyEngine{}, queries("good", "endless"), 20*time.Millisecond); err != nil {
+		t.Errorf("a slow search is not a failure: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := checkAnswers(ctx, &pickyEngine{}, queries("endless"), time.Minute); !errors.Is(err, context.Canceled) {
+		t.Errorf("took an interruption for a slow search: %v", err)
 	}
 }
