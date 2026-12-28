@@ -1,7 +1,8 @@
 // Serves one index segment over gRPC.
 //
-// SIGHUP loads the segment again, for a new index build. SIGTERM and SIGINT
-// report "not serving", let running searches finish, and exit.
+// SIGHUP loads the segment again, for a new index build, and keeps the one until
+// then for searches that ask for it. SIGTERM and SIGINT report "not serving", let
+// running searches finish, and exit.
 
 #include <getopt.h>
 #include <grpcpp/ext/proto_server_reflection_plugin.h>
@@ -20,6 +21,7 @@
 #include "absl/log/globals.h"
 #include "absl/log/initialize.h"
 #include "absl/log/log.h"
+#include "absl/status/status.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "server/available_cpus.h"
@@ -33,6 +35,8 @@ constexpr char kUsage[] =
     "Usage: trawl-shard --segment FILE [options]\n"
     "\n"
     "  --segment FILE                 the segment to serve; may be reached through a symlink\n"
+    "  --previous FILE                the same shard of the index build before, for searches that ask for it;\n"
+    "                                 may be missing\n"
     "  --listen ADDRESS               where to listen (default 127.0.0.1:9000)\n"
     "  --workers N                    threads that search (default: one for each CPU this process may use);\n"
     "                                 one more is kept for small searches, and seldom busy\n"
@@ -41,12 +45,14 @@ constexpr char kUsage[] =
     "  --inject-delay-fraction F      for experiments: the share of searches to hold up, 0 to 1\n"
     "  --help                         show this message\n"
     "\n"
-    "Signals: HUP loads the segment again; TERM and INT finish running searches and exit.\n"
+    "Signals: HUP loads the segment again, and keeps the one until then as the previous one;\n"
+    "TERM and INT finish running searches and exit.\n"
     "\n"
     "Connections are not encrypted or authenticated. Keep the port on a private network.\n";
 
 struct Flags {
   std::string segment;
+  std::string previous;
   std::string listen = "127.0.0.1:9000";
   trawl::ShardOptions shard{.workers = trawl::AvailableCpus()};
 };
@@ -55,6 +61,7 @@ struct Flags {
 bool ParseFlags(int argc, char** argv, Flags* flags) {
   static constexpr option kOptions[] = {
       {"segment", required_argument, nullptr, 's'},
+      {"previous", required_argument, nullptr, 'p'},
       {"listen", required_argument, nullptr, 'l'},
       {"workers", required_argument, nullptr, 'w'},
       {"queue", required_argument, nullptr, 'q'},
@@ -74,6 +81,9 @@ bool ParseFlags(int argc, char** argv, Flags* flags) {
     switch (c) {
       case 's':
         flags->segment = optarg;
+        break;
+      case 'p':
+        flags->previous = optarg;
         break;
       case 'l':
         flags->listen = optarg;
@@ -113,6 +123,20 @@ std::string Describe(const trawl::Segment& segment) {
                       id.shard_count, " (from 0)");
 }
 
+// Without the previous segment, answers are as right as with it. They only cannot
+// come from that generation while other shards still have it as their current one.
+void LoadPrevious(const std::string& file, trawl::ShardServiceImpl& service) {
+  auto segment = trawl::Segment::Open(file);
+  if (absl::IsNotFound(segment.status())) return;  // this is the first index
+  const std::string contents = segment.ok() ? Describe(**segment) : "";
+  const absl::Status status = segment.ok() ? service.AddPrevious(*std::move(segment)) : segment.status();
+  if (status.ok()) {
+    LOG(INFO) << "can also search " << contents;
+  } else {
+    LOG(WARNING) << "going on without the previous segment: " << status.message();
+  }
+}
+
 int Serve(const Flags& flags, const sigset_t& signals) {
   auto segment = trawl::Segment::Open(flags.segment);
   if (!segment.ok()) {
@@ -121,6 +145,7 @@ int Serve(const Flags& flags, const sigset_t& signals) {
   }
   const std::string contents = Describe(**segment);
   trawl::ShardServiceImpl service(*std::move(segment), flags.shard);
+  if (!flags.previous.empty()) LoadPrevious(flags.previous, service);
 
   grpc::EnableDefaultHealthCheckService(true);
   grpc::reflection::InitProtoReflectionServerBuilderPlugin();
@@ -148,12 +173,13 @@ int Serve(const Flags& flags, const sigset_t& signals) {
     sigwait(&signals, &signal);
     if (signal != SIGHUP) break;
     auto next = trawl::Segment::Open(flags.segment);
-    if (!next.ok()) {
-      LOG(ERROR) << "keeping the old segment: " << next.status().message();
-      continue;
+    const std::string next_contents = next.ok() ? Describe(**next) : "";
+    const absl::Status status = next.ok() ? service.Swap(*std::move(next)) : next.status();
+    if (status.ok()) {
+      LOG(INFO) << "switched to " << next_contents;
+    } else {
+      LOG(ERROR) << "keeping the old segment: " << status.message();
     }
-    LOG(INFO) << "switching to " << Describe(**next);
-    service.Swap(*std::move(next));
   }
 
   LOG(INFO) << "shutting down";

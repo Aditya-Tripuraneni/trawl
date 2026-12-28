@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <atomic>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
 #include "absl/random/random.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "core/searcher.h"
 
@@ -186,24 +188,51 @@ ShardServiceImpl::ShardServiceImpl(std::shared_ptr<const Segment> segment, const
       current_(std::move(segment)),
       pool_({.for_any_job = options.workers, .for_small_jobs = 1}, options.max_queued) {}
 
-void ShardServiceImpl::Swap(std::shared_ptr<const Segment> segment) {
+absl::Status ShardServiceImpl::Swap(std::shared_ptr<const Segment> next) {
   {
     const std::lock_guard lock(mutex_);
-    std::swap(current_, segment);
+    if (auto s = CheckSamePart(*next); !s.ok()) return s;
+    std::swap(current_, next);
+    if (next->identity().generation != current_->identity().generation) std::swap(previous_, next);
   }
-  // The old segment is released here, outside the lock: unmapping can be slow.
+  // What nobody can ask for any more is released here, outside the lock:
+  // unmapping can be slow.
+  return absl::OkStatus();
 }
 
-std::shared_ptr<const Segment> ShardServiceImpl::Current() const {
+absl::Status ShardServiceImpl::AddPrevious(std::shared_ptr<const Segment> previous) {
   const std::lock_guard lock(mutex_);
-  return current_;
+  if (auto s = CheckSamePart(*previous); !s.ok()) return s;
+  if (previous->identity().generation != current_->identity().generation) previous_ = std::move(previous);
+  return absl::OkStatus();
+}
+
+absl::Status ShardServiceImpl::CheckSamePart(const Segment& other) const {
+  const SegmentIdentity& have = current_->identity();
+  const SegmentIdentity& id = other.identity();
+  if (id.shard == have.shard && id.shard_count == have.shard_count) return absl::OkStatus();
+  return absl::FailedPreconditionError(absl::StrCat("this server has shard ", have.shard, " of ", have.shard_count,
+                                                    ", but the segment is shard ", id.shard, " of ", id.shard_count));
+}
+
+std::shared_ptr<const Segment> ShardServiceImpl::Find(const v1::SearchRequest& request) const {
+  const std::lock_guard lock(mutex_);
+  if (!request.has_generation() || request.generation() == current_->identity().generation) return current_;
+  if (previous_ != nullptr && request.generation() == previous_->identity().generation) return previous_;
+  return nullptr;
 }
 
 grpc::ServerUnaryReactor* ShardServiceImpl::Search(grpc::CallbackServerContext*, const v1::SearchRequest* request,
                                                    v1::SearchResponse* response) {
   auto* const call = new SearchCall;  // deletes itself
+  std::shared_ptr<const Segment> segment = Find(*request);
+  if (segment == nullptr) {
+    const std::string_view name = std::string_view(request->generation()).substr(0, 64);  // may be anything
+    call->Finish({grpc::StatusCode::NOT_FOUND, absl::StrCat("there is no generation \"", absl::CEscape(name), "\" here")});
+    return call;
+  }
   const bool accepted =
-      pool_.TrySubmit(std::make_unique<SearchJob>(Current(), PickDelay(), *request, response, call));
+      pool_.TrySubmit(std::make_unique<SearchJob>(std::move(segment), PickDelay(), *request, response, call));
   if (!accepted) call->Finish({grpc::StatusCode::RESOURCE_EXHAUSTED, "too many searches are waiting"});
   return call;
 }
@@ -217,7 +246,14 @@ std::chrono::milliseconds ShardServiceImpl::PickDelay() const {
 
 grpc::ServerUnaryReactor* ShardServiceImpl::Info(grpc::CallbackServerContext* context, const v1::InfoRequest*,
                                                  v1::InfoResponse* response) {
-  const std::shared_ptr<const Segment> segment = Current();
+  std::shared_ptr<const Segment> segment, previous;
+  {
+    const std::lock_guard lock(mutex_);
+    segment = current_;
+    previous = previous_;
+  }
+  response->add_generations(segment->identity().generation);
+  if (previous != nullptr) response->add_generations(previous->identity().generation);
   const SegmentStats stats = segment->stats();
   FillIdentity(segment->identity(), response);
   response->set_files(stats.doc_count);

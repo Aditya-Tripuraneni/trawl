@@ -99,7 +99,10 @@ type SearchRequest struct {
 	MaxFiles        uint32 `protobuf:"varint,6,opt,name=max_files,json=maxFiles,proto3" json:"max_files,omitempty"`                          // 0 means 50; capped at 1000
 	MaxLinesPerFile uint32 `protobuf:"varint,7,opt,name=max_lines_per_file,json=maxLinesPerFile,proto3" json:"max_lines_per_file,omitempty"` // 0 means 10; capped at 1000
 	// Stop after this long and return what was found, marked incomplete.
-	TimeBudgetMs  uint32 `protobuf:"varint,8,opt,name=time_budget_ms,json=timeBudgetMs,proto3" json:"time_budget_ms,omitempty"` // 0 means no limit
+	TimeBudgetMs uint32 `protobuf:"varint,8,opt,name=time_budget_ms,json=timeBudgetMs,proto3" json:"time_budget_ms,omitempty"` // 0 means no limit
+	// The generation of the index to search, one of those in InfoResponse. Not set
+	// means the shard's current one.
+	Generation    *string `protobuf:"bytes,9,opt,name=generation,proto3,oneof" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -188,6 +191,13 @@ func (x *SearchRequest) GetTimeBudgetMs() uint32 {
 		return x.TimeBudgetMs
 	}
 	return 0
+}
+
+func (x *SearchRequest) GetGeneration() string {
+	if x != nil && x.Generation != nil {
+		return *x.Generation
+	}
+	return ""
 }
 
 type SearchResponse struct {
@@ -584,14 +594,18 @@ func (*InfoRequest) Descriptor() ([]byte, []int) {
 }
 
 type InfoResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Generation    string                 `protobuf:"bytes,1,opt,name=generation,proto3" json:"generation,omitempty"`
-	Files         uint64                 `protobuf:"varint,2,opt,name=files,proto3" json:"files,omitempty"`
-	ContentBytes  uint64                 `protobuf:"varint,3,opt,name=content_bytes,json=contentBytes,proto3" json:"content_bytes,omitempty"`
-	IndexBytes    uint64                 `protobuf:"varint,4,opt,name=index_bytes,json=indexBytes,proto3" json:"index_bytes,omitempty"` // everything in the segment except file contents
-	Trigrams      uint64                 `protobuf:"varint,5,opt,name=trigrams,proto3" json:"trigrams,omitempty"`
-	Shard         uint32                 `protobuf:"varint,6,opt,name=shard,proto3" json:"shard,omitempty"` // as in SearchResponse
-	ShardCount    uint32                 `protobuf:"varint,7,opt,name=shard_count,json=shardCount,proto3" json:"shard_count,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Generation   string                 `protobuf:"bytes,1,opt,name=generation,proto3" json:"generation,omitempty"`
+	Files        uint64                 `protobuf:"varint,2,opt,name=files,proto3" json:"files,omitempty"`
+	ContentBytes uint64                 `protobuf:"varint,3,opt,name=content_bytes,json=contentBytes,proto3" json:"content_bytes,omitempty"`
+	IndexBytes   uint64                 `protobuf:"varint,4,opt,name=index_bytes,json=indexBytes,proto3" json:"index_bytes,omitempty"` // everything in the segment except file contents
+	Trigrams     uint64                 `protobuf:"varint,5,opt,name=trigrams,proto3" json:"trigrams,omitempty"`
+	Shard        uint32                 `protobuf:"varint,6,opt,name=shard,proto3" json:"shard,omitempty"` // as in SearchResponse
+	ShardCount   uint32                 `protobuf:"varint,7,opt,name=shard_count,json=shardCount,proto3" json:"shard_count,omitempty"`
+	// Every generation that can be searched: the current one, which the other
+	// fields describe, and then the previous one, if there is one. That is the same
+	// shard of as many.
+	Generations   []string `protobuf:"bytes,8,rep,name=generations,proto3" json:"generations,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -675,6 +689,13 @@ func (x *InfoResponse) GetShardCount() uint32 {
 	return 0
 }
 
+func (x *InfoResponse) GetGenerations() []string {
+	if x != nil {
+		return x.Generations
+	}
+	return nil
+}
+
 var File_trawl_v1_trawl_proto protoreflect.FileDescriptor
 
 const file_trawl_v1_trawl_proto_rawDesc = "" +
@@ -683,7 +704,7 @@ const file_trawl_v1_trawl_proto_rawDesc = "" +
 	"\bDocument\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\fR\x04path\x12\x18\n" +
-	"\acontent\x18\x03 \x01(\fR\acontent\"\xa0\x02\n" +
+	"\acontent\x18\x03 \x01(\fR\acontent\"\xd4\x02\n" +
 	"\rSearchRequest\x12\x18\n" +
 	"\apattern\x18\x01 \x01(\tR\apattern\x12\x18\n" +
 	"\aliteral\x18\x02 \x01(\bR\aliteral\x12)\n" +
@@ -694,7 +715,11 @@ const file_trawl_v1_trawl_proto_rawDesc = "" +
 	"pathFilter\x12\x1b\n" +
 	"\tmax_files\x18\x06 \x01(\rR\bmaxFiles\x12+\n" +
 	"\x12max_lines_per_file\x18\a \x01(\rR\x0fmaxLinesPerFile\x12$\n" +
-	"\x0etime_budget_ms\x18\b \x01(\rR\ftimeBudgetMs\"\xdf\x01\n" +
+	"\x0etime_budget_ms\x18\b \x01(\rR\ftimeBudgetMs\x12#\n" +
+	"\n" +
+	"generation\x18\t \x01(\tH\x00R\n" +
+	"generation\x88\x01\x01B\r\n" +
+	"\v_generation\"\xdf\x01\n" +
 	"\x0eSearchResponse\x12)\n" +
 	"\x05files\x18\x01 \x03(\v2\x13.trawl.v1.FileMatchR\x05files\x12+\n" +
 	"\x05stats\x18\x02 \x01(\v2\x15.trawl.v1.SearchStatsR\x05stats\x12\x1e\n" +
@@ -732,7 +757,7 @@ const file_trawl_v1_trawl_proto_rawDesc = "" +
 	"regexCalls\x12\x1f\n" +
 	"\vregex_bytes\x18\t \x01(\x04R\n" +
 	"regexBytes\"\r\n" +
-	"\vInfoRequest\"\xdd\x01\n" +
+	"\vInfoRequest\"\xff\x01\n" +
 	"\fInfoResponse\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\tR\n" +
@@ -744,7 +769,8 @@ const file_trawl_v1_trawl_proto_rawDesc = "" +
 	"\btrigrams\x18\x05 \x01(\x04R\btrigrams\x12\x14\n" +
 	"\x05shard\x18\x06 \x01(\rR\x05shard\x12\x1f\n" +
 	"\vshard_count\x18\a \x01(\rR\n" +
-	"shardCount2\x82\x01\n" +
+	"shardCount\x12 \n" +
+	"\vgenerations\x18\b \x03(\tR\vgenerations2\x82\x01\n" +
 	"\fShardService\x12;\n" +
 	"\x06Search\x12\x17.trawl.v1.SearchRequest\x1a\x18.trawl.v1.SearchResponse\x125\n" +
 	"\x04Info\x12\x15.trawl.v1.InfoRequest\x1a\x16.trawl.v1.InfoResponseB:Z8github.com/Aditya-Tripuraneni/trawl/gen/trawl/v1;trawlv1b\x06proto3"
@@ -792,6 +818,7 @@ func file_trawl_v1_trawl_proto_init() {
 	if File_trawl_v1_trawl_proto != nil {
 		return
 	}
+	file_trawl_v1_trawl_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

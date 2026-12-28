@@ -14,8 +14,8 @@ message Document {
 
 service ShardService {
   // Searches one shard. Fails with INVALID_ARGUMENT for a pattern or filter that
-  // is not valid or too complex, and RESOURCE_EXHAUSTED when the shard's queue
-  // is full.
+  // is not valid or too complex, RESOURCE_EXHAUSTED when the shard's queue is
+  // full, and NOT_FOUND for a generation that the shard does not have.
   rpc Search(SearchRequest) returns (SearchResponse);
   rpc Info(InfoRequest) returns (InfoResponse);
 }
@@ -36,6 +36,9 @@ message SearchRequest {
   uint32 max_lines_per_file = 7;  // 0 means 10; capped at 1000
   // Stop after this long and return what was found, marked incomplete.
   uint32 time_budget_ms = 8;  // 0 means no limit
+  // The generation of the index to search, one of those in InfoResponse. Not set
+  // means the shard's current one.
+  optional string generation = 9;
 }
 
 message SearchResponse {
@@ -111,4 +114,8 @@ message InfoResponse {
   uint64 trigrams = 5;
   uint32 shard = 6;  // as in SearchResponse
   uint32 shard_count = 7;
+  // Every generation that can be searched: the current one, which the other
+  // fields describe, and then the previous one, if there is one. That is the same
+  // shard of as many.
+  repeated string generations = 8;
 }

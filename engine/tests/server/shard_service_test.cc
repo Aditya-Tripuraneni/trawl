@@ -49,6 +49,14 @@ class Shard {
   std::unique_ptr<v1::ShardService::Stub> stub_;
 };
 
+std::vector<std::string> Generations(Shard& shard) {
+  grpc::ClientContext context;
+  v1::InfoResponse info;
+  EXPECT_TRUE(shard.stub().Info(&context, {}, &info).ok());
+  EXPECT_EQ(info.generation(), info.generations(0));
+  return {info.generations().begin(), info.generations().end()};
+}
+
 v1::SearchRequest Request(const std::string& pattern) {
   v1::SearchRequest r;
   r.set_pattern(pattern);
@@ -57,10 +65,16 @@ v1::SearchRequest Request(const std::string& pattern) {
 
 class ShardServiceTest : public ::testing::Test {
  protected:
-  std::string Build(const std::string& generation, const std::vector<Doc>& docs) {
+  std::string Build(const std::string& generation, const std::vector<Doc>& docs, uint32_t shard = 1,
+                    uint32_t shard_count = 3) {
     const std::string path = dir_.file(generation + ".seg");
-    testing::Build(path, docs, {.generation = generation, .shard = 1, .shard_count = 3});
+    testing::Build(path, docs, {.generation = generation, .shard = shard, .shard_count = shard_count});
     return path;
+  }
+
+  // A segment with one file, whose name tells which segment it is.
+  std::shared_ptr<const Segment> Open(const std::string& generation, uint32_t shard = 1, uint32_t shard_count = 3) {
+    return *Segment::Open(Build(generation, {{"r", "file of " + generation, "foo\n"}}, shard, shard_count));
   }
 
   TempDir dir_;
@@ -279,11 +293,104 @@ TEST_F(ShardServiceTest, SwapsSegmentsUnderLoad) {
     });
   }
   for (int i = 0; i < 200 || searches < 200; ++i) {
-    shard.service().Swap(*Segment::Open(i % 2 ? first : second));
+    EXPECT_TRUE(shard.service().Swap(*Segment::Open(i % 2 ? first : second)).ok());
     std::this_thread::sleep_for(1ms);
   }
   done = true;
   for (auto& c : clients) c.join();
+}
+
+// While the shards change over to a new index one after another, the query server
+// asks all of them for the same generation.
+TEST_F(ShardServiceTest, SearchesTheGenerationThatIsAskedFor) {
+  Shard shard(Build("old", {{"r", "file of old", "foo\n"}}), {});
+  ASSERT_TRUE(shard.service().Swap(Open("new")).ok());
+  const auto search = [&](const std::optional<std::string>& generation, const std::string& expected) {
+    auto request = Request("foo");
+    if (generation) request.set_generation(*generation);
+    v1::SearchResponse response;
+    const auto status = shard.Search(request, &response);
+    ASSERT_TRUE(status.ok()) << status.error_message();
+    EXPECT_EQ(response.generation(), expected);
+    EXPECT_EQ(response.files(0).path(), "file of " + expected);
+  };
+  search(std::nullopt, "new");
+  search("new", "new");
+  search("old", "old");
+  for (const char* unknown : {"older", ""}) {
+    auto request = Request("foo");
+    request.set_generation(unknown);
+    v1::SearchResponse response;
+    const auto status = shard.Search(request, &response);
+    EXPECT_EQ(status.error_code(), grpc::StatusCode::NOT_FOUND) << unknown;
+    EXPECT_NE(status.error_message().find('"' + std::string(unknown) + '"'), std::string::npos)
+        << status.error_message();
+  }
+}
+
+TEST_F(ShardServiceTest, AnEmptyNameIsAGenerationLikeAnyOther) {
+  Shard shard(Build("", {{"r", "p", "foo\n"}}), {});
+  ASSERT_TRUE(shard.service().Swap(Open("new")).ok());
+  EXPECT_EQ(Generations(shard), (std::vector<std::string>{"new", ""}));
+  auto request = Request("foo");
+  request.set_generation("");
+  v1::SearchResponse response;
+  ASSERT_TRUE(shard.Search(request, &response).ok());
+  EXPECT_EQ(response.files(0).path(), "p");
+}
+
+TEST_F(ShardServiceTest, KeepsOneGenerationBesidesTheCurrentOne) {
+  Shard shard(Build("a", {}), {});
+  EXPECT_EQ(Generations(shard), (std::vector<std::string>{"a"}));
+  auto b = Open("b");
+  const std::weak_ptr<const Segment> watch = b;
+  ASSERT_TRUE(shard.service().Swap(std::move(b)).ok());
+  EXPECT_EQ(Generations(shard), (std::vector<std::string>{"b", "a"}));
+  ASSERT_TRUE(shard.service().Swap(Open("c")).ok());
+  EXPECT_EQ(Generations(shard), (std::vector<std::string>{"c", "b"}));
+  EXPECT_FALSE(watch.expired());
+  ASSERT_TRUE(shard.service().Swap(Open("d")).ok());
+  EXPECT_EQ(Generations(shard), (std::vector<std::string>{"d", "c"}));
+  EXPECT_TRUE(watch.expired()) << "the file stays mapped, and its space taken";
+}
+
+TEST_F(ShardServiceTest, LoadingTheSameGenerationAgainKeepsThePreviousOne) {
+  Shard shard(Build("a", {}), {});
+  ASSERT_TRUE(shard.service().Swap(Open("b")).ok());
+  ASSERT_TRUE(shard.service().Swap(Open("b")).ok());
+  EXPECT_EQ(Generations(shard), (std::vector<std::string>{"b", "a"}));
+}
+
+TEST_F(ShardServiceTest, GoesBackToThePreviousGeneration) {
+  Shard shard(Build("a", {}), {});
+  ASSERT_TRUE(shard.service().Swap(Open("b")).ok());
+  ASSERT_TRUE(shard.service().Swap(Open("a")).ok());
+  EXPECT_EQ(Generations(shard), (std::vector<std::string>{"a", "b"}));
+}
+
+TEST_F(ShardServiceTest, StartsWithThePreviousGeneration) {
+  Shard shard(Build("b", {}), {});
+  ASSERT_TRUE(shard.service().AddPrevious(Open("a")).ok());
+  EXPECT_EQ(Generations(shard), (std::vector<std::string>{"b", "a"}));
+}
+
+// As after an ingester that was stopped between naming the previous generation
+// and naming the current one.
+TEST_F(ShardServiceTest, DoesNotOfferTheCurrentGenerationTwice) {
+  Shard shard(Build("a", {}), {});
+  ASSERT_TRUE(shard.service().AddPrevious(Open("a")).ok());
+  EXPECT_EQ(Generations(shard), (std::vector<std::string>{"a"}));
+}
+
+// The query server refuses answers from another shard, so with such a segment
+// this server would be of no use at all. The old index still is.
+TEST_F(ShardServiceTest, RefusesAnotherPartOfTheIndex) {
+  Shard shard(Build("a", {}), {});
+  EXPECT_FALSE(shard.service().Swap(Open("b", 2, 3)).ok()) << "another shard";
+  EXPECT_FALSE(shard.service().Swap(Open("b", 1, 4)).ok()) << "of another number of shards";
+  EXPECT_FALSE(shard.service().AddPrevious(Open("b", 2, 3)).ok()) << "another shard";
+  EXPECT_FALSE(shard.service().AddPrevious(Open("b", 1, 4)).ok()) << "of another number of shards";
+  EXPECT_EQ(Generations(shard), (std::vector<std::string>{"a"}));
 }
 
 TEST_F(ShardServiceTest, Info) {
@@ -294,6 +401,7 @@ TEST_F(ShardServiceTest, Info) {
   EXPECT_EQ(info.generation(), "g");
   EXPECT_EQ(info.shard(), 1u);
   EXPECT_EQ(info.shard_count(), 3u);
+  EXPECT_EQ(info.generations_size(), 1);
   EXPECT_EQ(info.files(), 2u);
   EXPECT_EQ(info.content_bytes(), 6u);
   EXPECT_EQ(info.trigrams(), 4u);
