@@ -124,10 +124,17 @@ std::string TrigramQuery::ToString() const {
 
 namespace {
 
-std::vector<uint32_t> ReadAll(PostingCursor cursor) {
+// Opening a segment does not decode its posting lists, so a list written by a
+// buggy builder shows up here. Nothing after the first bad id is used.
+std::vector<uint32_t> ReadAll(PostingCursor cursor, uint32_t chunk_count) {
   std::vector<uint32_t> chunks;
-  chunks.reserve(cursor.count());
-  for (; cursor.Valid(); cursor.Next()) chunks.push_back(cursor.Doc());
+  chunks.reserve(std::min(cursor.count(), chunk_count));
+  for (uint32_t next_valid = 0; cursor.Valid(); cursor.Next()) {
+    const uint32_t chunk = cursor.Doc();
+    if (chunk < next_valid || chunk >= chunk_count) break;
+    chunks.push_back(chunk);
+    next_valid = chunk + 1;
+  }
   return chunks;
 }
 
@@ -163,7 +170,7 @@ Candidates EvaluateAnd(const TrigramQuery& query, const Segment& segment) {
   Candidates result{.all = true, .chunks = {}};
   for (PostingCursor& cursor : cursors) {
     if (result.all) {
-      result = {.all = false, .chunks = ReadAll(std::move(cursor))};
+      result = {.all = false, .chunks = ReadAll(std::move(cursor), segment.chunk_count())};
     } else {
       IntersectWith(std::move(cursor), &result.chunks);
     }

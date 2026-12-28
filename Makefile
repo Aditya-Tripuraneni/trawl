@@ -18,7 +18,7 @@ proto:
 	protoc $(GO_PROTOC_PLUGINS) -Iproto --go_out=gen --go_opt=paths=source_relative \
 		--go-grpc_out=gen --go-grpc_opt=paths=source_relative proto/trawl/v1/trawl.proto
 
-test: test-engine test-go
+test: test-engine test-go test-system
 
 test-engine: engine
 	ctest --test-dir build --output-on-failure -j 8
@@ -26,6 +26,10 @@ test-engine: engine
 test-go: engine
 	go vet ./...
 	go test -race ./...
+
+# Starts a small cluster, then kills and restarts parts of it under load.
+test-system: engine go
+	go run ./bench/failover
 
 # Rebuilds the engine tests with each sanitizer and runs them.
 sanitize:
