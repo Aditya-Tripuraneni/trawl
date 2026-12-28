@@ -11,6 +11,9 @@
 # security updates.
 #
 # usage: build-deps.sh PREFIX
+#
+# Then: export CMAKE_PREFIX_PATH=PREFIX. CMAKE_BUILD_PARALLEL_LEVEL says how many
+# compilers run at once; by default, on Linux, as many as there is memory for.
 set -euo pipefail
 
 if [[ $# -ne 1 ]]; then
@@ -20,6 +23,10 @@ fi
 prefix="$1"
 mkdir -p "$prefix"
 prefix="$(cd "$prefix" && pwd)"
+if [[ -z "${CMAKE_BUILD_PARALLEL_LEVEL:-}" && -r /proc/meminfo ]]; then
+  CMAKE_BUILD_PARALLEL_LEVEL="$("$(dirname "$0")/jobs.sh")"
+  export CMAKE_BUILD_PARALLEL_LEVEL
+fi
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
