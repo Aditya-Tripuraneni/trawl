@@ -67,7 +67,7 @@ func parseFlags(args []string) (*options, error) {
 	fs.DurationVar(&opts.timeout, "timeout", 10*time.Second, "how long a search may take if it does not say")
 	fs.DurationVar(&opts.maxTimeout, "max-timeout", 30*time.Second, "the longest that a search can ask for")
 	fs.IntVar(&opts.maxConcurrent, "max-concurrent", 256, "searches running at once; more are refused")
-	fs.Float64Var(&c.Backup.Budget, "backup-budget", c.Backup.Budget, "backup requests to slow replicas, at most this `fraction` of searches; 0 turns them off")
+	fs.Float64Var(&c.Backup.Budget, "backup-budget", c.Backup.Budget, "backup requests to slow replicas, at most this `fraction` of searches plus two a second for each shard; 0 turns them off")
 	fs.Float64Var(&c.Backup.Percentile, "backup-percentile", c.Backup.Percentile, "send a backup once a search takes longer than this `fraction` of recent ones")
 	fs.DurationVar(&c.Backup.MinDelay, "backup-min-delay", c.Backup.MinDelay, "never send a backup sooner than this")
 	fs.DurationVar(&c.Backup.MaxDelay, "backup-max-delay", c.Backup.MaxDelay, "never wait longer than this; the same as -backup-min-delay for a fixed delay")

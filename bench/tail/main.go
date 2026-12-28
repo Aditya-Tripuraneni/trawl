@@ -332,7 +332,7 @@ func report(setup harness.Setup, opts options, repos []harness.Repo, results []r
 	p(".\n\n%g searches per second on a fixed schedule for %g s per run, measured from the moment each was due. "+
 		"Query groups: %s.\n\n", opts.QPS, opts.Seconds, strings.ReplaceAll(opts.Groups, ",", ", "))
 	p("The slow replica is one of the two of shard 0. It holds up %g%% of its searches for %d ms. "+
-		"Backup requests are limited to %g%% of searches per shard.\n\n", 100*opts.DelayFraction, opts.DelayMS, 100*opts.Budget)
+		"For each shard, backup requests are limited to %g%% of searches, plus two a second and a burst of ten.\n\n", 100*opts.DelayFraction, opts.DelayMS, 100*opts.Budget)
 	p("| Slow replica | Backup requests | Round | Searches | p50 ms | p99 ms | p99.9 ms | max ms | Extra requests to shards | Backups put off for lack of budget |\n")
 	p("|---|---|--:|--:|--:|--:|--:|--:|--:|--:|\n")
 	word := map[bool]string{true: "yes", false: "no"}
