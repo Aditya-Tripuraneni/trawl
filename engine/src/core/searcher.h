@@ -80,9 +80,9 @@ inline constexpr size_t kMaxRegexWork = size_t{1} << 27;
 inline constexpr size_t kMaxProgramSize = kMaxRegexWork / kChunkBytes;
 inline constexpr size_t kMaxLineBytes = 512;
 inline constexpr size_t kMaxRangesPerLine = 64;
-// Once this much has been collected for the caller, the remaining files come
-// back without their lines. The last file with lines can add another megabyte,
-// and the names of the rest come on top.
+// Once a response has about this size, counted as the memory it takes up in the
+// query server, the remaining files come back without their lines. The last file
+// with lines can add another megabyte or two, and the names of the rest come on top.
 inline constexpr size_t kMaxRenderedBytes = size_t{2} << 20;
 
 // A search that knows what it has to read but has not read it yet. The reading

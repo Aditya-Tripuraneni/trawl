@@ -56,6 +56,7 @@ func newSite(t *testing.T, network *shardtest.Network, shards string, options ..
 		DefaultTimeout: 10 * time.Second,
 		MaxTimeout:     30 * time.Second,
 		MaxConcurrent:  10,
+		MaxLarge:       2,
 	}
 	for _, option := range options {
 		option(&cfg)
@@ -112,7 +113,7 @@ var oneMatch = &trawlv1.SearchResponse{
 	Files: []*trawlv1.FileMatch{{
 		Repo: "linux", Path: []byte("mm/slab.c"), Score: 2.5, MatchingLines: 3,
 		Lines: []*trawlv1.LineMatch{{
-			LineNumber: 7, Text: []byte("void *kmalloc(void)"), Ranges: []*trawlv1.Range{{Begin: 6, End: 13}},
+			LineNumber: 7, Text: []byte("void *kmalloc(void)"), MatchOffsets: []uint32{6, 13},
 		}},
 	}},
 	Stats:      &trawlv1.SearchStats{FilesMatched: 1, LinesMatched: 3, FilesScanned: 5, FilesTotal: 100, EngineMicros: 42},
@@ -320,6 +321,119 @@ func TestTooManySearches(t *testing.T) {
 	})
 }
 
+// largeAnswers makes a shard take a while for searches that ask for many lines
+// of more than one file.
+func largeAnswers(d time.Duration) shardtest.SearchFunc {
+	quick := shardtest.Answer(oneMatch)
+	slow := shardtest.Delay(d, quick)
+	return func(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
+		if req.MaxFiles != 1 && req.MaxLinesPerFile == 1000 {
+			return slow(ctx, req)
+		}
+		return quick(ctx, req)
+	}
+}
+
+func TestLargeSearchesAreLimited(t *testing.T) {
+	const large = "/api/search?q=x&files=1000&lines=1000"
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		network.Start("a:1", nil, largeAnswers(5*time.Second))
+		s := newSite(t, network, "a:1", func(cfg *httpapi.Config) { cfg.MaxLarge, cfg.MaxConcurrent = 2, 4 })
+		running := make(chan int, 2)
+		for range 2 {
+			go func() {
+				status, _, _ := s.get(large)
+				running <- status
+			}()
+		}
+		synctest.Wait()
+
+		// Many more than there is room for, of either kind.
+		waiting := make(chan int, 10)
+		for range 10 {
+			go func() {
+				status, header, _ := s.get(large)
+				if header.Get("Retry-After") == "" {
+					t.Error("a large search was refused without Retry-After")
+				}
+				waiting <- status
+			}()
+		}
+		synctest.Wait()
+		start := time.Now()
+		for _, path := range []string{"/api/search?q=x", "/api/search?q=x&files=1000&lines=1", "/api/search?q=x&files=1&lines=1000"} {
+			s.search(path)
+		}
+		if waited := time.Since(start); waited != 0 {
+			t.Errorf("ordinary searches waited %v behind large ones", waited)
+		}
+		for range 10 {
+			if status := <-waiting; status != http.StatusServiceUnavailable {
+				t.Errorf("a large search without room got status %d", status)
+			}
+		}
+		if waited := time.Since(start); waited != time.Second {
+			t.Errorf("large searches were refused after %v, want 1s", waited)
+		}
+		for range 2 {
+			if status := <-running; status != http.StatusOK {
+				t.Errorf("a large search with room got status %d", status)
+			}
+		}
+		s.search(large) // there is room again
+	})
+}
+
+// The time that a large search waits for others is part of its own timeout.
+func TestLargeSearchWithShortTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		network.Start("a:1", nil, largeAnswers(5*time.Second))
+		s := newSite(t, network, "a:1", func(cfg *httpapi.Config) { cfg.MaxLarge = 1 })
+		running := make(chan struct{})
+		go func() {
+			defer close(running)
+			s.search("/api/search?q=x&lines=1000")
+		}()
+		synctest.Wait()
+		start := time.Now()
+		status, _, body := s.get("/api/search?q=x&lines=1000&timeout=100ms")
+		if took := time.Since(start); status != http.StatusServiceUnavailable || took != 100*time.Millisecond {
+			t.Errorf("got status %d after %v, want 503 after 100ms", status, took)
+		}
+		if !strings.Contains(string(body), "with large answers") {
+			t.Errorf("the answer does not say what there are too many of: %s", body)
+		}
+		<-running
+	})
+}
+
+func TestLargeSearchesWaitForEachOther(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		network.Start("a:1", nil, largeAnswers(300*time.Millisecond))
+		s := newSite(t, network, "a:1", func(cfg *httpapi.Config) { cfg.MaxLarge = 1 })
+		start := time.Now()
+		answers := make(chan int, 3)
+		for range 3 {
+			go func() {
+				// The usual 50 files make this a large search too.
+				status, _, _ := s.get("/api/search?q=x&lines=1000")
+				answers <- status
+			}()
+		}
+		for range 3 {
+			if status := <-answers; status != http.StatusOK {
+				t.Errorf("got status %d", status)
+			}
+		}
+		if took := time.Since(start); took != 900*time.Millisecond {
+			t.Errorf("three took %v, want 300ms each, one after the other", took)
+		}
+	})
+}
+
 func TestWrongShards(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := shardtest.NewNetwork(t)
@@ -357,7 +471,7 @@ func TestInvalidUTF8(t *testing.T) {
 			Files: []*trawlv1.FileMatch{{
 				Repo: "r", Path: []byte("d\xe9j\xe0.c"), MatchingLines: 1,
 				Lines: []*trawlv1.LineMatch{{
-					LineNumber: 1, Text: []byte("\xff\xfe <b>caf\xe9</b>"), Ranges: []*trawlv1.Range{{Begin: 6, End: 10}},
+					LineNumber: 1, Text: []byte("\xff\xfe <b>caf\xe9</b>"), MatchOffsets: []uint32{6, 10},
 				}},
 			}},
 		}))

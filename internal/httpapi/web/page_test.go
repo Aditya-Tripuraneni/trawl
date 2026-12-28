@@ -3,12 +3,15 @@ package web_test
 
 import (
 	"context"
+	"fmt"
 	"html"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,18 +64,101 @@ func TestIncompleteAnswers(t *testing.T) {
 				DefaultTimeout: time.Minute, MaxTimeout: time.Minute, MaxConcurrent: 1,
 			}))
 			defer server.Close()
-			text := visibleText(t, browser, server.URL+"/?q=x")
-			for _, want := range tc.want {
-				if !strings.Contains(text, want) {
-					t.Errorf("the page does not say %q:\n%s", want, text)
+			checkPage(t, visibleText(t, browser, server.URL+"/?q=x"), tc.want, tc.wantNot)
+		})
+	}
+}
+
+// backendFunc answers each search by its own number, from 0.
+type backendFunc struct {
+	httpapi.Backend
+	search func(n int) (*cluster.Result, error)
+	n      atomic.Int32
+}
+
+func (b *backendFunc) Search(context.Context, *trawlv1.SearchRequest) (*cluster.Result, error) {
+	return b.search(int(b.n.Add(1)) - 1)
+}
+
+func TestShowMore(t *testing.T) {
+	browser := findBrowser(t)
+	files := func(names ...string) *cluster.Result {
+		r := &cluster.Result{Stats: &trawlv1.SearchStats{FilesTotal: 7, FilesScanned: 2, FilesMatched: 2, LinesMatched: 2}}
+		for _, name := range names {
+			r.Files = append(r.Files, &trawlv1.FileMatch{Repo: "r", Path: []byte(name), MatchingLines: 1,
+				Lines: []*trawlv1.LineMatch{{LineNumber: 3, Text: []byte("in " + name)}}})
+		}
+		return r
+	}
+	for _, tc := range []struct {
+		name          string
+		second        *cluster.Result
+		err           error
+		want, wantNot []string
+	}{
+		{"answered", files("a.c", "b.c"), nil,
+			[]string{"2 matching lines in 2 files", "in a.c", "in b.c"}, []string{"best 1 files", "More files"}},
+		// What is already there stays, and the reason is next to the button.
+		{"refused", nil, cluster.ErrBusy,
+			[]string{"2 matching lines in 2 files", "Showing the best 1 files", "in a.c",
+				"More files could not be loaded. Too many searches are running. Try again in a moment. Show more files"},
+			[]string{"Searching"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			search := &backendFunc{search: func(n int) (*cluster.Result, error) {
+				if n == 0 {
+					return files("a.c"), nil
 				}
-			}
-			for _, not := range tc.wantNot {
-				if strings.Contains(text, not) {
-					t.Errorf("the page says %q:\n%s", not, text)
-				}
+				time.Sleep(400 * time.Millisecond) // until the page says that it is searching
+				return tc.second, tc.err
+			}}
+			server := httptest.NewServer(clickMore(httpapi.New(httpapi.Config{
+				Backend: search, Registry: prometheus.NewRegistry(),
+				DefaultTimeout: time.Minute, MaxTimeout: time.Minute, MaxConcurrent: 1, MaxLarge: 1,
+			})))
+			defer server.Close()
+			checkPage(t, visibleText(t, browser, server.URL+"/?q=x"), tc.want, tc.wantNot)
+			if n := search.n.Load(); n != 2 {
+				t.Errorf("the page searched %d times, want 2", n)
 			}
 		})
+	}
+}
+
+// clickMore adds a script to the page that presses "Show more files" as soon as
+// it can be seen. It leaves out the page's policy, which would not let that
+// script run.
+func clickMore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		page := httptest.NewRecorder()
+		next.ServeHTTP(page, r)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, page.Body, `<script type="module">
+			const more = document.getElementById("more");
+			const timer = setInterval(() => {
+				if (more.hidden) return;
+				clearInterval(timer);
+				more.click();
+			}, 10);
+		</script>`)
+	})
+}
+
+func checkPage(t *testing.T, text string, want, wantNot []string) {
+	t.Helper()
+	for _, s := range want {
+		if !strings.Contains(text, s) {
+			t.Errorf("the page does not say %q:\n%s", s, text)
+		}
+	}
+	for _, s := range wantNot {
+		if strings.Contains(text, s) {
+			t.Errorf("the page says %q:\n%s", s, text)
+		}
 	}
 }
 

@@ -287,10 +287,11 @@ type FileMatch struct {
 	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
 	Path          []byte                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	MatchingLines uint32                 `protobuf:"varint,3,opt,name=matching_lines,json=matchingLines,proto3" json:"matching_lines,omitempty"` // every matching line in the file
-	// The first max_lines_per_file of them. Once the response has about 2 MiB of
-	// text, the remaining files come without lines. Once the time budget has run
-	// out, files have fewer lines or none, some lines have no ranges, and the
-	// response is marked incomplete.
+	// The first max_lines_per_file of them. Once the response has about 2 MiB,
+	// counting 128 bytes for a line and 16 for a match besides the text, the
+	// remaining files come without lines. Once the time budget has run out, files
+	// have fewer lines or none, some lines have no ranges, and the response is
+	// marked incomplete.
 	Lines         []*LineMatch `protobuf:"bytes,4,rep,name=lines,proto3" json:"lines,omitempty"`
 	Score         float64      `protobuf:"fixed64,5,opt,name=score,proto3" json:"score,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -363,11 +364,16 @@ func (x *FileMatch) GetScore() float64 {
 }
 
 type LineMatch struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	LineNumber    uint32                 `protobuf:"varint,1,opt,name=line_number,json=lineNumber,proto3" json:"line_number,omitempty"` // from 1
-	Text          []byte                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`                                // without the newline; long lines are cut
-	Ranges        []*Range               `protobuf:"bytes,3,rep,name=ranges,proto3" json:"ranges,omitempty"`                            // at most 64, and none beyond where the text is cut
-	Truncated     bool                   `protobuf:"varint,4,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	LineNumber uint32                 `protobuf:"varint,1,opt,name=line_number,json=lineNumber,proto3" json:"line_number,omitempty"` // from 1
+	Text       []byte                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`                                // without the newline; long lines are cut
+	Truncated  bool                   `protobuf:"varint,4,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// Where the matches are: the begin and end of the first, then of the second,
+	// and so on, as byte offsets into text. The end is the first byte after it. At
+	// most 64 matches, and none beyond where the text is cut. An odd count is not
+	// valid, and the line is then shown without any. A message for each match would
+	// take seven times as much memory in the query server.
+	MatchOffsets  []uint32 `protobuf:"varint,5,rep,packed,name=match_offsets,json=matchOffsets,proto3" json:"match_offsets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -416,13 +422,6 @@ func (x *LineMatch) GetText() []byte {
 	return nil
 }
 
-func (x *LineMatch) GetRanges() []*Range {
-	if x != nil {
-		return x.Ranges
-	}
-	return nil
-}
-
 func (x *LineMatch) GetTruncated() bool {
 	if x != nil {
 		return x.Truncated
@@ -430,57 +429,11 @@ func (x *LineMatch) GetTruncated() bool {
 	return false
 }
 
-// A half-open range of byte offsets into LineMatch.text.
-type Range struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Begin         uint32                 `protobuf:"varint,1,opt,name=begin,proto3" json:"begin,omitempty"`
-	End           uint32                 `protobuf:"varint,2,opt,name=end,proto3" json:"end,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Range) Reset() {
-	*x = Range{}
-	mi := &file_trawl_v1_trawl_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Range) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Range) ProtoMessage() {}
-
-func (x *Range) ProtoReflect() protoreflect.Message {
-	mi := &file_trawl_v1_trawl_proto_msgTypes[5]
+func (x *LineMatch) GetMatchOffsets() []uint32 {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
+		return x.MatchOffsets
 	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Range.ProtoReflect.Descriptor instead.
-func (*Range) Descriptor() ([]byte, []int) {
-	return file_trawl_v1_trawl_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *Range) GetBegin() uint32 {
-	if x != nil {
-		return x.Begin
-	}
-	return 0
-}
-
-func (x *Range) GetEnd() uint32 {
-	if x != nil {
-		return x.End
-	}
-	return 0
+	return nil
 }
 
 type SearchStats struct {
@@ -503,7 +456,7 @@ type SearchStats struct {
 
 func (x *SearchStats) Reset() {
 	*x = SearchStats{}
-	mi := &file_trawl_v1_trawl_proto_msgTypes[6]
+	mi := &file_trawl_v1_trawl_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -515,7 +468,7 @@ func (x *SearchStats) String() string {
 func (*SearchStats) ProtoMessage() {}
 
 func (x *SearchStats) ProtoReflect() protoreflect.Message {
-	mi := &file_trawl_v1_trawl_proto_msgTypes[6]
+	mi := &file_trawl_v1_trawl_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -528,7 +481,7 @@ func (x *SearchStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchStats.ProtoReflect.Descriptor instead.
 func (*SearchStats) Descriptor() ([]byte, []int) {
-	return file_trawl_v1_trawl_proto_rawDescGZIP(), []int{6}
+	return file_trawl_v1_trawl_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SearchStats) GetFilesMatched() uint64 {
@@ -602,7 +555,7 @@ type InfoRequest struct {
 
 func (x *InfoRequest) Reset() {
 	*x = InfoRequest{}
-	mi := &file_trawl_v1_trawl_proto_msgTypes[7]
+	mi := &file_trawl_v1_trawl_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -614,7 +567,7 @@ func (x *InfoRequest) String() string {
 func (*InfoRequest) ProtoMessage() {}
 
 func (x *InfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trawl_v1_trawl_proto_msgTypes[7]
+	mi := &file_trawl_v1_trawl_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -627,7 +580,7 @@ func (x *InfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InfoRequest.ProtoReflect.Descriptor instead.
 func (*InfoRequest) Descriptor() ([]byte, []int) {
-	return file_trawl_v1_trawl_proto_rawDescGZIP(), []int{7}
+	return file_trawl_v1_trawl_proto_rawDescGZIP(), []int{6}
 }
 
 type InfoResponse struct {
@@ -645,7 +598,7 @@ type InfoResponse struct {
 
 func (x *InfoResponse) Reset() {
 	*x = InfoResponse{}
-	mi := &file_trawl_v1_trawl_proto_msgTypes[8]
+	mi := &file_trawl_v1_trawl_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -657,7 +610,7 @@ func (x *InfoResponse) String() string {
 func (*InfoResponse) ProtoMessage() {}
 
 func (x *InfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trawl_v1_trawl_proto_msgTypes[8]
+	mi := &file_trawl_v1_trawl_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -670,7 +623,7 @@ func (x *InfoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InfoResponse.ProtoReflect.Descriptor instead.
 func (*InfoResponse) Descriptor() ([]byte, []int) {
-	return file_trawl_v1_trawl_proto_rawDescGZIP(), []int{8}
+	return file_trawl_v1_trawl_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *InfoResponse) GetGeneration() string {
@@ -759,16 +712,13 @@ const file_trawl_v1_trawl_proto_rawDesc = "" +
 	"\x04path\x18\x02 \x01(\fR\x04path\x12%\n" +
 	"\x0ematching_lines\x18\x03 \x01(\rR\rmatchingLines\x12)\n" +
 	"\x05lines\x18\x04 \x03(\v2\x13.trawl.v1.LineMatchR\x05lines\x12\x14\n" +
-	"\x05score\x18\x05 \x01(\x01R\x05score\"\x87\x01\n" +
+	"\x05score\x18\x05 \x01(\x01R\x05score\"\x91\x01\n" +
 	"\tLineMatch\x12\x1f\n" +
 	"\vline_number\x18\x01 \x01(\rR\n" +
 	"lineNumber\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\fR\x04text\x12'\n" +
-	"\x06ranges\x18\x03 \x03(\v2\x0f.trawl.v1.RangeR\x06ranges\x12\x1c\n" +
-	"\ttruncated\x18\x04 \x01(\bR\ttruncated\"/\n" +
-	"\x05Range\x12\x14\n" +
-	"\x05begin\x18\x01 \x01(\rR\x05begin\x12\x10\n" +
-	"\x03end\x18\x02 \x01(\rR\x03end\"\xd0\x02\n" +
+	"\x04text\x18\x02 \x01(\fR\x04text\x12\x1c\n" +
+	"\ttruncated\x18\x04 \x01(\bR\ttruncated\x12#\n" +
+	"\rmatch_offsets\x18\x05 \x03(\rR\fmatchOffsetsJ\x04\b\x03\x10\x04R\x06ranges\"\xd0\x02\n" +
 	"\vSearchStats\x12#\n" +
 	"\rfiles_matched\x18\x01 \x01(\x04R\ffilesMatched\x12#\n" +
 	"\rlines_matched\x18\x02 \x01(\x04R\flinesMatched\x12#\n" +
@@ -811,32 +761,30 @@ func file_trawl_v1_trawl_proto_rawDescGZIP() []byte {
 	return file_trawl_v1_trawl_proto_rawDescData
 }
 
-var file_trawl_v1_trawl_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_trawl_v1_trawl_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_trawl_v1_trawl_proto_goTypes = []any{
 	(*Document)(nil),       // 0: trawl.v1.Document
 	(*SearchRequest)(nil),  // 1: trawl.v1.SearchRequest
 	(*SearchResponse)(nil), // 2: trawl.v1.SearchResponse
 	(*FileMatch)(nil),      // 3: trawl.v1.FileMatch
 	(*LineMatch)(nil),      // 4: trawl.v1.LineMatch
-	(*Range)(nil),          // 5: trawl.v1.Range
-	(*SearchStats)(nil),    // 6: trawl.v1.SearchStats
-	(*InfoRequest)(nil),    // 7: trawl.v1.InfoRequest
-	(*InfoResponse)(nil),   // 8: trawl.v1.InfoResponse
+	(*SearchStats)(nil),    // 5: trawl.v1.SearchStats
+	(*InfoRequest)(nil),    // 6: trawl.v1.InfoRequest
+	(*InfoResponse)(nil),   // 7: trawl.v1.InfoResponse
 }
 var file_trawl_v1_trawl_proto_depIdxs = []int32{
 	3, // 0: trawl.v1.SearchResponse.files:type_name -> trawl.v1.FileMatch
-	6, // 1: trawl.v1.SearchResponse.stats:type_name -> trawl.v1.SearchStats
+	5, // 1: trawl.v1.SearchResponse.stats:type_name -> trawl.v1.SearchStats
 	4, // 2: trawl.v1.FileMatch.lines:type_name -> trawl.v1.LineMatch
-	5, // 3: trawl.v1.LineMatch.ranges:type_name -> trawl.v1.Range
-	1, // 4: trawl.v1.ShardService.Search:input_type -> trawl.v1.SearchRequest
-	7, // 5: trawl.v1.ShardService.Info:input_type -> trawl.v1.InfoRequest
-	2, // 6: trawl.v1.ShardService.Search:output_type -> trawl.v1.SearchResponse
-	8, // 7: trawl.v1.ShardService.Info:output_type -> trawl.v1.InfoResponse
-	6, // [6:8] is the sub-list for method output_type
-	4, // [4:6] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	1, // 3: trawl.v1.ShardService.Search:input_type -> trawl.v1.SearchRequest
+	6, // 4: trawl.v1.ShardService.Info:input_type -> trawl.v1.InfoRequest
+	2, // 5: trawl.v1.ShardService.Search:output_type -> trawl.v1.SearchResponse
+	7, // 6: trawl.v1.ShardService.Info:output_type -> trawl.v1.InfoResponse
+	5, // [5:7] is the sub-list for method output_type
+	3, // [3:5] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_trawl_v1_trawl_proto_init() }
@@ -850,7 +798,7 @@ func file_trawl_v1_trawl_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trawl_v1_trawl_proto_rawDesc), len(file_trawl_v1_trawl_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

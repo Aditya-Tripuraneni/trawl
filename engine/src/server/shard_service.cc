@@ -54,9 +54,8 @@ void FillResponse(SearchResult result, uint64_t files_total, v1::SearchResponse*
       l->set_text(std::move(line.text));
       l->set_truncated(line.truncated);
       for (const ByteRange& r : line.ranges) {
-        v1::Range* range = l->add_ranges();
-        range->set_begin(r.begin);
-        range->set_end(r.end);
+        l->add_match_offsets(r.begin);
+        l->add_match_offsets(r.end);
       }
     }
   }

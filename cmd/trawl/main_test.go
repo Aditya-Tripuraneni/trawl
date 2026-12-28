@@ -126,6 +126,20 @@ func TestSaysWhenLinesAreLeftOut(t *testing.T) {
 	}
 }
 
+func TestSaysWhenTheAnswerIsAtItsSizeLimit(t *testing.T) {
+	body := `{"files":[{"repo":"r","path":"a.c","matching_lines":1,"lines":[{"number":1,"text":"x","ranges":[]}]},
+		{"repo":"r","path":"b.c","matching_lines":24,"lines":[]}],"stats":{"files_matched":2,"lines_matched":25}`
+	_, _, stderr, _ := trawl(t, 200, body+"}", false, "x")
+	if !strings.Contains(stderr, "1 of 25") || !strings.Contains(stderr, "size limit") || strings.Contains(stderr, "-max-files") {
+		t.Errorf("stderr %q does not say that the answer reached its size limit", stderr)
+	}
+	// Files also come without lines when the time was over, which it says already.
+	_, _, stderr, _ = trawl(t, 200, body+`,"incomplete":true,"problems":[{"shard":1,"message":"was slow"}]}`, false, "x")
+	if strings.Contains(stderr, "size limit") {
+		t.Errorf("stderr %q blames the size of an incomplete answer", stderr)
+	}
+}
+
 func TestJSON(t *testing.T) {
 	exit, stdout, _, _ := trawl(t, 200, oneMatch, true, "-json", "x")
 	if exit != 0 || stdout != oneMatch {

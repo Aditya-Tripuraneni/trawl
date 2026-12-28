@@ -117,6 +117,7 @@ func run(ctx context.Context, opts *options, log *slog.Logger) (err error) {
 			DefaultTimeout: opts.timeout,
 			MaxTimeout:     opts.maxTimeout,
 			MaxConcurrent:  opts.maxConcurrent,
+			MaxLarge:       maxLarge(len(opts.cluster.Shards)),
 		}),
 		ReadTimeout:    10 * time.Second,                 // there are no request bodies to wait for
 		WriteTimeout:   opts.maxTimeout + 15*time.Second, // the search, then sending the answer
@@ -135,6 +136,12 @@ func run(ctx context.Context, opts *options, log *slog.Logger) (err error) {
 	log.Info("stopped by a signal; every request was answered")
 	return nil
 }
+
+// maxLarge returns how many searches with large answers may run at once. A shard
+// sends about 2 MiB for one, which take some 8 MiB on their way through this
+// server. All of them together get 256 MiB, half of what the server is given in
+// deploy/k8s.
+func maxLarge(shards int) int { return max(1, 256/(8*shards)) }
 
 // serve runs the server until ctx is done, then stops accepting connections and
 // gives running requests the grace period to finish.

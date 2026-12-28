@@ -78,6 +78,11 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   KiB, which only the whole line matches. `^.{200}` finds all of these lines.
 - **Too much traffic.** Each shard has a fixed number of threads and a bounded queue. When the queue is full, it refuses at once rather than letting
   every search become slow. The query server does not count that as a failure, and asks another replica only as often as the budget for backups allows.
+- **Large answers.** A search can ask for up to 1000 lines each of 1000 files, and the query server holds what all shards send until it has merged it.
+  Without a limit, five such searches at once took more than 512 MiB. So a shard sends no more lines after about 2 MiB, counted as in the memory of the query server, and of the searches that ask
+  for more than 1000 lines in all, the query server runs only a few at once: 32 divided by the number of shards. Others wait for up to a second and
+  are then refused, with a request to try again. Ordinary searches do not wait for them.
+  In Kubernetes a query server runs at most 64 searches at once instead of 256, because it has only 512 MiB.
 - **Wrong files.** Every segment says which shard it is, and of how many. The query server never uses an answer from a server that has another shard
   than it was told, and treats that server as failed until it has the right one.
 - **New indexes.** The ingester writes a complete new generation, then moves a symbolic link to it. Shards load it on SIGHUP, while searches that
@@ -101,8 +106,8 @@ Files are assigned to shards by a hash of their name. The query server sends a s
 - It searches one commit per repository, not the history.
 - A match cannot span lines.
 - It leaves out binary files, files over 8 MiB (unless told otherwise), files with a line over 256 KiB, symbolic links and submodules.
-- It does not page through results. The totals are exact, but an answer lists at most 1,000 files with 1,000 lines each, and at most about 2 MiB of text
-  from each shard.
+- It does not page through results. The totals are exact, but an answer lists at most 1,000 files with 1,000 lines each, and about 2 MiB from
+  each shard, counting 128 bytes for each line and 16 for each match besides the text: some 11,000 lines of ordinary code.
 - It cannot stop early once it has enough results, because it always reports exact totals. For very common strings, engines that stop early have an
   advantage.
 

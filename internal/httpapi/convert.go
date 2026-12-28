@@ -34,7 +34,7 @@ func toResponse(r *cluster.Result, elapsed time.Duration) *api.SearchResponse {
 func toFile(f *trawlv1.FileMatch) api.File {
 	lines := make([]api.Line, len(f.Lines))
 	for i, l := range f.Lines {
-		text, ranges := toText(l.Text, l.Ranges)
+		text, ranges := toText(l.Text, l.MatchOffsets)
 		lines[i] = api.Line{Number: l.LineNumber, Text: text, Ranges: ranges, Truncated: l.Truncated}
 	}
 	return api.File{

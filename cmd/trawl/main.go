@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -129,7 +130,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, color boo
 		fmt.Fprintf(stderr, "trawl: incomplete, some matches may be missing: %s\n", strings.Join(reasons, "; "))
 	}
 	if shown := countLines(answer.Files); shown < answer.Stats.LinesMatched && !opts.json {
-		fmt.Fprintf(stderr, "trawl: printed %d of %d matching lines; see -max-files and -max-lines\n", shown, answer.Stats.LinesMatched)
+		hint := "see -max-files and -max-lines"
+		if atSizeLimit(answer) {
+			hint = "the answer has reached its size limit, so use a narrower pattern or -file"
+		}
+		fmt.Fprintf(stderr, "trawl: printed %d of %d matching lines; %s\n", shown, answer.Stats.LinesMatched, hint)
 	}
 	switch {
 	case answer.Incomplete:
@@ -139,6 +144,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, color boo
 	default:
 		return exitNoMatch
 	}
+}
+
+// atSizeLimit reports whether files came without lines because the answer was
+// large enough. In an incomplete answer they do so for lack of time.
+func atSizeLimit(answer *api.SearchResponse) bool {
+	return !answer.Incomplete && slices.ContainsFunc(answer.Files, func(f api.File) bool { return len(f.Lines) == 0 })
 }
 
 // search asks the server and prints its answer.

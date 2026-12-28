@@ -1,9 +1,9 @@
 package httpapi
 
 import (
+	"slices"
 	"unicode/utf8"
 
-	trawlv1 "github.com/Aditya-Tripuraneni/trawl/gen/trawl/v1"
 	"github.com/Aditya-Tripuraneni/trawl/internal/api"
 )
 
@@ -15,17 +15,21 @@ func toValid(b []byte) string {
 	return string([]rune(string(b)))
 }
 
-// toText is toValid for a line with matches. It moves the ranges along with the
-// text and keeps the promises that api.Range makes: in order, not overlapping,
-// and no character split. A pattern with \C can match part of a character; that
-// match is widened to the whole of it.
-func toText(b []byte, ranges []*trawlv1.Range) (string, []api.Range) {
+// toText is toValid for a line with matches. The ranges are as in the protocol, a
+// begin and an end in turn. They move along with the text, and keep the promises
+// that api.Range makes: in order, not overlapping, and no character split. A
+// pattern with \C can match part of a character; that match is widened to the
+// whole of it.
+func toText(b []byte, ranges []uint32) (string, []api.Range) {
+	if len(ranges)%2 != 0 {
+		ranges = nil // not valid, and which number is missing cannot be told
+	}
 	text := toValid(b)
 	moved := len(text) != len(b)
-	out := make([]api.Range, 0, len(ranges))
+	out := make([]api.Range, 0, len(ranges)/2)
 	last := 0
-	for _, r := range ranges {
-		begin, end := min(int(r.Begin), len(b)), min(int(r.End), len(b))
+	for r := range slices.Chunk(ranges, 2) {
+		begin, end := min(int(r[0]), len(b)), min(int(r[1]), len(b))
 		if begin > end {
 			continue
 		}

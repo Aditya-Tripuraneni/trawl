@@ -38,12 +38,18 @@ type Config struct {
 	// MaxConcurrent searches run at once. More are refused right away: under
 	// overload, a queue would only make every answer late.
 	MaxConcurrent int
+	// MaxLarge of them may be searches that ask for more than ordinaryLines.
+	// Their answers take so much memory that a few dozen at once could be too
+	// much for the machine. More of them wait for a moment, without keeping any
+	// other search from running, and are then refused as well.
+	MaxLarge int
 }
 
 type handler struct {
 	Config
 	metrics *metrics
 	slots   chan struct{} // holds one element per running search
+	large   chan struct{} // and this one per running large search
 }
 
 // New returns the handler for all of the server's URLs.
@@ -55,6 +61,7 @@ func New(cfg Config) http.Handler {
 		Config:  cfg,
 		metrics: newMetrics(cfg.Registry),
 		slots:   make(chan struct{}, cfg.MaxConcurrent),
+		large:   make(chan struct{}, cfg.MaxLarge),
 	}
 	page := newPage()
 	mux := http.NewServeMux()

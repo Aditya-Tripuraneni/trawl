@@ -59,10 +59,11 @@ message FileMatch {
   string repo = 1;
   bytes path = 2;
   uint32 matching_lines = 3;     // every matching line in the file
-  // The first max_lines_per_file of them. Once the response has about 2 MiB of
-  // text, the remaining files come without lines. Once the time budget has run
-  // out, files have fewer lines or none, some lines have no ranges, and the
-  // response is marked incomplete.
+  // The first max_lines_per_file of them. Once the response has about 2 MiB,
+  // counting 128 bytes for a line and 16 for a match besides the text, the
+  // remaining files come without lines. Once the time budget has run out, files
+  // have fewer lines or none, some lines have no ranges, and the response is
+  // marked incomplete.
   repeated LineMatch lines = 4;
   double score = 5;
 }
@@ -70,14 +71,18 @@ message FileMatch {
 message LineMatch {
   uint32 line_number = 1;  // from 1
   bytes text = 2;          // without the newline; long lines are cut
-  repeated Range ranges = 3;  // at most 64, and none beyond where the text is cut
   bool truncated = 4;
-}
+  // Where the matches are: the begin and end of the first, then of the second,
+  // and so on, as byte offsets into text. The end is the first byte after it. At
+  // most 64 matches, and none beyond where the text is cut. An odd count is not
+  // valid, and the line is then shown without any. A message for each match would
+  // take seven times as much memory in the query server.
+  repeated uint32 match_offsets = 5;
 
-// A half-open range of byte offsets into LineMatch.text.
-message Range {
-  uint32 begin = 1;
-  uint32 end = 2;
+  // Was a message for each match. Servers of both versions run side by side
+  // during an update, and would take one form for the other.
+  reserved 3;
+  reserved "ranges";
 }
 
 message SearchStats {

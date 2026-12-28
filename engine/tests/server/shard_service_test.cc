@@ -82,8 +82,8 @@ TEST_F(ShardServiceTest, Search) {
   ASSERT_EQ(response.files(0).lines_size(), 2);
   EXPECT_EQ(response.files(0).lines(1).line_number(), 2u);
   EXPECT_EQ(response.files(0).lines(1).text(), "foo foo");
-  ASSERT_EQ(response.files(0).lines(1).ranges_size(), 2);
-  EXPECT_EQ(response.files(0).lines(1).ranges(1).begin(), 4u);
+  ASSERT_EQ(response.files(0).lines(1).match_offsets_size(), 4) << "a begin and an end for each of two";
+  EXPECT_EQ(response.files(0).lines(1).match_offsets(2), 4u);
 }
 
 TEST_F(ShardServiceTest, DefaultAndMaximumLimits) {

@@ -7,6 +7,7 @@ const form = $("form");
 const queryBox = $("q");
 const results = $("results");
 const more = $("more");
+const MORE = more.textContent;
 
 const FIRST_FILES = 50;
 const MOST_FILES = 1000; // the server's own limit
@@ -46,8 +47,11 @@ function fillForm(params) {
 
 let running = null; // aborts the search in progress
 
-/** Shows whatever the address bar asks for. */
-async function show() {
+/**
+ * Shows whatever the address bar asks for. Given a number of files, it shows that
+ * many of the same search, and until they are there keeps what it has.
+ */
+async function show(files) {
   // Aborting also makes sure that an old answer never replaces a newer one: the
   // code after each await runs only if its own search is still the current one.
   running?.abort();
@@ -64,19 +68,26 @@ async function show() {
   }
 
   results.setAttribute("aria-busy", "true");
+  $("no-more").replaceChildren();
+  const failed = files ? showNoMore : showError;
   // Most answers come at once; say something only if this one does not.
-  const slow = setTimeout(() => $("summary").replaceChildren("Searching…"), 300);
+  const slow = setTimeout(() => (files ? more : $("summary")).replaceChildren("Searching…"), 300);
   search.signal.addEventListener("abort", () => clearTimeout(slow));
   try {
-    if (!params.has("files")) params.set("files", FIRST_FILES);
+    if (files) params.set("files", files);
+    else if (!params.has("files")) params.set("files", FIRST_FILES);
     const response = await fetch(`/api/search?${params}`, { signal: search.signal });
     const answer = await response.json();
     if (search.signal.aborted) return;
-    if (response.ok) showAnswer(answer);
-    else showError(answer.error.message);
+    if (!response.ok) {
+      failed(answer.error.message);
+      return;
+    }
+    if (files) history.replaceState(null, "", `?${params}`);
+    showAnswer(answer);
   } catch {
     if (search.signal.aborted) return;
-    showError("The server cannot be reached. Check your connection and search again.");
+    failed("The server cannot be reached. Check your connection and search again.");
   } finally {
     clearTimeout(slow);
     if (!search.signal.aborted) results.removeAttribute("aria-busy");
@@ -98,12 +109,20 @@ function clear() {
   $("message").replaceChildren();
   results.replaceChildren();
   results.removeAttribute("aria-busy");
+  $("no-more").replaceChildren();
+  more.textContent = MORE;
   more.hidden = true;
 }
 
 function showError(message) {
   clear();
   $("message").append(element("p", "message error", message));
+}
+
+/** Says next to the button why there are no more files, and keeps the others. */
+function showNoMore(message) {
+  more.textContent = MORE;
+  $("no-more").replaceChildren(element("p", "message error", `More files could not be loaded. ${message}`));
 }
 
 function showAnswer(answer) {
@@ -213,11 +232,7 @@ for (const input of form.querySelectorAll('input[type="radio"], input[type="chec
 }
 
 more.addEventListener("click", () => {
-  const params = new URLSearchParams(location.search);
-  const shown = results.childElementCount;
-  params.set("files", Math.min(shown * 4, MOST_FILES));
-  history.replaceState(null, "", `?${params}`);
-  show();
+  show(Math.min(results.childElementCount * 4, MOST_FILES));
 });
 
 window.addEventListener("popstate", () => {

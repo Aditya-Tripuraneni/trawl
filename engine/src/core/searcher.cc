@@ -100,12 +100,23 @@ size_t CutPoint(std::string_view s, size_t limit) {
   return (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80 ? limit : cut;
 }
 
-// Roughly what a file adds to the size of a response.
+// Roughly the memory that a file of a response takes up in the query server,
+// which keeps an object for every line and turns the ranges into text. For short
+// lines with many matches that is far more than the lines themselves.
+constexpr size_t kLineObjectBytes = 128;
+constexpr size_t kRangeObjectBytes = 16;
+
 size_t RenderedBytes(const FileMatch& file) {
   size_t bytes = file.repo.size() + file.path.size() + 32;
-  for (const LineMatch& line : file.lines) bytes += line.text.size() + 8 * line.ranges.size() + 16;
+  for (const LineMatch& line : file.lines) {
+    bytes += line.text.size() + kRangeObjectBytes * line.ranges.size() + kLineObjectBytes;
+  }
   return bytes;
 }
+
+// The query server treats searches for up to 1000 lines as ordinary ones. Even if
+// every line is as large as it can be, that leaves 400 bytes for each file's name.
+static_assert(1000 * (kMaxLineBytes + kRangeObjectBytes * kMaxRangesPerLine + kLineObjectBytes) < kMaxRenderedBytes);
 
 // What one thread needs to search chunks.
 struct Worker {

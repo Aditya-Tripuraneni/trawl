@@ -36,6 +36,14 @@ func TestParseFlagsRejects(t *testing.T) {
 	}
 }
 
+func TestMaxLarge(t *testing.T) {
+	for shards, want := range map[int]int{1: 32, 8: 4, 32: 1, 100: 1} {
+		if got := maxLarge(shards); got != want {
+			t.Errorf("%d shards: got %d, want %d", shards, got, want)
+		}
+	}
+}
+
 // A request that is running when the signal arrives still gets its answer.
 func TestServeFinishesRunningRequests(t *testing.T) {
 	started, finish := make(chan struct{}), make(chan struct{})

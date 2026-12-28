@@ -209,6 +209,26 @@ TEST(Searcher, LargeResultsStopCarryingLines) {
   EXPECT_EQ(r->files.back().matching_lines, 1000u);
 }
 
+// Whoever receives an answer keeps an object for every line and every range, and
+// there can be a hundred times more of those than there is text.
+TEST(Searcher, LinesAndRangesCountTowardsTheSizeOfAnAnswer) {
+  TempDir dir;
+  std::string empty(1000, '\n');
+  std::string dense;
+  for (int i = 0; i < 1000; ++i) dense += "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a\n";
+  std::vector<Doc> docs;
+  for (int i = 0; i < 40; ++i) docs.push_back({"r", "empty" + std::to_string(i), empty});
+  for (int i = 0; i < 40; ++i) docs.push_back({"r", "dense" + std::to_string(i), dense});
+  auto segment = BuildAndOpen(dir, docs);
+  const auto files_with_lines = [&](const std::string& pattern) {
+    const auto r = Search(*segment, Everything(pattern));
+    EXPECT_EQ(r->files.size(), 40u);
+    return std::count_if(r->files.begin(), r->files.end(), [](const auto& f) { return !f.lines.empty(); });
+  };
+  EXPECT_EQ(files_with_lines("^$"), 17) << "at 128 bytes for each line and 2 MiB in all";
+  EXPECT_EQ(files_with_lines("a"), 3) << "at 16 bytes more for each of the 32 ranges of a line";
+}
+
 TEST(Searcher, Filters) {
   TempDir dir;
   auto segment =
@@ -600,7 +620,7 @@ TEST(Searcher, SwitchesToThePlainRegexAfterManyMisses) {
   std::vector<Doc> docs;
   for (int i = 0; i < 8; ++i) {
     std::string text;
-    while (text.size() < 100000) {
+    while (text.size() < 25000) {
       text += rng() % 50 == 0 ? "x12-ab;" : rng() % 2 ? "12-ab" : "AB_12 :=";
       text += rng() % 7 == 0 ? "\n" : rng() % 3 == 0 ? "\n\n" : " ";
     }

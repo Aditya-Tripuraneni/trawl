@@ -70,6 +70,14 @@ spec:
             - "--shards=\
               trawl-shard-0-0.trawl-shard-0:9000,trawl-shard-0-1.trawl-shard-0:9000;\
               trawl-shard-1-0.trawl-shard-1:9000,trawl-shard-1-1.trawl-shard-1:9000"
+            # Not the default of 256: the answers of that many searches with long
+            # lines do not fit into the memory below. They grow with the number of
+            # shards, so with 8 instead of 2 the server needs more memory.
+            - --max-concurrent=64
+          env:
+            # Otherwise Go lets the heap grow to twice what is in use, whatever the
+            # limit below. The rest is for what Go does not count.
+            - {name: GOMEMLIMIT, value: 450MiB}
           ports:
             - {name: http, containerPort: 8080}
           startupProbe:
