@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
+#include "core/simd.h"
 
 namespace trawl {
 namespace {
@@ -15,8 +17,6 @@ namespace {
 constexpr double kLiteralNs = 0.05;
 constexpr double kManyLiteralsNs = 0.1;
 constexpr double kWindowNs = 0.25;
-constexpr double kWholeTextNs = 1.2;
-constexpr double kLineByLineNs = 5;
 // Then those of each place found: running RE2 on its line, or just going on
 // with the next line.
 constexpr double kConfirmNs = 150;
@@ -38,6 +38,36 @@ double Frequency(const RequiredLiterals& literals) {
 }
 
 }  // namespace
+
+Strategy ChooseStrategy(const Plan& plan, bool simd) {
+  const RequiredLiterals& literals = plan.literals;
+  if (literals.is_whole) return Strategy::kLiteral;
+  // Any finder beats RE2 on its own, even one that stops at most lines: RE2 has
+  // to stop at every match too. If it stops at many lines for nothing, then
+  // ForEachLine() gives it up.
+  Strategy best = plan.line_by_line ? Strategy::kLineByLine : Strategy::kWholeText;
+  double lowest = std::numeric_limits<double>::infinity();
+  const auto consider = [&](Strategy strategy, double cost) {
+    if (cost >= lowest) return;
+    lowest = cost;
+    best = strategy;
+  };
+  if (literals.any_of.size() == 1) {
+    consider(Strategy::kLiteralFirst, kLiteralNs + Frequency(literals) * kConfirmNs);
+  } else if (simd && literals.ShortestLength() >= MultiLiteralFinder::kMinLength) {
+    // Without SIMD, looking for several strings is slower than RE2.
+    consider(Strategy::kLiteralFirst, kManyLiteralsNs + Frequency(literals) * kConfirmNs);
+  }
+  if (!plan.window.window.empty()) {
+    const double frequency = std::exp2(-plan.window.rarity / 16.0);
+    if (plan.window.is_match) {
+      consider(Strategy::kWindow, kWindowNs + frequency * kNextLineNs);
+    } else {
+      consider(Strategy::kWindowFirst, kWindowNs + frequency * kConfirmNs);
+    }
+  }
+  return best;
+}
 
 absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOptions& options) {
   if (options.pattern.empty()) return absl::InvalidArgumentError("the pattern is empty");
@@ -75,8 +105,8 @@ std::unique_ptr<LineMatcher> LineMatcher::Clone() const {
 LineMatcher::LineMatcher(std::shared_ptr<const Plan> plan, std::unique_ptr<RE2> regex)
     : plan_(std::move(plan)),
       regex_(std::move(regex)),
-      max_regex_bytes_(kMaxRegexWork / static_cast<size_t>(std::max(1, regex_->ProgramSize()))) {
-  ChooseStrategy();
+      max_regex_bytes_(kMaxRegexWork / static_cast<size_t>(std::max(1, regex_->ProgramSize()))),
+      strategy_(ChooseStrategy(*plan_, HasSimd())) {
   const RequiredLiterals& literals = plan_->literals;
   if (strategy_ == Strategy::kWindow || strategy_ == Strategy::kWindowFirst) {
     window_.emplace(plan_->window.window);
@@ -89,39 +119,11 @@ LineMatcher::LineMatcher(std::shared_ptr<const Plan> plan, std::unique_ptr<RE2> 
   }
 }
 
-void LineMatcher::ChooseStrategy() {
-  const RequiredLiterals& literals = plan_->literals;
-  if (literals.is_whole) {
-    strategy_ = Strategy::kLiteral;
-    return;
-  }
-  strategy_ = plan_->line_by_line ? Strategy::kLineByLine : Strategy::kWholeText;
-  double lowest = plan_->line_by_line ? kLineByLineNs : kWholeTextNs;
-  const auto consider = [&](Strategy strategy, double cost) {
-    if (cost >= lowest) return;
-    lowest = cost;
-    strategy_ = strategy;
-  };
-  if (literals.any_of.size() == 1) {
-    consider(Strategy::kLiteralFirst, kLiteralNs + Frequency(literals) * kConfirmNs);
-  } else if (literals.ShortestLength() >= MultiLiteralFinder::kMinLength) {
-    consider(Strategy::kLiteralFirst, kManyLiteralsNs + Frequency(literals) * kConfirmNs);
-  }
-  if (!plan_->window.window.empty()) {
-    const double frequency = std::exp2(-plan_->window.rarity / 16.0);
-    if (plan_->window.is_match) {
-      consider(Strategy::kWindow, kWindowNs + frequency * kNextLineNs);
-    } else {
-      consider(Strategy::kWindowFirst, kWindowNs + frequency * kConfirmNs);
-    }
-  }
-}
-
 bool LineMatcher::NeedsConfirming(Strategy strategy) {
   return strategy == Strategy::kLiteralFirst || strategy == Strategy::kWindowFirst || strategy == Strategy::kLineByLine;
 }
 
-LineMatcher::Strategy LineMatcher::StrategyFor(std::string_view text, bool exotic) const {
+Strategy LineMatcher::StrategyFor(std::string_view text, bool exotic) const {
   // The finders fold only ASCII letters, which is not enough here.
   const bool regex_only = strategy_ == Strategy::kWholeText || (exotic && plan_->folds_case);
   return regex_only ? RegexOnly(text) : strategy_;

@@ -81,6 +81,10 @@ struct Simd {
   TRAWL_SIMD static void Store(Vector v, uint8_t* out) { _mm256_storeu_si256(reinterpret_cast<__m256i*>(out), v); }
 };
 
+#else
+
+constexpr bool HasSimd() { return false; }
+
 #endif
 
 #ifdef TRAWL_SIMD

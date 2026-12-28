@@ -350,7 +350,7 @@ TEST(Searcher, RefusesPatternsThatAreTooComplex) {
 // RE2 would need seconds for the long line, and cannot be interrupted.
 TEST(Searcher, LeavesOutLinesTooLongForAComplexPattern) {
   TempDir dir;
-  auto segment = BuildAndOpen(dir, {{"r", "p", "a needle\n" + std::string(250 << 10, 'a') + "\nneedle\n"}});
+  auto segment = BuildAndOpen(dir, {{"r", "p", "a needle\n" + std::string(250 << 10, 'a') + "needl\nneedle\n"}});
   const auto start = std::chrono::steady_clock::now();
   const auto r = Search(*segment, Everything("(?:(?:(?:.)?){1000})*Z|needle"));
   ASSERT_TRUE(r.ok()) << r.status();

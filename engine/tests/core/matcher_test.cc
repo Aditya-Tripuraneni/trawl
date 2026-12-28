@@ -3,8 +3,11 @@
 #include <pthread.h>
 
 #include <string>
+#include <vector>
 
+#include "core/planner.h"
 #include "gtest/gtest.h"
+#include "re2/re2.h"
 
 namespace trawl {
 namespace {
@@ -58,6 +61,55 @@ TEST(LineMatcher, ClonesShareThePlan) {
     for (const char* line : {"a needle", "A NEEDLE", "nothing", "7"}) {
       EXPECT_EQ(clone->FindInLine(line), (*matcher)->FindInLine(line)) << pattern << " in " << line;
     }
+  }
+}
+
+Strategy Choose(const char* pattern, bool simd = true) { return ChooseStrategy(MakePlan(pattern, {}), simd); }
+
+TEST(ChooseStrategy, RunsRe2AloneOnlyIfNothingElseWorks) {
+  EXPECT_EQ(Choose("kfree"), Strategy::kLiteral);
+  EXPECT_EQ(Choose("kfree\\(\\w+\\)"), Strategy::kLiteralFirst);
+  EXPECT_EQ(Choose("[a-z0-9._/-]+"), Strategy::kWindow);
+  // Most lines have this window, and still it is no worse than RE2 by itself,
+  // which has to stop at the same lines.
+  EXPECT_EQ(Choose("[:*]([^:?/]+)"), Strategy::kWindowFirst);
+  EXPECT_EQ(Choose("x*"), Strategy::kWholeText);
+  EXPECT_EQ(Choose("\\Ax*"), Strategy::kLineByLine);
+  EXPECT_EQ(Choose("\\A.*kfree"), Strategy::kLiteralFirst);
+}
+
+TEST(ChooseStrategy, SeveralLiteralsNeedSimd) {
+  EXPECT_EQ(Choose("(kmalloc|kzalloc|vmalloc)\\(", /*simd=*/true), Strategy::kLiteralFirst);
+  EXPECT_NE(Choose("(kmalloc|kzalloc|vmalloc)\\(", /*simd=*/false), Strategy::kLiteralFirst);
+  EXPECT_EQ(Choose("kfree\\(\\w+\\)", /*simd=*/false), Strategy::kLiteralFirst);
+}
+
+// A finder that stops at every line for nothing is given up after a while. No
+// line may be lost or reported twice where that happens.
+TEST(LineMatcher, GivingUpAFinderLosesNoLines) {
+  for (const std::string pattern : {"[a-z] [0-9]+;$", "\\A[a-z] [0-9]+;$"}) {
+    SearchOptions options;
+    options.pattern = pattern;
+    const auto matcher = LineMatcher::Create(options);
+    ASSERT_TRUE(matcher.ok()) << matcher.status();
+    const RE2 alone(pattern);
+    std::string text;
+    std::vector<size_t> want;
+    for (size_t i = 0; i < 1000; ++i) {
+      // Every other line matches, so that no line can be skipped unnoticed.
+      // The others have all that a finder can look for, but not at the end.
+      const std::string line = i % 2 == 0 ? "x 12; x" : "x 12;";
+      if (RE2::PartialMatch(line, alone)) want.push_back(text.size());
+      text += line + "\n";
+    }
+    ASSERT_EQ(want.size(), 500u);
+    std::vector<size_t> got;
+    MatchWork work;
+    (*matcher)->ForEachLine(text, /*exotic=*/false, work, [&](size_t begin, size_t) {
+      got.push_back(begin);
+      return true;
+    });
+    EXPECT_EQ(got, want) << pattern;
   }
 }
 

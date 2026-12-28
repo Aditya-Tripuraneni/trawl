@@ -33,6 +33,11 @@
 
 namespace trawl {
 
+enum class Strategy { kLiteral, kWindow, kLiteralFirst, kWindowFirst, kWholeText, kLineByLine };
+
+// `simd` says whether the finders can use vector instructions.
+Strategy ChooseStrategy(const Plan& plan, bool simd);
+
 inline bool IsWordByte(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
@@ -68,11 +73,8 @@ class LineMatcher {
   const Plan& plan() const { return *plan_; }
 
  private:
-  enum class Strategy { kLiteral, kWindow, kLiteralFirst, kWindowFirst, kWholeText, kLineByLine };
-
   LineMatcher(std::shared_ptr<const Plan> plan, std::unique_ptr<RE2> regex);
 
-  void ChooseStrategy();
   Strategy StrategyFor(std::string_view text, bool exotic) const;
   // Runs RE2 over everything, which is always right.
   Strategy RegexOnly(std::string_view text) const {
@@ -97,10 +99,10 @@ class LineMatcher {
   std::shared_ptr<const Plan> plan_;
   std::unique_ptr<RE2> regex_;
   size_t max_regex_bytes_;  // how much text RE2 may be given at once
+  Strategy strategy_;
   std::optional<LiteralFinder> one_literal_;
   std::optional<MultiLiteralFinder> many_literals_;
   std::optional<WindowFinder> window_;
-  Strategy strategy_;
 };
 
 template <typename Visit>

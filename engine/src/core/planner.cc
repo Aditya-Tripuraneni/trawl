@@ -76,19 +76,25 @@ Node Alternate(Node a, Node b) {
           .window = Alternate(a.window, b.window)};
 }
 
-// `max_is_one` tells "x?" from "x*".
-Node Repeat(Node node, int min, bool more, bool max_is_one) {
-  if (min == 0) {
+// How often a part may occur.
+struct Repetition {
+  int min;
+  std::optional<int> max;  // none if there is no limit
+};
+
+Node Repeat(Node node, const Repetition& times) {
+  const bool more = times.max != times.min;
+  if (times.min == 0) {
     if (!more) return Node::Empty();  // x{0}
     Node out = Node::Unknown();
-    if (max_is_one) out.affixes = Alternate(std::move(node.affixes), Affixes::Exactly({""}));
+    if (times.max == 1) out.affixes = Alternate(std::move(node.affixes), Affixes::Exactly({""}));
     out.window = Alternate(node.window, WindowFacts::Empty());
     return out;
   }
-  if (min == 1 && !more) return node;
-  return {.affixes = Repeat(node.affixes, min, more),
+  if (times.min == 1 && !more) return node;
+  return {.affixes = Repeat(node.affixes, times.min, more),
           .literals = Repeat(node.literals),
-          .window = Repeat(node.window, min, more)};
+          .window = Repeat(node.window, times.min, more)};
 }
 
 // Joins parts in sequence.
@@ -286,11 +292,9 @@ class Parser {
         continue;
       }
       if (Eat("\\E")) continue;
-      int min = 0;
-      bool more = false;
-      if (EatRepetition(&min, &more)) {
+      if (const auto times = EatRepetition()) {
         if (!last) return Fail();
-        last = Repeat(*std::move(last), min, more, max_is_one_);
+        last = Repeat(*std::move(last), *times);
         continue;
       }
       if (rest_.starts_with("(?") && !rest_.starts_with("(?P<") && !rest_.starts_with("(?<")) {
@@ -365,41 +369,29 @@ class Parser {
     return n;
   }
 
-  // Reads "*", "+", "?" or "{n,m}" and a lazy marker. `more` is set if more
-  // than `min` copies are allowed.
-  bool EatRepetition(int* min, bool* more) {
-    max_is_one_ = false;
+  // Reads "*", "+", "?" or "{n,m}" and a lazy marker, if that is what is next.
+  std::optional<Repetition> EatRepetition() {
+    Repetition times{.min = 0, .max = std::nullopt};
     const std::string_view start = rest_;
     if (Eat("*")) {
-      *min = 0;
-      *more = true;
+      // Any number, even none.
     } else if (Eat("+")) {
-      *min = 1;
-      *more = true;
+      times.min = 1;
     } else if (Eat("?")) {
-      *min = 0;
-      *more = true;
-      max_is_one_ = true;
+      times.max = 1;
     } else if (Eat("{")) {
-      const auto lower = EatNumber();
-      std::optional<int> upper = lower;
-      bool bounded = true;
-      if (lower && Eat(",")) {
-        upper = EatNumber();
-        bounded = upper.has_value();
-      }
-      if (!lower || !Eat("}")) {  // not a repetition, so "{" is an ordinary character
+      const auto min = EatNumber();
+      const auto max = min && Eat(",") ? EatNumber() : min;
+      if (!min || !Eat("}")) {  // not a repetition, so "{" is an ordinary character
         rest_ = start;
-        return false;
+        return std::nullopt;
       }
-      *min = *lower;
-      *more = !bounded || *upper > *lower;
-      max_is_one_ = bounded && *upper == 1;
+      times = {.min = *min, .max = max};
     } else {
-      return false;
+      return std::nullopt;
     }
     Eat("?");
-    return true;
+    return times;
   }
 
   Node ParseAtom(bool ignore_case) {
@@ -572,7 +564,6 @@ class Parser {
   bool failed_ = false;
   bool folds_case_ = false;
   bool line_by_line_ = false;
-  bool max_is_one_ = false;
 };
 
 }  // namespace
