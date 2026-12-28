@@ -131,8 +131,10 @@ func buildGeneration(ctx context.Context, indexer, dir string, shards int, g gen
 		File string `json:"file"`
 	}
 	var manifest struct {
-		Shards []shardEntry `json:"shards"`
+		Generation string       `json:"generation"`
+		Shards     []shardEntry `json:"shards"`
 	}
+	manifest.Generation = g.name
 	for shard := range shards {
 		file := fmt.Sprintf("shard-%03d.seg", shard)
 		manifest.Shards = append(manifest.Shards, shardEntry{file})
