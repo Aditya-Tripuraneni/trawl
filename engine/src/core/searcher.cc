@@ -88,8 +88,8 @@ struct Hit {
   uint32_t doc;
   uint32_t lines;
   double score;
-  size_t first_chunk;  // the file's part of the ChunkList
-  size_t last_chunk;   // one past the end
+  size_t first_chunk;  // in the ChunkList: the first one with a match
+  size_t last_chunk;   // one past the end of the file
 };
 
 // The longest prefix of at most `limit` bytes that does not split a character.
@@ -229,29 +229,29 @@ class Searcher final : public PreparedSearch {
     for (size_t i = part.begin; i < part.end;) {
       const uint32_t id = DocOf(i);
       const DocView doc = segment_.doc(id);
-      Hit hit{.doc = id, .lines = 0, .score = 0, .first_chunk = i, .last_chunk = i};
-      while (hit.last_chunk < part.end && DocOf(hit.last_chunk) == id) ++hit.last_chunk;
-      i = hit.last_chunk;
+      const size_t begin = i;
+      while (i < part.end && DocOf(i) == id) ++i;
       if (!worker.filter.Accepts(doc)) continue;
 
+      Hit hit{.doc = id, .lines = 0, .score = 0, .first_chunk = begin, .last_chunk = i};
       Ranker ranker(*worker.matcher);
       bool stopped = false;
-      size_t c = hit.first_chunk;
+      size_t c = begin;
       // Asked before every chunk, since RE2 can need milliseconds for just one.
-      for (; c < hit.last_chunk && !(stopped = ShouldStop(++searched)); ++c) {
+      for (; c < i && !(stopped = ShouldStop(++searched)); ++c) {
         const std::string_view text = TextOf(c);
         ++part.chunks_scanned;
         part.bytes_scanned += text.size();
         worker.matcher->ForEachLine(
             text, IsExotic(c), part.work,
-            [&](size_t begin, size_t end) {
-              ++hit.lines;
-              ranker.See(text.substr(begin, end - begin));
+            [&](size_t line, size_t end) {
+              if (hit.lines++ == 0) hit.first_chunk = c;
+              ranker.See(text.substr(line, end - line));
               return true;
             },
             [&] { return stopped = ShouldStop(0); });
       }
-      if (c > hit.first_chunk) ++part.files_scanned;
+      if (c > begin) ++part.files_scanned;
       if (hit.lines > 0) {
         hit.score = ranker.Score(doc);
         part.lines_matched += hit.lines;

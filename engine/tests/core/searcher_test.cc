@@ -516,6 +516,28 @@ TEST(Searcher, KeepsTheTimeLimitWhileShowingALongLine) {
   EXPECT_TRUE(r->incomplete);
 }
 
+// The first match can be far into a large file. RE2 has found it once already and
+// need not go through everything before it again.
+TEST(Searcher, ShowsAFileFromItsFirstMatchOn) {
+  TempDir dir;
+  const std::string text = SlowText(512 << 10);
+  auto segment = BuildAndOpen(dir, {{"r", "p", text + "a needle\n"}});
+  const auto search = Prepare(*segment, Everything("needle|" + std::string(kSlowPattern)));
+  ASSERT_TRUE(search.ok());
+  ASSERT_EQ((*search)->parts(), 1u);
+  const auto begun = std::chrono::steady_clock::now();
+  ASSERT_TRUE((*search)->SearchPart(0));
+  const auto searched = std::chrono::steady_clock::now();
+  const auto r = (*search)->Finish();
+  const auto shown = std::chrono::steady_clock::now();
+  ASSERT_TRUE(r.ok());
+  ASSERT_EQ(r->files.size(), 1u);
+  ASSERT_EQ(r->files[0].lines.size(), 1u);
+  EXPECT_EQ(r->files[0].lines[0].text, "a needle");
+  EXPECT_EQ(r->files[0].lines[0].number, 1u + std::count(text.begin(), text.end(), '\n'));
+  EXPECT_LT(shown - searched, (searched - begun) / 4);
+}
+
 TEST(Searcher, KeepsWhatItFoundInAFileBeforeTheTimeRanOut) {
   TempDir dir;
   auto segment = BuildAndOpen(dir, {{"r", "p", "a needle\n" + SlowText(1 << 20)}});
