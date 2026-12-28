@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <tuple>
+#include <utility>
 
 #include "core/byte_frequency.h"
 #include "core/simd.h"
@@ -16,14 +18,72 @@ namespace {
 
 bool IsLowerLetter(unsigned char c) { return c >= 'a' && c <= 'z'; }
 
-// Matches one byte value at many positions at once. Setting the case bit
-// before comparing folds a letter; for anything else the bit is left alone.
+// One byte of a string to look for. Setting the case bit of the text before
+// comparing folds a letter; for anything else the bit is left alone.
 struct ByteTest {
+  size_t offset;  // from the start of the string
   unsigned char value;
   unsigned char case_bit;
 
-  ByteTest(unsigned char c, bool ignore_case) : value(c), case_bit(ignore_case && IsLowerLetter(c) ? 0x20 : 0) {}
+  ByteTest(std::string_view needle, size_t at, bool ignore_case)
+      : offset(at),
+        value(static_cast<unsigned char>(needle[at])),
+        case_bit(ignore_case && IsLowerLetter(value) ? 0x20 : 0) {}
 };
+
+#ifdef TRAWL_SIMD
+// Finds the first place in [at, end) where both bytes are right and `matches`
+// agrees. The text must hold both bytes for each of these places.
+template <typename Matches>
+TRAWL_SIMD Progress FindBytePair(const char* text, size_t at, size_t end, ByteTest first, ByteTest second,
+                                 Matches matches) {
+  const Simd::Vector value1 = Simd::Splat(first.value);
+  const Simd::Vector case1 = Simd::Splat(first.case_bit);
+  const Simd::Vector value2 = Simd::Splat(second.value);
+  const Simd::Vector case2 = Simd::Splat(second.case_bit);
+  for (; at + Simd::kWidth <= end; at += Simd::kWidth) {
+    const char* const p = text + at;
+    uint64_t hits = Simd::NonZero(Simd::And(Simd::EqualFolded(Simd::Load(p + first.offset), case1, value1),
+                                            Simd::EqualFolded(Simd::Load(p + second.offset), case2, value2)));
+    while (hits != 0) {
+      const size_t place = at + TakeFirst(&hits);
+      if (matches(place)) return {.found = true, .at = place};
+    }
+  }
+  return {.found = false, .at = at};
+}
+
+// Finds the first place from `at` on whose first characters, looked up in one
+// pair of tables each, have a bucket in common, and where `matches` agrees when
+// given the place and the buckets.
+template <typename Tables, typename Matches>
+TRAWL_SIMD Progress FindInBuckets(std::string_view text, size_t at, const Tables& low, const Tables& high,
+                                  Matches matches) {
+  constexpr size_t kLength = std::tuple_size_v<Tables>;
+  Simd::Vector low_tables[kLength];
+  Simd::Vector high_tables[kLength];
+  for (size_t k = 0; k < kLength; ++k) {
+    low_tables[k] = Simd::LoadTable(low[k].data());
+    high_tables[k] = Simd::LoadTable(high[k].data());
+  }
+  for (; at + Simd::kWidth + kLength - 1 <= text.size(); at += Simd::kWidth) {
+    const char* const p = text.data() + at;
+    Simd::Vector buckets = Simd::LookUp(low_tables[0], high_tables[0], Simd::Load(p));
+    for (size_t k = 1; k < kLength; ++k) {
+      buckets = Simd::And(buckets, Simd::LookUp(low_tables[k], high_tables[k], Simd::Load(p + k)));
+    }
+    uint64_t hits = Simd::NonZero(buckets);
+    if (hits == 0) continue;
+    std::array<uint8_t, Simd::kWidth> bucket_bits;
+    Simd::Store(buckets, bucket_bits.data());
+    while (hits != 0) {
+      const size_t i = TakeFirst(&hits);
+      if (matches(at + i, bucket_bits[i])) return {.found = true, .at = at + i};
+    }
+  }
+  return {.found = false, .at = at};
+}
+#endif
 
 bool StartsWith(std::string_view text, std::string_view needle, bool ignore_case) {
   if (text.size() < needle.size()) return false;
@@ -70,36 +130,25 @@ size_t LiteralFinder::FindScalar(std::string_view haystack, size_t from) const {
 
 size_t LiteralFinder::Find(std::string_view haystack, size_t from) const {
 #ifdef TRAWL_SIMD
-  if (needle_.empty()) return from <= haystack.size() ? from : npos;
-  if (haystack.size() < needle_.size()) return npos;
-  const ByteTest test1(static_cast<unsigned char>(needle_[first_]), ignore_case_);
-  const ByteTest test2(static_cast<unsigned char>(needle_[second_]), ignore_case_);
-  const auto value1 = Simd::Splat(test1.value);
-  const auto case1 = Simd::Splat(test1.case_bit);
-  const auto value2 = Simd::Splat(test2.value);
-  const auto case2 = Simd::Splat(test2.case_bit);
-
-  const char* const text = haystack.data();
-  const size_t starts = haystack.size() - needle_.size() + 1;  // places a match can begin
-  size_t i = from;
-  // Reading kWidth bytes at offset first_ or second_ stays inside the text as
-  // long as all kWidth starting places are valid ones.
-  for (; i + Simd::kWidth <= starts; i += Simd::kWidth) {
-    uint64_t hits = Simd::NonZero(Simd::And(Simd::EqualFolded(Simd::Load(text + i + first_), case1, value1),
-                                            Simd::EqualFolded(Simd::Load(text + i + second_), case2, value2)));
-    while (hits != 0) {
-      const size_t at = i + TakeFirst(&hits);
-      if (MatchesAt(text + at)) return at;
-    }
+  if (!needle_.empty() && haystack.size() >= needle_.size() && HasSimd()) {
+    const size_t end = haystack.size() - needle_.size() + 1;  // of the places a match can begin
+    const auto matches = [&](size_t at) { return MatchesAt(haystack.data() + at); };
+    const Progress progress = FindBytePair(haystack.data(), from, end, ByteTest(needle_, first_, ignore_case_),
+                                           ByteTest(needle_, second_, ignore_case_), matches);
+    if (progress.found) return progress.at;
+    from = progress.at;
   }
-  return FindScalar(haystack, i);
-#else
-  return FindScalar(haystack, from);
 #endif
+  return FindScalar(haystack, from);
 }
 
 MultiLiteralFinder::MultiLiteralFinder(std::vector<std::string> needles, bool ignore_case)
     : ignore_case_(ignore_case), shortest_(std::numeric_limits<size_t>::max()) {
+  if (ignore_case) {
+    for (std::string& needle : needles) {
+      for (char& c : needle) c = static_cast<char>(FoldAscii(static_cast<unsigned char>(c)));
+    }
+  }
   // Neighbours in sorted order share their first characters, so putting them
   // in the same bucket keeps the other buckets selective.
   std::sort(needles.begin(), needles.end());
@@ -108,7 +157,6 @@ MultiLiteralFinder::MultiLiteralFinder(std::vector<std::string> needles, bool ig
     const size_t bucket = i * kBuckets / needles.size();
     const auto bit = static_cast<uint8_t>(1u << bucket);
     for (size_t k = 0; k < kMinLength; ++k) {
-      if (ignore_case) needle[k] = static_cast<char>(FoldAscii(static_cast<unsigned char>(needle[k])));
       const auto c = static_cast<unsigned char>(needle[k]);
       for (const unsigned variant : {unsigned{c}, ignore_case && IsLowerLetter(c) ? c & ~0x20u : unsigned{c}}) {
         for (size_t lane : {0, 16}) {
@@ -140,31 +188,14 @@ size_t MultiLiteralFinder::FindScalar(std::string_view haystack, size_t from) co
 
 size_t MultiLiteralFinder::Find(std::string_view haystack, size_t from) const {
 #ifdef TRAWL_SIMD
-  std::array<Simd::Vector, kMinLength> low;
-  std::array<Simd::Vector, kMinLength> high;
-  for (size_t k = 0; k < kMinLength; ++k) {
-    low[k] = Simd::LoadTable(low_[k].data());
-    high[k] = Simd::LoadTable(high_[k].data());
+  if (HasSimd()) {
+    const auto matches = [&](size_t at, uint8_t buckets) { return AnyInBucketsMatches(buckets, haystack.substr(at)); };
+    const Progress progress = FindInBuckets(haystack, from, low_, high_, matches);
+    if (progress.found) return progress.at;
+    from = progress.at;
   }
-  const char* const text = haystack.data();
-  size_t i = from;
-  for (; i + Simd::kWidth + kMinLength - 1 <= haystack.size(); i += Simd::kWidth) {
-    Simd::Vector buckets = Simd::LookUp(low[0], high[0], Simd::Load(text + i));
-    buckets = Simd::And(buckets, Simd::LookUp(low[1], high[1], Simd::Load(text + i + 1)));
-    buckets = Simd::And(buckets, Simd::LookUp(low[2], high[2], Simd::Load(text + i + 2)));
-    uint64_t hits = Simd::NonZero(buckets);
-    if (hits == 0) continue;
-    std::array<uint8_t, Simd::kWidth> bucket_bits;
-    Simd::Store(buckets, bucket_bits.data());
-    while (hits != 0) {
-      const size_t at = TakeFirst(&hits);
-      if (AnyInBucketsMatches(bucket_bits[at], haystack.substr(i + at))) return i + at;
-    }
-  }
-  return FindScalar(haystack, i);
-#else
-  return FindScalar(haystack, from);
 #endif
+  return FindScalar(haystack, from);
 }
 
 }  // namespace trawl

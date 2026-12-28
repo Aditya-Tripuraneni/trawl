@@ -32,6 +32,43 @@ std::vector<size_t> ChooseOffsets(const Window& window, size_t count) {
   return chosen;
 }
 
+#ifdef TRAWL_SIMD
+// Finds the first place from `at` on where every probe accepts its byte and
+// `matches` agrees. Each place has `window` bytes of text.
+template <size_t kMaxProbes, typename Probe, typename Matches>
+TRAWL_SIMD Progress FindWithProbes(std::string_view text, size_t at, size_t window, const std::vector<Probe>& probes,
+                                   Matches matches) {
+  struct LoadedProbe {
+    size_t offset;
+    bool inverted;
+    Simd::Vector low;
+    Simd::Vector high;
+  };
+  LoadedProbe loaded[kMaxProbes];
+  const size_t count = probes.size();
+  for (size_t k = 0; k < count; ++k) {
+    loaded[k].offset = probes[k].offset;
+    loaded[k].inverted = probes[k].inverted;
+    loaded[k].low = Simd::LoadTable(probes[k].low.data());
+    loaded[k].high = Simd::LoadTable(probes[k].high.data());
+  }
+  for (; at + Simd::kWidth + window - 1 <= text.size(); at += Simd::kWidth) {
+    const char* const p = text.data() + at;
+    uint64_t hits = ~uint64_t{0};
+    for (size_t k = 0; k < count && hits != 0; ++k) {
+      const LoadedProbe& probe = loaded[k];
+      const Simd::Vector found = Simd::LookUp(probe.low, probe.high, Simd::Load(p + probe.offset));
+      hits &= Simd::NonZero(probe.inverted ? Simd::IsZero(found) : found);
+    }
+    while (hits != 0) {
+      const size_t place = at + TakeFirst(&hits);
+      if (matches(place)) return {.found = true, .at = place};
+    }
+  }
+  return {.found = false, .at = at};
+}
+#endif
+
 }  // namespace
 
 ByteSet ByteSet::Of(unsigned char c) {
@@ -133,37 +170,14 @@ size_t WindowFinder::FindScalar(std::string_view haystack, size_t from) const {
 
 size_t WindowFinder::Find(std::string_view haystack, size_t from) const {
 #ifdef TRAWL_SIMD
-  struct LoadedProbe {
-    size_t offset;
-    bool inverted;
-    Simd::Vector low;
-    Simd::Vector high;
-  };
-  std::array<LoadedProbe, kProbes> probes;
-  for (size_t k = 0; k < probes_.size(); ++k) {
-    probes[k] = {.offset = probes_[k].offset,
-                 .inverted = probes_[k].inverted,
-                 .low = Simd::LoadTable(probes_[k].low.data()),
-                 .high = Simd::LoadTable(probes_[k].high.data())};
+  if (HasSimd()) {
+    const auto matches = [&](size_t at) { return MatchesAt(haystack.data() + at); };
+    const Progress progress = FindWithProbes<kProbes>(haystack, from, window_.size(), probes_, matches);
+    if (progress.found) return progress.at;
+    from = progress.at;
   }
-  const char* const text = haystack.data();
-  size_t i = from;
-  for (; i + Simd::kWidth + window_.size() - 1 <= haystack.size(); i += Simd::kWidth) {
-    uint64_t hits = ~uint64_t{0};
-    for (size_t k = 0; k < probes_.size() && hits != 0; ++k) {
-      const LoadedProbe& probe = probes[k];
-      const Simd::Vector found = Simd::LookUp(probe.low, probe.high, Simd::Load(text + i + probe.offset));
-      hits &= Simd::NonZero(probe.inverted ? Simd::IsZero(found) : found);
-    }
-    while (hits != 0) {
-      const size_t at = i + TakeFirst(&hits);
-      if (MatchesAt(text + at)) return at;
-    }
-  }
-  return FindScalar(haystack, i);
-#else
-  return FindScalar(haystack, from);
 #endif
+  return FindScalar(haystack, from);
 }
 
 }  // namespace trawl

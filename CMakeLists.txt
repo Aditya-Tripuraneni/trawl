@@ -30,9 +30,6 @@ target_include_directories(trawl_core PUBLIC engine/src)
 target_link_libraries(trawl_core
   PUBLIC re2::re2 absl::crc32c absl::flat_hash_map absl::status absl::statusor absl::strings
   PRIVATE absl::cleanup Threads::Threads trawl_warnings)
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-  target_compile_options(trawl_core PRIVATE -mavx2)
-endif()
 
 find_package(Protobuf CONFIG REQUIRED)
 find_package(gRPC CONFIG REQUIRED)

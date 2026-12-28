@@ -57,6 +57,7 @@ TEST(MultiLiteral, FindsTheFirstOfAny) {
   EXPECT_EQ(finder.Find("p = vmalloc(1); q = kmalloc(2);", 5), 20u);
   EXPECT_EQ(finder.Find("KMALLOC"), MultiLiteralFinder::npos);
   EXPECT_EQ(MultiLiteralFinder({"kmalloc", "foo"}, true).Find("a KMalloc"), 2u);
+  EXPECT_EQ(MultiLiteralFinder({"KMALLOC", "FOO"}, true).Find("a KMalloc"), 2u);
 }
 
 TEST(MultiLiteral, SimdMatchesScalar) {
