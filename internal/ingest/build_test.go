@@ -92,7 +92,7 @@ func TestBuildWritesGeneration(t *testing.T) {
 	checkEntries(t, out, "current", m.Generation)
 	checkEntries(t, result.Dir, "manifest.json", "shard-000.seg", "shard-001.seg", "shard-002.seg")
 
-	if m.FormatVersion != 1 || m.ShardCount != 3 || m.MaxFileBytes != testLimit {
+	if m.FormatVersion != 2 || m.ShardCount != 3 || m.MaxFileBytes != testLimit {
 		t.Errorf("unexpected manifest: %+v", m)
 	}
 	if m.CreatedAt.Before(start) || m.CreatedAt.After(time.Now()) {
@@ -147,15 +147,17 @@ func TestManifestFormat(t *testing.T) {
 	}
 	delete(got, "created_at")
 	want := map[string]any{
-		"format_version": 1.0,
+		"format_version": 2.0,
 		"generation":     result.Manifest.Generation,
 		"shard_count":    1.0,
 		"max_file_bytes": float64(testLimit),
 		"repos": []any{map[string]any{
 			"name": "sample", "rev": "HEAD", "commit": repo.Git("rev-parse", "HEAD"),
 		}},
-		"shards":  []any{map[string]any{"file": "shard-000.seg", "files": 40.0, "bytes": 780.0}},
-		"skipped": map[string]any{"too_large": 0.0, "binary": 1.0, "symlinks": 0.0, "submodules": 0.0},
+		"shards": []any{map[string]any{"file": "shard-000.seg", "files": 40.0, "bytes": 780.0}},
+		"skipped": map[string]any{
+			"too_large": 0.0, "binary": 1.0, "long_lines": 0.0, "symlinks": 0.0, "submodules": 0.0,
+		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest is\n%v\nwant\n%v", got, want)

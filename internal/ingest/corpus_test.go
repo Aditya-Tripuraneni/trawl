@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,6 +48,36 @@ func TestCorpusFiltersFiles(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if want := (Skipped{TooLarge: 2, Binary: 2, Symlinks: 1, Submodules: 1}); skipped != want {
+		t.Errorf("skipped %+v, want %+v", skipped, want)
+	}
+}
+
+func TestCorpusSkipsFilesWithLongLines(t *testing.T) {
+	longest := strings.Repeat("x", 256<<10)
+	repo := gittest.New(t)
+	repo.Stage(gittest.Regular, "at the limit", longest)
+	repo.Stage(gittest.Regular, "every line at the limit", longest+"\n"+longest+"\n"+longest+"\n")
+	repo.Stage(gittest.Regular, "large but with short lines", strings.Repeat("a line\n", 100_000))
+	repo.Stage(gittest.Regular, "only line too long", longest+"x")
+	repo.Stage(gittest.Regular, "first line too long", longest+"x\nshort\n")
+	repo.Stage(gittest.Regular, "middle line too long", "short\n"+longest+"x\nshort\n")
+	repo.Stage(gittest.Regular, "last line too long", "short\n"+longest+"x")
+	repo.Stage(gittest.Regular, "binary with a long line", longest+"x\x00")
+	repo.CommitIndex()
+
+	var got []string
+	skipped, err := mustOpenCorpus(t, 1<<20, Source{Name: "r", Dir: repo.Dir, Rev: "HEAD"}).
+		each(t.Context(), func(doc *trawlv1.Document) error {
+			got = append(got, string(doc.Path))
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"at the limit", "every line at the limit", "large but with short lines"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if want := (Skipped{Binary: 1, LongLines: 4}); skipped != want {
 		t.Errorf("skipped %+v, want %+v", skipped, want)
 	}
 }

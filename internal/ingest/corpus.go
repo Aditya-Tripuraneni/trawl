@@ -22,6 +22,11 @@ import (
 // largestSizeLimit keeps a Document below the 2 GiB that protobuf can encode.
 const largestSizeLimit = 1 << 30
 
+// maxLineBytes is the longest line that a file may have. The engine cannot stop
+// a search in the middle of a line, so a very long one could hold up a search
+// far beyond its deadline. Such files are generated: minified scripts, data.
+const maxLineBytes = 256 << 10
+
 // Source says where to find a repository and which revision to index.
 type Source struct {
 	Name string // how search results refer to it, such as "linux" or "golang/go"
@@ -40,6 +45,7 @@ type Repo struct {
 type Skipped struct {
 	TooLarge   int `json:"too_large"`
 	Binary     int `json:"binary"`
+	LongLines  int `json:"long_lines"` // see maxLineBytes
 	Symlinks   int `json:"symlinks"`
 	Submodules int `json:"submodules"`
 }
@@ -99,6 +105,20 @@ func (c *Corpus) Repos() []Repo {
 	return repos
 }
 
+// hasLongLine reports whether a line is longer than maxLineBytes, not counting
+// its newline.
+func hasLongLine(content []byte) bool {
+	for len(content) > maxLineBytes {
+		// Skips as many lines at once as are sure to be short enough.
+		end := bytes.LastIndexByte(content[:maxLineBytes+1], '\n')
+		if end < 0 {
+			return true
+		}
+		content = content[end+1:]
+	}
+	return false
+}
+
 // each calls fn with every file, always in the same order. fn may keep the
 // document.
 func (c *Corpus) each(ctx context.Context, fn func(*trawlv1.Document) error) (Skipped, error) {
@@ -120,6 +140,10 @@ func (c *Corpus) each(ctx context.Context, fn func(*trawlv1.Document) error) (Sk
 		err = r.commit.Read(ctx, files, func(f gitsrc.File, content []byte) error {
 			if bytes.IndexByte(content, 0) >= 0 {
 				skipped.Binary++
+				return nil
+			}
+			if hasLongLine(content) {
+				skipped.LongLines++
 				return nil
 			}
 			return fn(&trawlv1.Document{Repo: r.Name, Path: []byte(f.Path), Content: content})

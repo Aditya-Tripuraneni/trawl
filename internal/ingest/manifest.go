@@ -10,10 +10,11 @@ import (
 	"time"
 )
 
-// formatVersion covers the layout of a generation directory, the assignment of
-// files to shards, and the segment format. Raising it gives every generation a
-// new id, so that directories written by an older version are not reused.
-const formatVersion = 1
+// formatVersion covers the layout of a generation directory, the rules for which
+// files are left out, the assignment of files to shards, and the segment
+// format. Raising it gives every generation a new id, so that directories
+// written by an older version are not reused.
+const formatVersion = 2
 
 const manifestFile = "manifest.json"
 

@@ -105,7 +105,7 @@ func buildIndex(ctx context.Context, corpus *ingest.Corpus, opts *options, log *
 
 func skipped(s ingest.Skipped) slog.Attr {
 	return slog.Group("skipped", "too_large", s.TooLarge, "binary", s.Binary,
-		"symlinks", s.Symlinks, "submodules", s.Submodules)
+		"long_lines", s.LongLines, "symlinks", s.Symlinks, "submodules", s.Submodules)
 }
 
 func secondsSince(start time.Time) float64 {

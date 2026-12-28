@@ -16,8 +16,8 @@ import (
 const usage = `Usage: trawl-ingest --repo NAME=PATH[@REV] [--repo ...] --out DIR [options]
 
 Builds a search index from the files of one or more local git repositories.
-Files are read from a commit, never from the working tree. Binary files,
-symbolic links and submodules are left out.
+Files are read from a commit, never from the working tree. Binary files, files
+with a line of more than 256 KiB, symbolic links and submodules are left out.
 
 The index goes to DIR/<generation>, where the name depends only on the input,
 and the link DIR/current then points at it.

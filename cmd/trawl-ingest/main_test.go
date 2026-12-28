@@ -83,6 +83,7 @@ func TestCommand(t *testing.T) {
 	repo := gittest.New(t)
 	repo.Write("a.txt", "hello")
 	repo.Write("b.bin", "\x00")
+	repo.Write("c.min.js", strings.Repeat("x", 256<<10+1))
 	repo.CommitAll()
 	out, export := filepath.Join(t.TempDir(), "index"), filepath.Join(t.TempDir(), "corpus")
 
@@ -99,7 +100,7 @@ func TestCommand(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(export, "r", "a.txt")); err != nil || string(got) != "hello" {
 		t.Errorf("exported %q, error %v", got, err)
 	}
-	for _, want := range []string{"files=1 bytes=5", "skipped.binary=1", "seconds="} {
+	for _, want := range []string{"files=1 bytes=5", "skipped.binary=1", "skipped.long_lines=1", "seconds="} {
 		if got := strings.Count(string(log), want); got != 2 {
 			t.Errorf("%q is in the log %d times, want once each for the index and the export:\n%s", want, got, log)
 		}
