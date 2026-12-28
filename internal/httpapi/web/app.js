@@ -114,7 +114,7 @@ function showAnswer(answer) {
   if (answer.incomplete) {
     const reasons = (answer.problems ?? []).map((p) => `part ${p.shard + 1} of the index ${p.message}`).join("; ");
     $("message").append(element("p", "message",
-      element("strong", "", "Some matches may be missing: "), `${reasons}. Search again to retry.`));
+      element("strong", "", "Some matches may be missing: "), `${reasons}.`));
   }
 
   if (stats.files_matched === 0) {
@@ -122,8 +122,11 @@ function showAnswer(answer) {
     if (form.elements.mode.value === "regex") hints.push("switch to plain text if you did not mean a regular expression");
     if (!$("ignore-case").checked) hints.push("ignore case");
     if ($("repo").value || $("file").value) hints.push("remove a filter");
-    $("summary").append(element("strong", "", "No matches"),
-      ` in ${plural(stats.files_total, "file", "files")}, ${time}.`,
+    // That there are none is only known if everything was searched.
+    const nothing = answer.incomplete
+      ? [element("strong", "", "Nothing found"), " in the part that was searched"]
+      : [element("strong", "", "No matches"), ` in ${plural(stats.files_total, "file", "files")}`];
+    $("summary").append(...nothing, `, ${time}.`,
       hints.length ? ` You could ${hints.join(", or ")}.` : "");
     return;
   }
