@@ -22,6 +22,9 @@ test: test-engine test-go test-system
 
 test-engine: engine
 	ctest --test-dir build --output-on-failure -j 8
+	build/engine/validation/trawl-validate --batch 50 --patterns engine/validation/hand.cases
+	python3 engine/validation/random_patterns.py 3000 > build/random.cases
+	build/engine/validation/trawl-validate --batch 100 --patterns build/random.cases
 
 test-go: engine
 	go vet ./...

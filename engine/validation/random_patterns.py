@@ -5,8 +5,8 @@ usage: python3 random_patterns.py COUNT [SEED] > random.cases
 
 Real patterns seldom combine the rarer parts of the syntax. These are short and
 use few different letters, so that their parts often meet: alternatives that RE2
-merges, classes it rewrites, assertions next to each other. trawl-validate makes
-texts that match them.
+merges, classes it rewrites, assertions next to each other. With each come some
+texts of the same letters; trawl-validate makes others that match.
 """
 
 import json
@@ -39,6 +39,9 @@ class Generator:
         # A group name may be used only once.
         head, *rest = (flags + self.alternatives(depth=3)).split("(?P<g>")
         return head + "".join(f"(?P<g{i}>{part}" for i, part in enumerate(rest))
+
+    def text(self):
+        return "".join(self.random.choices(LETTERS + WORDS, k=self.random.randint(1, 5)))
 
     def alternatives(self, depth):
         count = self.random.choices([1, 2, 3, 4], [5, 3, 1, 1])[0]
@@ -77,7 +80,7 @@ def main():
         pattern = generator.pattern()
         if pattern not in seen:
             seen.add(pattern)
-            print(json.dumps([pattern]))
+            print(json.dumps([pattern] + [generator.text() for _ in range(3)]))
 
 
 if __name__ == "__main__":
