@@ -39,7 +39,7 @@ deploy/gke/up.sh               # asks first; more than an hour the first time
 
 kubectl -n trawl port-forward service/trawl-server 8080:80     # then open http://localhost:8080
 
-QPS=20 DURATION=2m deploy/gke/load.sh                          # prints JSON
+QPS=20 DURATION=2m deploy/gke/load.sh                          # prints JSON, fails if not all answers are complete
 
 deploy/gke/down.sh             # asks first; deletes all of the above
 ```
@@ -49,8 +49,8 @@ ends with a list of what the project still has.
 
 ## Failover
 
-First send load without taking anything away, and lower `QPS` until the report shows no errors and no incomplete answers. The same must then hold
-while you take things away in another terminal:
+First send load without taking anything away, and lower `QPS` until `load.sh` no longer fails, which means that every search had a complete
+answer. The same must then hold while you take things away in another terminal:
 
 ```sh
 QPS=20 DURATION=3m deploy/gke/load.sh
