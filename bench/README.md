@@ -85,6 +85,9 @@ in ripgrep and only ASCII in RE2, so the queries spell out classes such as `[A-Z
   queries and writes no results.
 - **Same time.** One search at a time, on all cores, in a new random order every round, after two unmeasured rounds that fill the caches. Latency is
   what a client on the same machine sees, up to the last byte of the reply.
+- **Same cores.** All of the machine's cores, for each tool. With `--cores N` for fewer, as in a rehearsal, this is not exact: Zoekt runs on at most N
+  cores and ripgrep has N threads, but Trawl is limited only by its number of threads. Each shard gets N divided by the number of shards, rounded up,
+  and one more for small searches. With 5 cores and 4 shards that makes 12 threads, so Trawl can use more cores than the others.
 - **All results.** Every group and query is in the report, and it names the groups in which Trawl is not the fastest.
 
 **ripgrep** has no index and reads every file, so against it the claim is "indexed search versus full scan", nothing more. It runs as one process
@@ -109,5 +112,10 @@ experimental. In Zoekt a negated class such as `[^)]` also matches a line break,
 - Percentiles are over the runs of all queries of a group. With 20 runs of 10 queries, p99 is the third-worst of 200, so it says less than p50.
   `run.sh` does only 5 runs on `mix` and 3 on `huge`, because the slow patterns take ripgrep and Zoekt many seconds each. There, p99 is the
   slowest search.
-- `tail` slows a replica artificially, holding up a fixed share of its searches for a fixed time. Real hiccups are less regular.
+- `tail` slows a replica artificially: it holds up 5% of its searches for 200 ms. Real hiccups are less regular. The share is chosen so that backups
+  can help. Trawl sends one when a shard takes longer than 95% of its recent searches did, and half of a shard's searches go to the slow replica. If
+  more than a tenth of those were held up, that limit would itself become the delay. So `tail` shows what backups do about a replica with hiccups, not
+  about one that is slow most of the time.
+- The engine looks for the rarest bytes of a pattern first. Which bytes are rare it takes from a fixed table, made from samples of Linux, Go,
+  Kubernetes and CPython, which are also searched here. The table affects the speed, never the results.
 - A laptop slows down when it gets hot. The random order spreads that over all three tools, but does not remove it.
