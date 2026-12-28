@@ -100,28 +100,6 @@ size_t CutPoint(std::string_view s, size_t limit) {
   return (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80 ? limit : cut;
 }
 
-LineMatch RenderLine(std::string_view line, uint32_t number, const LineMatcher& matcher) {
-  const size_t cut = CutPoint(line, kMaxLineBytes);
-  LineMatch out{
-      .number = number, .text = std::string(line.substr(0, cut)), .ranges = {}, .truncated = cut < line.size()};
-  // Matches are looked for a little past the cut, as one can begin before it and
-  // end after it, but not to the end of a line that may be megabytes long. So
-  // patterns that depend on what comes later, such as "\w+$" or "start.*end",
-  // can highlight the wrong part of such a line, or nothing.
-  const std::string_view searched = line.substr(0, 2 * kMaxLineBytes);
-  for (size_t from = 0; out.ranges.size() < kMaxRangesPerLine;) {
-    const auto r = matcher.FindInLine(searched, from);
-    if (!r || r->begin >= cut) break;
-    if (r->begin == r->end) {
-      from = r->end + 1;
-      continue;
-    }
-    out.ranges.push_back({r->begin, std::min(r->end, static_cast<uint32_t>(cut))});
-    from = r->end;
-  }
-  return out;
-}
-
 // Roughly what a file adds to the size of a response.
 size_t RenderedBytes(const FileMatch& file) {
   size_t bytes = file.repo.size() + file.path.size() + 32;
@@ -321,8 +299,8 @@ class Searcher final : public PreparedSearch {
     return absl::OkStatus();
   }
 
-  FileMatch RenderFile(const Hit& hit, uint32_t max_lines) const {
-    const LineMatcher& matcher = *matcher_;
+  // Once the time is over, returns no more than the first lines, without ranges.
+  FileMatch RenderFile(const Hit& hit, uint32_t max_lines) {
     MatchWork work;  // the same again, so it does not count
     const DocView doc = segment_.doc(hit.doc);
     FileMatch out{.doc = hit.doc,
@@ -332,15 +310,46 @@ class Searcher final : public PreparedSearch {
                   .score = hit.score,
                   .lines = {}};
     for (size_t i = hit.first_chunk; i < hit.last_chunk && out.lines.size() < max_lines; ++i) {
+      if (!out.lines.empty() && IsLate()) {
+        result_.incomplete = true;
+        break;
+      }
       const std::string_view text = TextOf(i);
       uint32_t number = segment_.chunk(chunks_[i]).first_line;
       size_t counted_to = 0;
-      matcher.ForEachLine(text, IsExotic(i), work, [&](size_t begin, size_t end) {
+      matcher_->ForEachLine(text, IsExotic(i), work, [&](size_t begin, size_t end) {
         number += static_cast<uint32_t>(std::count(text.begin() + counted_to, text.begin() + begin, '\n'));
         counted_to = begin;
-        out.lines.push_back(RenderLine(text.substr(begin, end - begin), number, matcher));
+        out.lines.push_back(RenderLine(text.substr(begin, end - begin), number));
         return out.lines.size() < max_lines;
       });
+    }
+    return out;
+  }
+
+  LineMatch RenderLine(std::string_view line, uint32_t number) {
+    const size_t cut = CutPoint(line, kMaxLineBytes);
+    LineMatch out{
+        .number = number, .text = std::string(line.substr(0, cut)), .ranges = {}, .truncated = cut < line.size()};
+    // Matches are looked for a little past the cut, as one can begin before it and
+    // end after it, but not to the end of a line that may be megabytes long. So
+    // patterns that depend on what comes later, such as "\w+$" or "start.*end",
+    // can highlight the wrong part of such a line, or nothing.
+    const std::string_view searched = line.substr(0, 2 * kMaxLineBytes);
+    for (size_t from = 0; out.ranges.size() < kMaxRangesPerLine;) {
+      // Asked every time, since finding one match can take RE2 milliseconds.
+      if (IsLate()) {
+        result_.incomplete = true;
+        break;
+      }
+      const auto r = matcher_->FindInLine(searched, from);
+      if (!r || r->begin >= cut) break;
+      if (r->begin == r->end) {
+        from = r->end + 1;
+        continue;
+      }
+      out.ranges.push_back({r->begin, std::min(r->end, static_cast<uint32_t>(cut))});
+      from = r->end;
     }
     return out;
   }

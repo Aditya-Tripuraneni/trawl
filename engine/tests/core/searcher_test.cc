@@ -437,6 +437,24 @@ TEST(Searcher, KeepsWhatItFoundInAFileBeforeTheTimeRanOut) {
   EXPECT_EQ(r->files[0].lines[0].text, "a needle");
 }
 
+// Before RE2 finds each "a" to highlight, it follows the other branch to the
+// end of the line, which takes milliseconds.
+TEST(Searcher, KeepsTheTimeLimitWhileHighlighting) {
+  TempDir dir;
+  std::string text;
+  for (int i = 0; i < 1000; ++i) text += std::string(1000, 'a') + "\n";
+  auto segment = BuildAndOpen(dir, {{"r", "p", text}});
+  SearchOptions o = Everything("(?:(?:(?:.)?){1000})*Z|a");
+  const auto start = std::chrono::steady_clock::now();
+  o.stop_at = start + std::chrono::milliseconds(50);
+  const auto r = Search(*segment, o);
+  ASSERT_TRUE(r.ok());
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+  EXPECT_TRUE(r->incomplete);
+  ASSERT_EQ(r->files.size(), 1u);
+  EXPECT_FALSE(r->files[0].lines.empty()) << "a line is still worth showing";
+}
+
 TEST(Searcher, SaysSoWhenLinesAreMissingForLackOfTime) {
   TempDir dir;
   auto segment = BuildAndOpen(dir, {{"r", "a", "foo\n"}, {"r", "b", "foo\n"}, {"r", "c", "foo\n"}});
