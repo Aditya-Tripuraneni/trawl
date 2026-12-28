@@ -125,6 +125,15 @@ TEST(Searcher, SyntaxThatOnlyLooksLikeARepetitionOrNamedClass) {
   }
 }
 
+TEST(Searcher, SeveralAssertionsAtOneEnd) {
+  TempDir dir;
+  const std::vector<Doc> docs = {{"r", "a", "-\na-\na\na-b\n"}};
+  auto segment = BuildAndOpen(dir, docs);
+  for (const char* p : {"-(\\b$)", "-($\\b)", "a(\\b$)", "(^\\b)-", "(\\b^)-", "-\\b$", "(^\\b)a", "a(^)", "($)a"}) {
+    ExpectSameAsFullScan(*segment, docs, Everything(p));
+  }
+}
+
 TEST(Searcher, NothingMatchesANewline) {
   TempDir dir;
   const std::vector<Doc> docs = {{"r", "a", "ab\ncd\nabcd\n"}};
@@ -318,7 +327,7 @@ class PatternGenerator {
     return Pick({".", "\\w", "\\d", "\\s", "\\S", "\\b", "\\B", "[abc]", "[^abc]", "[a-c]", "[A-Ck]", "[[:alpha:]]",
                  "[]a]", "[a\\]-]", "[\\w-]", "\\x61", "\\x{62}", "\\143", "\\t", "\\n", "\\.", "\\\\", "\\Qa.b\\E",
                  "\\Q{2}\\E", "{2", "\\{2}", "\xC3\xA9", "[\xC3\xA9x]", "\xE2\x84\xAA", "\\pL", "\\PL", "\\p{Lu}",
-                 "\\A", "\\z", "^", "$", "\\C", "(?i)", "(?-i)", "(?s)", "(?-m)", "(?s:.)", "_", " ", "-", "()"});
+                 "\\A", "\\z", "^", "$", "\\C", "(?i)", "(?-i)", "(?s)", "(?-m)", "(?s:.)", "_", " ", "-", "()", "(\\b$)", "(^\\b)", "($\\b)", "(\\b^)"});
   }
 
   std::mt19937 rng_;

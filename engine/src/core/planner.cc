@@ -183,9 +183,9 @@ struct Run {
       return;
     }
     if (next.text.empty()) {
-      // A word boundary is the same from either side; a line start is not.
-      const Edge edge = next.after != Edge::kNone ? next.after : next.before;
-      pure &= Combine(edge, &after) && (next.before == Edge::kNone || next.before == Edge::kWordBoundary);
+      // A word boundary is the same seen from either side, but no line starts
+      // after some text.
+      pure &= next.before != Edge::kLineEdge && Combine(next.before, &after) && Combine(next.after, &after);
       return;
     }
     pure &= after == Edge::kNone && next.before == Edge::kNone;

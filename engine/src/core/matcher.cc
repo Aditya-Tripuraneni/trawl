@@ -34,19 +34,16 @@ absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOpt
 
 LineMatcher::LineMatcher(Plan plan, std::unique_ptr<RE2> regex) : plan_(std::move(plan)), regex_(std::move(regex)) {
   const RequiredLiterals& literals = plan_.literals;
-  // Shorter strings are on so many lines that starting RE2 for each of them
-  // takes longer than running it over everything.
-  constexpr size_t kMinUseful = 3;
-  static_assert(kMinUseful >= MultiLiteralFinder::kMinLength);
   if (literals.is_whole) {
     one_literal_.emplace(literals.any_of[0], literals.ignore_case);
     strategy_ = Strategy::kLiteral;
-  } else if (literals.ShortestLength() >= kMinUseful) {
-    if (literals.any_of.size() == 1) {
-      one_literal_.emplace(literals.any_of[0], literals.ignore_case);
-    } else {
-      many_literals_.emplace(literals.any_of, literals.ignore_case);
-    }
+  } else if (literals.any_of.size() == 1 && literals.ShortestLength() >= 2) {
+    // A single character is on so many lines that starting RE2 for each takes
+    // longer than running it over everything.
+    one_literal_.emplace(literals.any_of[0], literals.ignore_case);
+    strategy_ = Strategy::kLiteralFirst;
+  } else if (literals.ShortestLength() >= MultiLiteralFinder::kMinLength) {
+    many_literals_.emplace(literals.any_of, literals.ignore_case);
     strategy_ = Strategy::kLiteralFirst;
   } else {
     strategy_ = plan_.line_by_line ? Strategy::kLineByLine : Strategy::kWholeText;
@@ -61,11 +58,8 @@ LineMatcher::Strategy LineMatcher::StrategyFor(bool exotic) const {
 
 size_t LineMatcher::FindCandidate(Strategy strategy, std::string_view text, size_t from) const {
   switch (strategy) {
-    case Strategy::kLiteral: {
-      size_t at = one_literal_->Find(text, from);
-      while (at != npos && !EdgesHold(text, at, at + one_literal_->size())) at = one_literal_->Find(text, at + 1);
-      return at;
-    }
+    case Strategy::kLiteral:
+      return FindWholeLiteral(text, from);
     case Strategy::kLiteralFirst:
       return one_literal_ ? one_literal_->Find(text, from) : many_literals_->Find(text, from);
     case Strategy::kWholeText: {
@@ -77,6 +71,12 @@ size_t LineMatcher::FindCandidate(Strategy strategy, std::string_view text, size
       return from;
   }
   return npos;
+}
+
+size_t LineMatcher::FindWholeLiteral(std::string_view text, size_t from) const {
+  size_t at = one_literal_->Find(text, from);
+  while (at != npos && !EdgesHold(text, at, at + one_literal_->size())) at = one_literal_->Find(text, at + 1);
+  return at;
 }
 
 bool LineMatcher::EdgesHold(std::string_view text, size_t begin, size_t end) const {
@@ -103,6 +103,11 @@ bool LineMatcher::Matches(std::string_view line) const {
 }
 
 std::optional<ByteRange> LineMatcher::FindInLine(std::string_view line, size_t from) const {
+  if (strategy_ == Strategy::kLiteral && !plan_.folds_case) {
+    const size_t at = FindWholeLiteral(line, from);
+    if (at == npos) return std::nullopt;
+    return ByteRange{static_cast<uint32_t>(at), static_cast<uint32_t>(at + one_literal_->size())};
+  }
   absl::string_view match;
   if (from > line.size() || !regex_->Match(line, from, line.size(), RE2::UNANCHORED, &match, 1)) return std::nullopt;
   const auto begin = static_cast<uint32_t>(match.data() - line.data());

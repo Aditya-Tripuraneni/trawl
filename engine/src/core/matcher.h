@@ -54,6 +54,7 @@ class LineMatcher {
   Strategy StrategyFor(bool exotic) const;
   // A place in the next line that may match, or npos if there is none.
   size_t FindCandidate(Strategy strategy, std::string_view text, size_t from) const;
+  size_t FindWholeLiteral(std::string_view text, size_t from) const;
   bool EdgesHold(std::string_view text, size_t begin, size_t end) const;
   bool Matches(std::string_view line) const;
 
