@@ -1,0 +1,329 @@
+#include "core/searcher.h"
+
+#include <algorithm>
+#include <random>
+#include <set>
+
+#include "re2/re2.h"
+#include "test_util.h"
+
+namespace trawl {
+namespace {
+
+using testing::BuildAndOpen;
+using testing::Doc;
+using testing::TempDir;
+
+// The definition of a correct answer: split every file into lines and run RE2
+// on each of them.
+std::vector<std::pair<uint32_t, uint32_t>> FullScan(const std::vector<Doc>& docs, const SearchOptions& o) {
+  RE2::Options options(RE2::Quiet);
+  options.set_case_sensitive(!o.ignore_case);
+  options.set_literal(o.literal);
+  options.set_never_nl(true);
+  const RE2 re(o.pattern, options);
+  std::vector<std::pair<uint32_t, uint32_t>> hits;
+  for (uint32_t id = 0; id < docs.size(); ++id) {
+    const std::string& text = docs[id].content;
+    uint32_t number = 0;
+    for (size_t pos = 0; pos < text.size();) {
+      size_t end = text.find('\n', pos);
+      if (end == std::string::npos) end = text.size();
+      ++number;
+      if (RE2::PartialMatch(absl::string_view(text).substr(pos, end - pos), re)) hits.emplace_back(id, number);
+      pos = end + 1;
+    }
+  }
+  return hits;
+}
+
+std::vector<std::pair<uint32_t, uint32_t>> Lines(const SearchResult& r) {
+  std::vector<std::pair<uint32_t, uint32_t>> out;
+  for (const FileMatch& f : r.files) {
+    for (const LineMatch& l : f.lines) out.emplace_back(f.doc, l.number);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+SearchOptions Everything(std::string pattern) {
+  SearchOptions o;
+  o.pattern = std::move(pattern);
+  o.max_files = 1000000;
+  o.max_lines_per_file = 1000000;
+  return o;
+}
+
+void ExpectSameAsFullScan(const Segment& segment, const std::vector<Doc>& docs, const SearchOptions& o) {
+  const auto want = FullScan(docs, o);
+  const auto got = Search(segment, o);
+  ASSERT_TRUE(got.ok()) << got.status() << " for " << o.pattern;
+  ASSERT_EQ(Lines(*got), want) << "pattern: " << o.pattern << (o.ignore_case ? " (ignoring case)" : "")
+                               << (o.literal ? " (literal)" : "");
+  ASSERT_EQ(got->lines_matched, want.size()) << o.pattern;
+}
+
+TEST(Searcher, LineNumbersAndRanges) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "a.c", "one\ntwo foo foo\n\nfoo\n"}});
+  const auto r = Search(*segment, Everything("foo"));
+  ASSERT_TRUE(r.ok());
+  ASSERT_EQ(r->files.size(), 1u);
+  EXPECT_EQ(r->files[0].matching_lines, 2u);
+  ASSERT_EQ(r->files[0].lines.size(), 2u);
+  EXPECT_EQ(r->files[0].lines[0].number, 2u);
+  EXPECT_EQ(r->files[0].lines[0].text, "two foo foo");
+  EXPECT_EQ(r->files[0].lines[0].ranges, (std::vector<ByteRange>{{4, 7}, {8, 11}}));
+  EXPECT_EQ(r->files[0].lines[1].number, 4u);
+}
+
+TEST(Searcher, NoPhantomLastLine) {
+  TempDir dir;
+  const std::vector<Doc> docs = {
+      {"r", "0", ""}, {"r", "1", "\n"}, {"r", "2", "a"}, {"r", "3", "a\n"}, {"r", "4", "a\n\n"}, {"r", "5", "\n\na"}};
+  auto segment = BuildAndOpen(dir, docs);
+  for (const char* p : {"^$", "$", "^", "x*", "a", "^a$", "\\A", "\\z", "\\B"}) {
+    ExpectSameAsFullScan(*segment, docs, Everything(p));
+  }
+}
+
+TEST(Searcher, InvalidUtf8) {
+  TempDir dir;
+  const std::vector<Doc> docs = {{"r", "a", "ab\xFF\xFE cd\nabc\n\xC3"}, {"r", "b", std::string("a\0b\n", 4)}};
+  auto segment = BuildAndOpen(dir, docs);
+  for (const char* p : {"ab", "a.c", "ab.*cd", "[^x]", "c$", "a.b"}) {
+    ExpectSameAsFullScan(*segment, docs, Everything(p));
+  }
+}
+
+TEST(Searcher, KelvinSign) {
+  TempDir dir;
+  const std::vector<Doc> docs = {
+      {"r", "a", "kmalloc\n"}, {"r", "b", "\xE2\x84\xAAMALLOC\n"}, {"r", "c", "ma\xC5\xBFk\n"}, {"r", "d", "MASK\n"}};
+  auto segment = BuildAndOpen(dir, docs);
+  for (const char* p : {"kmalloc", "mask", "ma[s]k", "\xE2\x84\xAAmalloc"}) {
+    SearchOptions o = Everything(p);
+    ExpectSameAsFullScan(*segment, docs, o);
+    o.ignore_case = true;
+    ExpectSameAsFullScan(*segment, docs, o);
+    if (std::string_view(p) != "ma[s]k") {
+      o.literal = true;
+      ExpectSameAsFullScan(*segment, docs, o);
+    }
+  }
+}
+
+TEST(Searcher, NothingMatchesANewline) {
+  TempDir dir;
+  const std::vector<Doc> docs = {{"r", "a", "ab\ncd\nabcd\n"}};
+  auto segment = BuildAndOpen(dir, docs);
+  for (const char* p : {"b\\nc", "b\nc", "b\\s*c", "b[^x]*c", "(?s)b.*c", "b\\Cc", "b\\C*c", "b[\\n]c", "(?-m)^cd$"}) {
+    ExpectSameAsFullScan(*segment, docs, Everything(p));
+  }
+  SearchOptions o = Everything("b\nc");
+  o.literal = true;
+  ExpectSameAsFullScan(*segment, docs, o);
+}
+
+TEST(Searcher, TopKKeepsExactTotals) {
+  TempDir dir;
+  std::vector<Doc> docs;
+  for (int i = 0; i < 100; ++i) docs.push_back({"r", "f" + std::to_string(i), "foo\nfoo\nbar\nfoo\n"});
+  auto segment = BuildAndOpen(dir, docs);
+  SearchOptions o;
+  o.pattern = "foo";
+  o.max_files = 3;
+  o.max_lines_per_file = 2;
+  const auto r = Search(*segment, o);
+  ASSERT_TRUE(r.ok());
+  EXPECT_EQ(r->files.size(), 3u);
+  EXPECT_EQ(r->files[0].lines.size(), 2u);
+  EXPECT_EQ(r->files[0].matching_lines, 3u);
+  EXPECT_EQ(r->files_matched, 100u);
+  EXPECT_EQ(r->lines_matched, 300u);
+}
+
+TEST(Searcher, Filters) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"linux", "mm/slab.c", "foo"}, {"linux", "mm/slab.h", "foo"}, {"go", "slab.c", "foo"}});
+  const auto count = [&](std::string repo, std::string path) {
+    SearchOptions o = Everything("foo");
+    o.repo_filter = std::move(repo);
+    o.path_filter = std::move(path);
+    return Search(*segment, o)->files_matched;
+  };
+  EXPECT_EQ(count("", ""), 3u);
+  EXPECT_EQ(count("linux", ""), 2u);
+  EXPECT_EQ(count("", "\\.c$"), 2u);
+  EXPECT_EQ(count("^linux$", "\\.c$"), 1u);
+}
+
+TEST(Searcher, Ranking) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {
+                                       {"r", "a/substring.c", "x = my_kfree_thing;\n"},
+                                       {"r", "a/call.c", "\tkfree(p);\n"},
+                                       {"r", "a/definition.c", "void kfree(const void *p)\n{\n"},
+                                       {"r", "a/kfree.c", "\tkfree(p);\n"},
+                                   });
+  const auto r = Search(*segment, Everything("kfree"));
+  ASSERT_TRUE(r.ok());
+  std::vector<std::string> order;
+  for (const auto& f : r->files) order.push_back(f.path);
+  EXPECT_EQ(order, (std::vector<std::string>{"a/definition.c", "a/kfree.c", "a/call.c", "a/substring.c"}));
+}
+
+TEST(Searcher, EqualScoresOrderByRepoThenPath) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"b", "x", "foo"}, {"a", "y", "foo"}, {"a", "x", "foo"}});
+  const auto r = Search(*segment, Everything("foo"));
+  ASSERT_EQ(r->files.size(), 3u);
+  EXPECT_EQ(r->files[0].repo + r->files[0].path, "ax");
+  EXPECT_EQ(r->files[1].repo + r->files[1].path, "ay");
+  EXPECT_EQ(r->files[2].repo + r->files[2].path, "bx");
+}
+
+TEST(Searcher, CutsLongLinesBetweenCharacters) {
+  TempDir dir;
+  std::string line(kMaxLineBytes - 1, 'x');
+  line += "\xC3\xA9 end";
+  auto segment = BuildAndOpen(dir, {{"r", "a", line}});
+  const auto r = Search(*segment, Everything("x+|end"));
+  ASSERT_EQ(r->files.size(), 1u);
+  const LineMatch& l = r->files[0].lines[0];
+  EXPECT_TRUE(l.truncated);
+  EXPECT_EQ(l.text, line.substr(0, kMaxLineBytes - 1));
+  EXPECT_EQ(l.ranges, (std::vector<ByteRange>{{0, kMaxLineBytes - 1}}));
+}
+
+TEST(Searcher, BadPatternsAreInvalidArguments) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "a", "foo"}});
+  const auto code = [&](auto change) {
+    SearchOptions o = Everything("foo");
+    change(o);
+    return Search(*segment, o).status().code();
+  };
+  using enum absl::StatusCode;
+  EXPECT_EQ(code([](auto& o) { o.pattern = "a("; }), kInvalidArgument);
+  EXPECT_EQ(code([](auto& o) { o.pattern = "a)(b"; }), kInvalidArgument);
+  EXPECT_EQ(code([](auto& o) { o.pattern = ""; }), kInvalidArgument);
+  EXPECT_EQ(code([](auto& o) { o.pattern = "\xFF"; }), kInvalidArgument);
+  EXPECT_EQ(code([](auto& o) { o.pattern = std::string(kMaxPatternBytes + 1, 'a'); }), kInvalidArgument);
+  EXPECT_EQ(code([](auto& o) { o.repo_filter = "["; }), kInvalidArgument);
+  EXPECT_EQ(code([](auto& o) { o.path_filter = "["; }), kInvalidArgument);
+  EXPECT_EQ(code([](auto&) {}), kOk);
+}
+
+TEST(Searcher, StopsWhenCancelledOrOutOfTime) {
+  TempDir dir;
+  std::vector<Doc> docs;
+  for (int i = 0; i < 1000; ++i) docs.push_back({"r", std::to_string(i), std::string(5000, 'x') + "foo\n"});
+  auto segment = BuildAndOpen(dir, docs);
+  int asked = 0;
+  const auto cancelled = Search(*segment, Everything("foo"), [&] { return ++asked == 3; });
+  EXPECT_EQ(cancelled.status().code(), absl::StatusCode::kCancelled);
+  EXPECT_EQ(asked, 3);
+
+  SearchOptions o = Everything("foo");
+  o.stop_at = std::chrono::steady_clock::now();
+  const auto late = Search(*segment, o);
+  ASSERT_TRUE(late.ok());
+  EXPECT_TRUE(late->incomplete);
+  EXPECT_LT(late->files_matched, 1000u);
+  EXPECT_FALSE(Search(*segment, Everything("foo"))->incomplete);
+}
+
+// Builds random patterns from a small alphabet, so that matches, near misses
+// and shared trigrams are all common.
+class PatternGenerator {
+ public:
+  explicit PatternGenerator(uint32_t seed) : rng_(seed) {}
+
+  std::string Pattern() {
+    std::string p = Alternation(0);
+    if (Chance(20)) p = "^" + p;
+    if (Chance(20)) p += "$";
+    if (Chance(12)) p = "(?i)" + p;
+    return p;
+  }
+
+  std::string Text() {
+    static const std::vector<std::string> kWords = {
+        "abc", "abd", "ABC", "bcd", "foo", "Foo", "k", "K", "s", "S", " ", " ", "_", "a", "b", "c", "x1",
+        "{2}", ".", "\\", "-", "]", "\xC3\xA9", "\xC3\x89", "\xE2\x84\xAA", "\xC5\xBF", "\xFF", "\t"};
+    std::string s;
+    for (size_t lines = rng_() % 8; lines > 0; --lines) {
+      for (size_t words = rng_() % 7; words > 0; --words) s += kWords[rng_() % kWords.size()];
+      if (lines > 1 || Chance(70)) s += '\n';
+    }
+    return s;
+  }
+
+  bool Chance(uint32_t percent) { return rng_() % 100 < percent; }
+
+ private:
+  std::string Pick(std::initializer_list<const char*> choices) { return *(choices.begin() + rng_() % choices.size()); }
+
+  std::string Alternation(int depth) {
+    std::string p = Sequence(depth);
+    while (Chance(18)) p += "|" + Sequence(depth);
+    return p;
+  }
+
+  std::string Sequence(int depth) {
+    std::string p;
+    for (uint32_t n = 1 + rng_() % 4; n > 0; --n) p += Repeated(depth);
+    return p;
+  }
+
+  std::string Repeated(int depth) {
+    std::string p = Atom(depth);
+    if (Chance(25)) p += Pick({"*", "+", "?", "{2}", "{0,2}", "{1,3}", "{2,}", "{0}", "{4}", "*?", "+?", "??"});
+    return p;
+  }
+
+  std::string Atom(int depth) {
+    if (depth < 3 && Chance(18)) {
+      const std::string open = Chance(15) ? "(?P<n" + std::to_string(name_++) + ">" : Pick({"(", "(?:", "(?i:", "(?-i:"});
+      return open + Alternation(depth + 1) + ")";
+    }
+    if (Chance(55)) return Pick({"abc", "abd", "bcd", "foo", "Foo", "a", "b", "c", "k", "s", "ab", "bc", "ABC", "x1"});
+    return Pick({".", "\\w", "\\d", "\\s", "\\S", "\\b", "\\B", "[abc]", "[^abc]", "[a-c]", "[A-Ck]", "[[:alpha:]]",
+                 "[]a]", "[a\\]-]", "[\\w-]", "\\x61", "\\x{62}", "\\143", "\\t", "\\n", "\\.", "\\\\", "\\Qa.b\\E",
+                 "\\Q{2}\\E", "{2", "\\{2}", "\xC3\xA9", "[\xC3\xA9x]", "\xE2\x84\xAA", "\\pL", "\\PL", "\\p{Lu}",
+                 "\\A", "\\z", "^", "$", "\\C", "(?i)", "(?-i)", "(?s)", "(?-m)", "(?s:.)", "_", " ", "-", "()"});
+  }
+
+  std::mt19937 rng_;
+  int name_ = 0;  // group names must be unique within a pattern
+};
+
+TEST(Equivalence, RandomRegexesMatchFullScan) {
+  int valid = 0;
+  int matched = 0;
+  for (uint32_t corpus = 0; corpus < 60; ++corpus) {
+    TempDir dir;
+    PatternGenerator random(corpus);
+    std::vector<Doc> docs;
+    for (int i = 0; i < 40; ++i) docs.push_back({"r", std::to_string(i), random.Text()});
+    auto segment = BuildAndOpen(dir, docs);
+    ASSERT_NE(segment, nullptr);
+    for (int i = 0; i < 500; ++i) {
+      SearchOptions o = Everything(random.Pattern());
+      o.ignore_case = random.Chance(25);
+      o.literal = random.Chance(5);
+      if (!o.literal && !RE2(o.pattern, RE2::Quiet).ok()) continue;
+      ++valid;
+      matched += !FullScan(docs, o).empty();
+      ExpectSameAsFullScan(*segment, docs, o);
+      if (HasFatalFailure()) return;
+    }
+  }
+  // Guards against a generator that quietly stopped testing anything.
+  EXPECT_GT(valid, 20000);
+  EXPECT_GT(matched, valid / 3);
+}
+
+}  // namespace
+}  // namespace trawl

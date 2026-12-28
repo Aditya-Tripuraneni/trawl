@@ -1,0 +1,220 @@
+#include "core/trigram_query.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <iterator>
+#include <utility>
+
+#include "core/trigram.h"
+
+namespace trawl {
+namespace {
+
+using Op = TrigramQuery::Op;
+
+// A larger query costs more to run than it saves. Dropping terms from an AND
+// only weakens it; an OR cannot lose terms, so it becomes All() instead.
+constexpr size_t kMaxQuerySize = 2000;
+
+void MergeUnique(std::vector<uint32_t>* into, const std::vector<uint32_t>& from) {
+  std::vector<uint32_t> merged;
+  merged.reserve(into->size() + from.size());
+  std::set_union(into->begin(), into->end(), from.begin(), from.end(), std::back_inserter(merged));
+  *into = std::move(merged);
+}
+
+bool Equal(const TrigramQuery& a, const TrigramQuery& b) {
+  return a.op == b.op && a.trigrams == b.trigrams &&
+         std::equal(a.subs.begin(), a.subs.end(), b.subs.begin(), b.subs.end(), Equal);
+}
+
+// A lone trigram reads the same as an AND or an OR.
+bool IsSingle(const TrigramQuery& q) { return q.trigrams.size() == 1 && q.subs.empty(); }
+
+TrigramQuery Combine(Op op, TrigramQuery a, TrigramQuery b) {
+  if (a.op != op && !IsSingle(a)) {
+    a = {.op = op, .trigrams = {}, .subs = {std::move(a)}};
+  }
+  a.op = op;
+  if (b.op == op || IsSingle(b)) {
+    MergeUnique(&a.trigrams, b.trigrams);
+    for (TrigramQuery& sub : b.subs) {
+      if (std::none_of(a.subs.begin(), a.subs.end(), [&](const auto& s) { return Equal(s, sub); })) {
+        a.subs.push_back(std::move(sub));
+      }
+    }
+  } else if (std::none_of(a.subs.begin(), a.subs.end(), [&](const auto& s) { return Equal(s, b); })) {
+    a.subs.push_back(std::move(b));
+  }
+  // In "x or (x and y)" the second half adds nothing, and likewise with "and"
+  // and "or" swapped.
+  std::erase_if(a.subs, [&](const TrigramQuery& sub) {
+    return std::any_of(sub.trigrams.begin(), sub.trigrams.end(), [&](uint32_t t) {
+      return std::binary_search(a.trigrams.begin(), a.trigrams.end(), t);
+    });
+  });
+  if (a.trigrams.empty() && a.subs.size() == 1) return std::move(a.subs.front());
+  return a;
+}
+
+void AppendTrigram(uint32_t trigram, std::string* out) {
+  for (int shift : {16, 8, 0}) {
+    const auto c = static_cast<unsigned char>(trigram >> shift);
+    if (c >= 0x20 && c < 0x7F) {
+      out->push_back(static_cast<char>(c));
+    } else {
+      char hex[5];
+      std::snprintf(hex, sizeof(hex), "\\x%02x", c);
+      out->append(hex);
+    }
+  }
+}
+
+}  // namespace
+
+TrigramQuery TrigramQuery::ForString(std::string_view s) {
+  if (s.size() < 3) return All();
+  TrigramQuery q{.op = Op::kAnd, .trigrams = {}, .subs = {}};
+  for (size_t i = 0; i + 2 < s.size(); ++i) {
+    q.trigrams.push_back(Trigram(FoldAscii(static_cast<unsigned char>(s[i])),
+                                 FoldAscii(static_cast<unsigned char>(s[i + 1])),
+                                 FoldAscii(static_cast<unsigned char>(s[i + 2]))));
+  }
+  std::sort(q.trigrams.begin(), q.trigrams.end());
+  q.trigrams.erase(std::unique(q.trigrams.begin(), q.trigrams.end()), q.trigrams.end());
+  return q;
+}
+
+TrigramQuery TrigramQuery::And(TrigramQuery a, TrigramQuery b) {
+  if (a.op == Op::kNone || b.op == Op::kNone) return None();
+  if (a.op == Op::kAll) return b;
+  if (b.op == Op::kAll) return a;
+  if (a.Size() + b.Size() > kMaxQuerySize) return a;
+  return Combine(Op::kAnd, std::move(a), std::move(b));
+}
+
+TrigramQuery TrigramQuery::Or(TrigramQuery a, TrigramQuery b) {
+  if (a.op == Op::kAll || b.op == Op::kAll) return All();
+  if (a.op == Op::kNone) return b;
+  if (b.op == Op::kNone) return a;
+  if (a.Size() + b.Size() > kMaxQuerySize) return All();
+  return Combine(Op::kOr, std::move(a), std::move(b));
+}
+
+size_t TrigramQuery::Size() const {
+  size_t n = 1 + trigrams.size();
+  for (const TrigramQuery& sub : subs) n += sub.Size();
+  return n;
+}
+
+std::string TrigramQuery::ToString() const {
+  if (op == Op::kAll) return "ALL";
+  if (op == Op::kNone) return "NONE";
+  const char separator = op == Op::kAnd ? ' ' : '|';
+  std::string out;
+  for (uint32_t t : trigrams) {
+    if (!out.empty()) out.push_back(separator);
+    AppendTrigram(t, &out);
+  }
+  for (const TrigramQuery& sub : subs) {
+    if (!out.empty()) out.push_back(separator);
+    out += sub.op == Op::kAnd ? "(" + sub.ToString() + ")" : sub.ToString();
+  }
+  return op == Op::kOr ? "(" + out + ")" : out;
+}
+
+namespace {
+
+std::vector<uint32_t> ReadAll(PostingCursor cursor) {
+  std::vector<uint32_t> docs;
+  docs.reserve(cursor.count());
+  for (; cursor.Valid(); cursor.Next()) docs.push_back(cursor.Doc());
+  return docs;
+}
+
+void IntersectWith(PostingCursor cursor, std::vector<uint32_t>* docs) {
+  size_t kept = 0;
+  for (uint32_t doc : *docs) {
+    cursor.Seek(doc);
+    if (!cursor.Valid()) break;
+    if (cursor.Doc() == doc) (*docs)[kept++] = doc;
+  }
+  docs->resize(kept);
+}
+
+Candidates EvaluateAnd(const TrigramQuery& query, const Segment& segment) {
+  // Shortest list first: it bounds the work done on all the others.
+  std::vector<PostingCursor> cursors;
+  cursors.reserve(query.trigrams.size());
+  for (uint32_t trigram : query.trigrams) {
+    auto cursor = segment.Find(trigram);
+    if (!cursor) return {};
+    cursors.push_back(*std::move(cursor));
+  }
+  std::sort(cursors.begin(), cursors.end(),
+            [](const auto& a, const auto& b) { return a.count() < b.count(); });
+
+  Candidates result{.all = true, .docs = {}};
+  for (PostingCursor& cursor : cursors) {
+    if (result.all) {
+      result = {.all = false, .docs = ReadAll(std::move(cursor))};
+    } else {
+      IntersectWith(std::move(cursor), &result.docs);
+    }
+    if (result.docs.empty()) return result;
+  }
+  for (const TrigramQuery& sub : query.subs) {
+    Candidates other = Evaluate(sub, segment);
+    if (other.all) continue;
+    if (result.all) {
+      result = std::move(other);
+    } else {
+      const auto end = std::set_intersection(result.docs.begin(), result.docs.end(), other.docs.begin(),
+                                             other.docs.end(), result.docs.begin());
+      result.docs.erase(end, result.docs.end());
+    }
+    if (!result.all && result.docs.empty()) return result;
+  }
+  return result;
+}
+
+Candidates EvaluateOr(const TrigramQuery& query, const Segment& segment) {
+  // Lists overlap a lot, so marking files in a table beats merging the lists.
+  std::vector<bool> seen(segment.doc_count(), false);
+  const auto mark = [&](uint32_t doc) {
+    if (doc < seen.size()) seen[doc] = true;
+  };
+  for (uint32_t trigram : query.trigrams) {
+    auto cursor = segment.Find(trigram);
+    if (!cursor) continue;
+    for (; cursor->Valid(); cursor->Next()) mark(cursor->Doc());
+  }
+  for (const TrigramQuery& sub : query.subs) {
+    const Candidates other = Evaluate(sub, segment);
+    if (other.all) return other;
+    for (uint32_t doc : other.docs) mark(doc);
+  }
+  Candidates result;
+  for (uint32_t doc = 0; doc < seen.size(); ++doc) {
+    if (seen[doc]) result.docs.push_back(doc);
+  }
+  return result;
+}
+
+}  // namespace
+
+Candidates Evaluate(const TrigramQuery& query, const Segment& segment) {
+  switch (query.op) {
+    case Op::kAll:
+      return {.all = true, .docs = {}};
+    case Op::kNone:
+      return {};
+    case Op::kAnd:
+      return EvaluateAnd(query, segment);
+    case Op::kOr:
+      return EvaluateOr(query, segment);
+  }
+  return {.all = true, .docs = {}};
+}
+
+}  // namespace trawl

@@ -1,0 +1,155 @@
+#include "core/segment.h"
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <functional>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/crc/crc32c.h"
+#include "absl/status/status.h"
+#include "absl/strings/str_cat.h"
+
+namespace trawl {
+namespace {
+
+bool StrictlyIncreasing(std::span<const uint32_t> v) {
+  return std::adjacent_find(v.begin(), v.end(), std::greater_equal<>()) == v.end();
+}
+
+}  // namespace
+
+absl::StatusOr<std::shared_ptr<const Segment>> Segment::Open(const std::string& path) {
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return absl::ErrnoToStatus(errno, absl::StrCat("opening ", path));
+  const absl::Cleanup close_fd = [fd] { ::close(fd); };
+
+  struct stat st;
+  if (::fstat(fd, &st) != 0) return absl::ErrnoToStatus(errno, absl::StrCat("reading ", path));
+  const auto size = static_cast<size_t>(st.st_size);
+  if (size < sizeof(SegmentHeader)) return absl::DataLossError(absl::StrCat(path, ": too short"));
+
+  void* base = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+  if (base == MAP_FAILED) return absl::ErrnoToStatus(errno, absl::StrCat("mapping ", path));
+  std::shared_ptr<Segment> segment(new Segment(static_cast<const char*>(base), size));
+  if (auto s = segment->Validate(); !s.ok()) {
+    return absl::Status(s.code(), absl::StrCat(path, ": ", s.message()));
+  }
+  return segment;
+}
+
+Segment::~Segment() { ::munmap(const_cast<char*>(base_), size_); }
+
+template <typename T>
+std::span<const T> Segment::SectionAs(SectionId id) const {
+  const SectionEntry& s = header_->sections[id];
+  return {reinterpret_cast<const T*>(base_ + s.offset), s.length / sizeof(T)};
+}
+
+absl::Status Segment::Validate() {
+  header_ = reinterpret_cast<const SegmentHeader*>(base_);
+  if (std::memcmp(header_->magic, kSegmentMagic, sizeof(kSegmentMagic)) != 0) {
+    return absl::DataLossError("not a trawl segment");
+  }
+  const auto header_crc = absl::ComputeCrc32c({base_, offsetof(SegmentHeader, header_crc)});
+  if (static_cast<uint32_t>(header_crc) != header_->header_crc) {
+    return absl::DataLossError("damaged header");
+  }
+  if (header_->version != kSegmentVersion) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("format version ", header_->version, ", expected ", kSegmentVersion));
+  }
+  if (header_->file_size != size_) return absl::DataLossError("wrong file size");
+
+  // Sections must follow one another exactly, so no byte goes unchecked.
+  uint64_t expected_offset = sizeof(SegmentHeader);
+  for (const SectionEntry& s : header_->sections) {
+    if (s.offset != expected_offset || s.length > size_ || PadTo8(s.length) > size_ - s.offset) {
+      return absl::DataLossError("bad section layout");
+    }
+    if (static_cast<uint32_t>(absl::ComputeCrc32c({base_ + s.offset, PadTo8(s.length)})) != s.crc) {
+      return absl::DataLossError("checksum mismatch");
+    }
+    expected_offset += PadTo8(s.length);
+  }
+  if (expected_offset != size_) return absl::DataLossError("bad section layout");
+
+  docs_ = SectionAs<DocRecord>(kDocs);
+  keys_ = SectionAs<uint32_t>(kKeys);
+  offsets_ = SectionAs<uint64_t>(kOffsets);
+  counts_ = SectionAs<uint32_t>(kCounts);
+  exotic_ = SectionAs<uint32_t>(kExotic);
+
+  // The checksums rule out accidents. These checks also keep a file written by
+  // a buggy builder from sending the reader out of bounds.
+  const uint64_t trigrams = header_->trigram_count;
+  if (docs_.size() != header_->doc_count || keys_.size() != trigrams ||
+      counts_.size() != trigrams || offsets_.size() != trigrams + 1) {
+    return absl::DataLossError("inconsistent counts");
+  }
+  const uint64_t content_bytes = header_->sections[kContents].length;
+  const uint64_t string_bytes = header_->sections[kStrings].length;
+  for (const DocRecord& d : docs_) {
+    if (d.content_offset > content_bytes || d.content_length > content_bytes - d.content_offset ||
+        uint64_t{d.repo_offset} + d.repo_length > string_bytes ||
+        uint64_t{d.path_offset} + d.path_length > string_bytes) {
+      return absl::DataLossError("file record out of bounds");
+    }
+  }
+  if (!StrictlyIncreasing(keys_) ||
+      !std::is_sorted(offsets_.begin(), offsets_.end()) ||
+      offsets_.back() != header_->sections[kPostings].length) {
+    return absl::DataLossError("bad trigram dictionary");
+  }
+  if (!StrictlyIncreasing(exotic_) || (!exotic_.empty() && exotic_.back() >= docs_.size())) {
+    return absl::DataLossError("bad file list");
+  }
+  return absl::OkStatus();
+}
+
+DocView Segment::doc(uint32_t id) const {
+  const DocRecord& d = docs_[id];
+  const char* strings = base_ + header_->sections[kStrings].offset;
+  const char* contents = base_ + header_->sections[kContents].offset;
+  return {
+      .repo = {strings + d.repo_offset, d.repo_length},
+      .path = {strings + d.path_offset, d.path_length},
+      .content = {contents + d.content_offset, d.content_length},
+  };
+}
+
+std::optional<size_t> Segment::IndexOf(uint32_t trigram) const {
+  const auto it = std::lower_bound(keys_.begin(), keys_.end(), trigram);
+  if (it == keys_.end() || *it != trigram) return std::nullopt;
+  return static_cast<size_t>(it - keys_.begin());
+}
+
+std::optional<PostingCursor> Segment::Find(uint32_t trigram) const {
+  const auto i = IndexOf(trigram);
+  if (!i) return std::nullopt;
+  const char* postings = base_ + header_->sections[kPostings].offset;
+  return PostingCursor({postings + offsets_[*i], offsets_[*i + 1] - offsets_[*i]}, counts_[*i]);
+}
+
+uint32_t Segment::Frequency(uint32_t trigram) const {
+  const auto i = IndexOf(trigram);
+  return i ? counts_[*i] : 0;
+}
+
+SegmentStats Segment::stats() const {
+  return {
+      .file_bytes = size_,
+      .content_bytes = header_->sections[kContents].length,
+      .posting_bytes = header_->sections[kPostings].length,
+      .posting_count = header_->posting_count,
+      .doc_count = header_->doc_count,
+      .trigram_count = header_->trigram_count,
+  };
+}
+
+}  // namespace trawl
