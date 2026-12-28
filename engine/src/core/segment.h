@@ -1,6 +1,7 @@
 // A segment is one immutable, memory-mapped index file covering one shard.
 //
-//   header    magic, version, counts, and {offset, length, CRC32C} per section
+//   header    magic, version, identity, counts, and {offset, length, CRC32C}
+//             per section
 //   contents  the raw bytes of every file, back to back
 //   docs      one DocRecord per file
 //   chunks    one ChunkRecord per chunk
@@ -32,6 +33,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "core/postings.h"
 
@@ -40,7 +42,7 @@ namespace trawl {
 static_assert(std::endian::native == std::endian::little, "the segment format is little-endian and read in place");
 
 inline constexpr char kSegmentMagic[8] = {'T', 'R', 'A', 'W', 'L', 'S', 'G', '1'};
-inline constexpr uint32_t kSegmentVersion = 1;
+inline constexpr uint32_t kSegmentVersion = 2;
 
 enum SectionId : uint32_t {
   kContents,
@@ -62,6 +64,16 @@ struct SectionEntry {
   uint32_t reserved;
 };
 
+// Which part of which index a segment is. It travels with the file, so that a
+// server given the wrong one can be noticed: a search that covers one shard
+// twice and another not at all returns wrong totals and no error.
+struct SegmentIdentity {
+  std::string generation;  // names the index build; at most 32 of [A-Za-z0-9._-]
+  uint32_t shard = 0;
+  uint32_t shard_count = 1;
+};
+absl::Status CheckIdentity(const SegmentIdentity& identity);
+
 struct SegmentHeader {
   char magic[8];
   uint32_t version;
@@ -70,11 +82,14 @@ struct SegmentHeader {
   uint32_t chunk_count;
   uint64_t posting_count;
   uint64_t file_size;
+  char generation[32];  // padded with zeros
+  uint32_t shard;
+  uint32_t shard_count;
   SectionEntry sections[kSectionCount];
   uint32_t reserved2;
   uint32_t header_crc;  // covers everything before it
 };
-static_assert(sizeof(SegmentHeader) == 264);
+static_assert(sizeof(SegmentHeader) == 304);
 
 struct DocRecord {
   uint64_t content_offset;
@@ -124,6 +139,8 @@ class Segment {
   Segment(const Segment&) = delete;
   Segment& operator=(const Segment&) = delete;
 
+  const SegmentIdentity& identity() const { return identity_; }
+
   uint32_t doc_count() const { return header_->doc_count; }
   DocView doc(uint32_t id) const;
 
@@ -149,6 +166,7 @@ class Segment {
   const char* base_;
   size_t size_;
   const SegmentHeader* header_ = nullptr;
+  SegmentIdentity identity_;
   std::span<const DocRecord> docs_;
   std::span<const ChunkRecord> chunks_;
   std::span<const uint32_t> keys_;

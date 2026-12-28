@@ -47,6 +47,33 @@ TEST(Segment, RoundTrip) {
   EXPECT_EQ(segment->Frequency(Trigram('z', 'z', 'z')), 0u);
 }
 
+TEST(Segment, KnowsWhichPartOfWhichIndexItIs) {
+  TempDir dir;
+  const std::string path = dir.file("a.seg");
+  auto builder = SegmentBuilder::Create(path, {.generation = "c96608bde6020c53", .shard = 2, .shard_count = 8});
+  ASSERT_TRUE(builder.ok()) << builder.status();
+  ASSERT_TRUE((*builder)->Finish().ok());
+  auto segment = Segment::Open(path);
+  ASSERT_TRUE(segment.ok()) << segment.status();
+  EXPECT_EQ((*segment)->identity().generation, "c96608bde6020c53");
+  EXPECT_EQ((*segment)->identity().shard, 2u);
+  EXPECT_EQ((*segment)->identity().shard_count, 8u);
+}
+
+TEST(SegmentBuilder, RefusesAnImpossibleIdentity) {
+  TempDir dir;
+  for (const SegmentIdentity& bad : {
+           SegmentIdentity{.generation = "g", .shard = 2, .shard_count = 2},
+           SegmentIdentity{.generation = "g", .shard = 0, .shard_count = 0},
+           SegmentIdentity{.generation = std::string(33, 'g')},
+           SegmentIdentity{.generation = "a/b"},
+           SegmentIdentity{.generation = "caf\xE9"},
+       }) {
+    EXPECT_FALSE(SegmentBuilder::Create(dir.file("a.seg"), bad).ok()) << bad.generation << " " << bad.shard;
+  }
+  EXPECT_TRUE(SegmentBuilder::Create(dir.file("a.seg"), {.generation = std::string(32, 'g')}).ok());
+}
+
 TEST(Segment, TrigramsNeverSpanLines) {
   TempDir dir;
   auto segment = BuildAndOpen(dir, {{"r", "p", "ab\ncd\nxyz"}});

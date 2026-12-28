@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -31,10 +33,21 @@ func TestMain(m *testing.M) {
 }
 
 func fakeIndexer(mode string) error {
-	if len(os.Args) != 3 || os.Args[1] != "--out" {
+	flags := flag.NewFlagSet("fake indexer", flag.ContinueOnError)
+	file := flags.String("out", "", "")
+	generation := flags.String("generation", "", "")
+	shard := flags.String("shard", "", "")
+	if err := flags.Parse(os.Args[1:]); err != nil {
+		return err
+	}
+	var number, count int
+	if _, err := fmt.Sscanf(*shard, "%d/%d", &number, &count); err != nil {
+		return fmt.Errorf("bad shard %q: %w", *shard, err)
+	}
+	if *generation == "" || number >= count || filepath.Base(*file) != shardFile(number) {
 		return fmt.Errorf("unexpected arguments %q", os.Args[1:])
 	}
-	out := os.Args[2]
+	out := *file
 	switch mode {
 	case "ok":
 		return writeFakeSegment(out)

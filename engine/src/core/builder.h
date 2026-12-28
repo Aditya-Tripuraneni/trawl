@@ -20,7 +20,8 @@ namespace trawl {
 // only once it is complete, so a crash never leaves a half-written segment.
 class SegmentBuilder {
  public:
-  static absl::StatusOr<std::unique_ptr<SegmentBuilder>> Create(const std::string& path);
+  static absl::StatusOr<std::unique_ptr<SegmentBuilder>> Create(const std::string& path,
+                                                                 const SegmentIdentity& identity = {});
   ~SegmentBuilder();
   SegmentBuilder(const SegmentBuilder&) = delete;
   SegmentBuilder& operator=(const SegmentBuilder&) = delete;

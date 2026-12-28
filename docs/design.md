@@ -15,7 +15,8 @@ once matters: reading repositories, fanning out searches, and dealing with slow 
 ## The index
 
 A **segment** is one immutable file that covers one shard. It is memory-mapped, so opening it reads nothing but what is needed to check it, and several
-processes on a machine share one copy in memory. Every section has a CRC32C. A damaged or truncated file is refused.
+processes on a machine share one copy in memory. Every section has a CRC32C. A damaged or truncated file is refused. The header says which index
+build and which shard the file is, however it was copied or mounted.
 
 The index maps every **trigram**, three bytes in a row in lower case, to the places that contain it. A search for `kmalloc` needs text that
 contains `kma`, `mal`, `all`, `llo` and `loc`. Intersecting five sorted lists rules out nearly everything.

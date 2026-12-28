@@ -13,6 +13,7 @@
 #include "absl/cleanup/cleanup.h"
 #include "absl/crc/crc32c.h"
 #include "absl/status/status.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 
 namespace trawl {
@@ -23,6 +24,19 @@ bool StrictlyIncreasing(std::span<const uint32_t> v) {
 }
 
 }  // namespace
+
+absl::Status CheckIdentity(const SegmentIdentity& identity) {
+  const auto allowed = [](unsigned char c) { return absl::ascii_isalnum(c) || c == '.' || c == '_' || c == '-'; };
+  if (identity.generation.size() > sizeof(SegmentHeader::generation) ||
+      !std::all_of(identity.generation.begin(), identity.generation.end(), allowed)) {
+    return absl::InvalidArgumentError("the generation must be at most 32 letters, digits, dots, dashes and underscores");
+  }
+  if (identity.shard >= identity.shard_count) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("there is no shard ", identity.shard, " among ", identity.shard_count, ", counting from 0"));
+  }
+  return absl::OkStatus();
+}
 
 absl::StatusOr<std::shared_ptr<const Segment>> Segment::Open(const std::string& path) {
   const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
@@ -66,6 +80,12 @@ absl::Status Segment::Validate() {
     return absl::DataLossError("damaged header");
   }
   if (header_->file_size != size_) return absl::DataLossError("wrong file size");
+  identity_ = {
+      .generation = {header_->generation, ::strnlen(header_->generation, sizeof(header_->generation))},
+      .shard = header_->shard,
+      .shard_count = header_->shard_count,
+  };
+  if (auto s = CheckIdentity(identity_); !s.ok()) return absl::DataLossError(s.message());
 
   // Sections must follow one another exactly, so no byte goes unchecked.
   uint64_t expected_offset = sizeof(SegmentHeader);

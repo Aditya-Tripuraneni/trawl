@@ -15,11 +15,20 @@ import (
 	trawlv1 "github.com/Aditya-Tripuraneni/trawl/gen/trawl/v1"
 )
 
+// segment says where to write a segment, and which part of which index it is.
+type segment struct {
+	file       string
+	generation string
+	shard      int
+	shardCount int
+}
+
 // runIndexer writes one segment file by running the indexer on the documents
 // that arrive on docs, until docs is closed. After an error it stops receiving,
 // so senders must also watch for that.
-func runIndexer(ctx context.Context, indexer, file string, docs <-chan *trawlv1.Document) error {
-	cmd := exec.CommandContext(ctx, indexer, "--out", file)
+func runIndexer(ctx context.Context, indexer string, out segment, docs <-chan *trawlv1.Document) error {
+	cmd := exec.CommandContext(ctx, indexer, "--out", out.file, "--generation", out.generation,
+		"--shard", fmt.Sprintf("%d/%d", out.shard, out.shardCount))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	// A process that the indexer left behind could hold stderr open forever.
@@ -45,7 +54,7 @@ func runIndexer(ctx context.Context, indexer, file string, docs <-chan *trawlv1.
 	if sendErr != nil {
 		return fmt.Errorf("%s exited before reading all documents: %w", indexer, sendErr)
 	}
-	if _, err := os.Stat(file); err != nil {
+	if _, err := os.Stat(out.file); err != nil {
 		return fmt.Errorf("%s wrote no segment: %w", indexer, err)
 	}
 	return nil

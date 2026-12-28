@@ -81,7 +81,7 @@ func buildGeneration(ctx context.Context, corpus *Corpus, opts BuildOptions, dir
 		return nil, err
 	}
 
-	shards, skipped, err := writeShards(ctx, corpus, opts, staged)
+	shards, skipped, err := writeShards(ctx, corpus, opts, staged, filepath.Base(dir))
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func buildGeneration(ctx context.Context, corpus *Corpus, opts BuildOptions, dir
 }
 
 // writeShards runs one indexer per shard and deals the files out to them.
-func writeShards(ctx context.Context, corpus *Corpus, opts BuildOptions, dir string) ([]Shard, Skipped, error) {
+func writeShards(ctx context.Context, corpus *Corpus, opts BuildOptions, dir, generation string) ([]Shard, Skipped, error) {
 	// The first thing to go wrong cancels everything else, and is what the
 	// caller gets to see rather than the failures that follow from it.
 	ctx, fail := context.WithCancelCause(ctx)
@@ -118,7 +118,8 @@ func writeShards(ctx context.Context, corpus *Corpus, opts BuildOptions, dir str
 		shards[i].File = shardFile(i)
 		queues[i] = make(chan *trawlv1.Document, queueLength)
 		indexers.Go(func() {
-			if err := runIndexer(ctx, opts.Indexer, filepath.Join(dir, shards[i].File), queues[i]); err != nil {
+			out := segment{filepath.Join(dir, shards[i].File), generation, i, opts.Shards}
+			if err := runIndexer(ctx, opts.Indexer, out, queues[i]); err != nil {
 				fail(fmt.Errorf("%s: %w", shards[i].File, err))
 			}
 		})

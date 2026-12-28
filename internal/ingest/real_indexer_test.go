@@ -2,7 +2,9 @@ package ingest
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,6 +65,24 @@ func TestBuildWithRealIndexer(t *testing.T) {
 			t.Errorf("%s differs between two builds of the same input", shard.File)
 		}
 		segments = append(segments, segment)
+	}
+	for i, shard := range first.Manifest.Shards {
+		description, err := exec.Command(indexer, "--inspect", filepath.Join(first.Dir, shard.File)).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		type identity struct {
+			Generation string
+			Shard      int
+			ShardCount int `json:"shard_count"`
+		}
+		var got identity
+		if err := json.Unmarshal(description, &got); err != nil {
+			t.Fatal(err)
+		}
+		if want := (identity{first.Manifest.Generation, i, 3}); got != want {
+			t.Errorf("%s says it is %+v, want %+v", shard.File, got, want)
+		}
 	}
 	// Segments keep file contents as they are, so each must be in its shard.
 	for path, content := range files {

@@ -92,7 +92,7 @@ func TestBuildWritesGeneration(t *testing.T) {
 	checkEntries(t, out, "current", m.Generation)
 	checkEntries(t, result.Dir, "manifest.json", "shard-000.seg", "shard-001.seg", "shard-002.seg")
 
-	if m.FormatVersion != 3 || m.ShardCount != 3 || m.MaxFileBytes != testLimit {
+	if m.FormatVersion != 4 || m.ShardCount != 3 || m.MaxFileBytes != testLimit {
 		t.Errorf("unexpected manifest: %+v", m)
 	}
 	if m.CreatedAt.Before(start) || m.CreatedAt.After(time.Now()) {
@@ -147,7 +147,7 @@ func TestManifestFormat(t *testing.T) {
 	}
 	delete(got, "created_at")
 	want := map[string]any{
-		"format_version": 3.0,
+		"format_version": 4.0,
 		"generation":     result.Manifest.Generation,
 		"shard_count":    1.0,
 		"max_file_bytes": float64(testLimit),

@@ -136,7 +136,8 @@ func buildGeneration(ctx context.Context, indexer, dir string, shards int, g gen
 	for shard := range shards {
 		file := fmt.Sprintf("shard-%03d.seg", shard)
 		manifest.Shards = append(manifest.Shards, shardEntry{file})
-		cmd := exec.CommandContext(ctx, indexer, "--out", filepath.Join(dir, file))
+		cmd := exec.CommandContext(ctx, indexer, "--out", filepath.Join(dir, file),
+			"--generation", g.name, "--shard", fmt.Sprintf("%d/%d", shard, shards))
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Ctrl-C is for this program to handle
 		cmd.Stderr = os.Stderr
 		stdin, err := cmd.StdinPipe()

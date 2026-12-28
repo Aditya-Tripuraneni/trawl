@@ -42,8 +42,13 @@ SegmentBuilder::~SegmentBuilder() {
   }
 }
 
-absl::StatusOr<std::unique_ptr<SegmentBuilder>> SegmentBuilder::Create(const std::string& path) {
+absl::StatusOr<std::unique_ptr<SegmentBuilder>> SegmentBuilder::Create(const std::string& path,
+                                                                        const SegmentIdentity& identity) {
+  if (auto s = CheckIdentity(identity); !s.ok()) return s;
   std::unique_ptr<SegmentBuilder> builder(new SegmentBuilder(path));
+  identity.generation.copy(builder->header_.generation, sizeof(SegmentHeader::generation));
+  builder->header_.shard = identity.shard;
+  builder->header_.shard_count = identity.shard_count;
   builder->file_ = std::fopen(builder->temp_path_.c_str(), "wb");
   if (builder->file_ == nullptr) {
     return absl::ErrnoToStatus(errno, absl::StrCat("creating ", builder->temp_path_));
