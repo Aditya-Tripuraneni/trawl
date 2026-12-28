@@ -96,6 +96,8 @@ Files are assigned to shards by a hash of their name. The query server sends a s
 ## What it does not do
 
 - It does not update an index in place. A change means a new generation.
+- It never deletes an old generation. Once every shard has loaded the new one, this deletes the others in `data/index`:
+  `keep="$(readlink data/index/current)" && find data/index -mindepth 1 -maxdepth 1 -type d ! -name "$keep" -exec rm -r {} +`
 - It searches one commit per repository, not the history.
 - A match cannot span lines.
 - It leaves out binary files, files over 8 MiB (unless told otherwise), files with a line over 256 KiB, symbolic links and submodules.
