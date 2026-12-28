@@ -93,18 +93,22 @@ func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 	for {
 		select {
 		case <-backupDue:
-			backupDue = nil // one backup is enough
 			// Not as a last resort: the replica already at work is a better bet than
 			// one that keeps failing.
 			i, ok := s.balancer.acquire(tried, false)
-			switch {
-			case !ok:
-			case s.budget.spend():
+			if ok && s.budget.spend() {
 				s.metrics.backups.Inc()
 				send(i, true)
-			default:
+				backupDue = nil // one backup is enough
+				continue
+			}
+			if ok {
+				s.metrics.overBudget.Inc()
 				s.balancer.release(i, abandoned)
 			}
+			// Keep asking. If the first replica hangs, giving up on a backup because
+			// there was no budget for it just now would mean waiting for the deadline.
+			backupTimer.Reset(s.delay.current())
 
 		case r := <-replies:
 			waiting--

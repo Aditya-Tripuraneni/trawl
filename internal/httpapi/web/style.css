@@ -77,7 +77,6 @@ input[type="search"], input[type="text"] {
 input[type="search"] { flex: 1; }
 input[type="text"] { padding: 0.2rem 0.5rem; font-size: 0.87rem; }
 input::placeholder { color: var(--quiet); opacity: 1; font-family: system-ui, sans-serif; }
-input[aria-invalid="true"] { border-color: light-dark(#b3261e, #f2938c); }
 
 button {
   padding: 0.4rem 1rem;

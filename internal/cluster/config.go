@@ -49,7 +49,9 @@ func DefaultConfig(shards Topology) Config {
 	return Config{
 		Shards: shards,
 		Backup: BackupPolicy{
-			Budget:     0.05,
+			// By definition 5% of searches take longer than the 95th percentile, so
+			// that much is used up on an ordinary day. The rest is for a bad one.
+			Budget:     0.10,
 			Percentile: 0.95,
 			MinDelay:   time.Millisecond,
 			MaxDelay:   500 * time.Millisecond,
@@ -70,8 +72,8 @@ func (c *Config) validate() error {
 	if !(c.Backup.Percentile > 0 && c.Backup.Percentile < 1) {
 		return fmt.Errorf("backup percentile %v is not between 0 and 1", c.Backup.Percentile)
 	}
-	if c.Backup.MinDelay < 0 || c.Backup.MaxDelay < c.Backup.MinDelay {
-		return fmt.Errorf("backup delay bounds %v and %v are not in order", c.Backup.MinDelay, c.Backup.MaxDelay)
+	if c.Backup.MinDelay <= 0 || c.Backup.MaxDelay < c.Backup.MinDelay {
+		return fmt.Errorf("backup delay bounds %v and %v are not positive and in order", c.Backup.MinDelay, c.Backup.MaxDelay)
 	}
 	if c.CooldownAfter < 1 {
 		return errors.New("a replica must be allowed at least one failure before its cooldown")

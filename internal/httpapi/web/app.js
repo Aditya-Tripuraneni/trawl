@@ -57,7 +57,6 @@ async function show() {
   const query = params.get("q") ?? "";
   document.title = query ? `${query} - Trawl` : "Trawl code search";
   $("start").hidden = query !== "";
-  queryBox.removeAttribute("aria-invalid");
   if (!query) {
     clear();
     showIndexSize(search.signal);
@@ -74,10 +73,10 @@ async function show() {
     const answer = await response.json();
     if (search.signal.aborted) return;
     if (response.ok) showAnswer(answer);
-    else showError(answer.error);
+    else showError(answer.error.message);
   } catch {
     if (search.signal.aborted) return;
-    showError({ code: "network", message: "The server cannot be reached. Check your connection and search again." });
+    showError("The server cannot be reached. Check your connection and search again.");
   } finally {
     clearTimeout(slow);
     if (!search.signal.aborted) results.removeAttribute("aria-busy");
@@ -102,10 +101,9 @@ function clear() {
   more.hidden = true;
 }
 
-function showError(error) {
+function showError(message) {
   clear();
-  if (error.code === "invalid_query") queryBox.setAttribute("aria-invalid", "true");
-  $("message").append(element("p", "message error", error.message));
+  $("message").append(element("p", "message error", message));
 }
 
 function showAnswer(answer) {

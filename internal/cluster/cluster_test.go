@@ -202,6 +202,82 @@ trawl_replicas_in_cooldown{shard="0"} 0
 	})
 }
 
+// A search on a hanging replica whose backup is due while the budget happens to
+// be used up must get one later, not wait for its deadline.
+func TestStuckSearchGetsABackupOnceTheBudgetAllows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		slow := shardtest.Delay(50*time.Millisecond, shardtest.Answer(answer()))
+		a := network.Start("a:1", nil, slow)
+		b := network.Start("b:1", nil, slow)
+		c := connect(t, network, "a:1,b:1", backupAfter(10*time.Millisecond, 0.1))
+		for range 50 { // uses up the budget
+			if _, err := c.Search(t.Context(), foo); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		a.SetSearch(shardtest.Hang)
+		b.SetSearch(shardtest.Answer(answer()))
+		var searches sync.WaitGroup
+		const total, checked = 500, 400
+		for i := range total {
+			searches.Go(func() {
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				start := time.Now()
+				got, err := c.Search(ctx, foo)
+				if i >= checked {
+					return // too few searches follow to pay for a backup
+				}
+				if err != nil || got.Incomplete() {
+					t.Errorf("got %v, %v; want a complete answer", got, err)
+				}
+				if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+					t.Errorf("took %v although a good replica was free all the time", elapsed)
+				}
+			})
+			time.Sleep(10 * time.Millisecond)
+		}
+		searches.Wait()
+	})
+}
+
+func TestBackupDelayIsLearntFromPastSearches(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		usual := shardtest.Delay(5*time.Millisecond, shardtest.Answer(answer()))
+		a, b := network.Start("a:1", nil, usual), network.Start("b:1", nil, usual)
+		c := connect(t, network, "a:1,b:1", func(cfg *cluster.Config) {
+			cfg.Backup.MaxDelay = time.Hour
+			cfg.Backup.Budget = 1 // so that only the delay matters
+		})
+		for range 100 {
+			if _, err := c.Search(t.Context(), foo); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		synctest.Wait() // for cancelled backups that are still on their way to a shard
+		var calls atomic.Int32
+		firstHangs := func(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
+			if calls.Add(1) == 1 {
+				return shardtest.Hang(ctx, req)
+			}
+			return usual(ctx, req)
+		}
+		a.SetSearch(firstHangs)
+		b.SetSearch(firstHangs)
+		start := time.Now()
+		if _, err := c.Search(t.Context(), foo); err != nil {
+			t.Fatal(err)
+		}
+		if elapsed := time.Since(start); elapsed != 10*time.Millisecond {
+			t.Errorf("took %v, want the usual 5ms before the backup and 5ms for its answer", elapsed)
+		}
+	})
+}
+
 // A backup to a replica that is known to fail would waste the budget, and its
 // failure would extend the replica's cooldown.
 func TestNoBackupToACoolingReplica(t *testing.T) {
@@ -763,6 +839,7 @@ func TestNewRejectsBadConfig(t *testing.T) {
 		"budget over 1":       func(c *cluster.Config) { c.Backup.Budget = 1.1 },
 		"percentile 0":        func(c *cluster.Config) { c.Backup.Percentile = 0 },
 		"percentile 95":       func(c *cluster.Config) { c.Backup.Percentile = 95 },
+		"no backup delay":     func(c *cluster.Config) { c.Backup.MinDelay = 0 },
 		"delays swapped":      func(c *cluster.Config) { c.Backup.MinDelay, c.Backup.MaxDelay = 2, 1 },
 		"no failures allowed": func(c *cluster.Config) { c.CooldownAfter = 0 },
 		"negative cooldown":   func(c *cluster.Config) { c.Cooldown = -1 },

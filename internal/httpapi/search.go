@@ -50,13 +50,17 @@ func (h *handler) search(w http.ResponseWriter, r *http.Request) {
 	outcome := outcomeComplete
 	if result.Incomplete() {
 		outcome = outcomeIncomplete
-		h.Log.Warn("incomplete search", "problems", result.Problems)
+		h.Log.Debug("incomplete search", "problems", result.Problems)
 	}
 	h.metrics.searches.WithLabelValues(outcome).Inc()
 	h.metrics.latency.Observe(elapsed.Seconds())
 	h.writeJSON(w, http.StatusOK, toResponse(result, elapsed))
 }
 
+// searchFailed answers a search that has no result. What the shards cause is
+// logged only at debug level, here and above: in an outage every search would
+// add a line, while the cluster reports each failing replica once and the
+// metrics count the rest.
 func (h *handler) searchFailed(w http.ResponseWriter, err error) {
 	var (
 		outcome string
@@ -71,11 +75,11 @@ func (h *handler) searchFailed(w http.ResponseWriter, err error) {
 		h.writeError(w, http.StatusBadRequest, api.CodeInvalidQuery, "The query is not valid: "+invalid.Reason)
 	case errors.Is(err, context.DeadlineExceeded):
 		outcome = outcomeTimeout
-		h.Log.Warn("search timed out", "error", err)
+		h.Log.Debug("search timed out", "error", err)
 		h.writeError(w, http.StatusGatewayTimeout, api.CodeTimeout, "The search took too long. A longer or rarer pattern is faster.")
 	case errors.As(err, &down):
 		outcome = outcomeUnavailable
-		h.Log.Error("search failed", "error", err)
+		h.Log.Debug("no shard answered", "error", err)
 		h.writeError(w, http.StatusServiceUnavailable, api.CodeUnavailable, "The search index cannot be reached. Try again in a moment.")
 	default:
 		outcome = outcomeError

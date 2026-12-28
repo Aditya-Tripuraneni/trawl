@@ -15,6 +15,7 @@ type metrics struct {
 	errors     *prometheus.CounterVec
 	backups    *prometheus.CounterVec
 	backupWins *prometheus.CounterVec
+	overBudget *prometheus.CounterVec
 	failovers  *prometheus.CounterVec
 }
 
@@ -26,6 +27,7 @@ type shardMetrics struct {
 	errors     *prometheus.CounterVec // by replica and code
 	backups    prometheus.Counter
 	backupWins prometheus.Counter
+	overBudget prometheus.Counter
 	failovers  prometheus.Counter
 }
 
@@ -44,6 +46,7 @@ func newMetrics(r prometheus.Registerer) *metrics {
 		errors:     counter("trawl_replica_errors_total", "Failed requests to a replica by gRPC status code.", "shard", "replica", "code"),
 		backups:    counter("trawl_backup_requests_total", "Backup requests sent because a replica was slow.", "shard"),
 		backupWins: counter("trawl_backup_wins_total", "Backup requests that answered first.", "shard"),
+		overBudget: counter("trawl_backups_over_budget_total", "Backup requests put off because the budget was used up.", "shard"),
 		failovers:  counter("trawl_failovers_total", "Requests sent to another replica because one failed.", "shard"),
 	}
 }
@@ -62,6 +65,7 @@ func (m *metrics) forShard(index int, b *balancer) *shardMetrics {
 		errors:     m.errors.MustCurryWith(labels),
 		backups:    m.backups.With(labels),
 		backupWins: m.backupWins.With(labels),
+		overBudget: m.overBudget.With(labels),
 		failovers:  m.failovers.With(labels),
 	}
 }

@@ -28,8 +28,7 @@ type Backend interface {
 // Config holds what the handlers need. Everything but Log is required.
 type Config struct {
 	Backend Backend
-	// Log receives failed and incomplete searches, without the query. Nil
-	// discards them.
+	// Log receives errors, never what people search for. Nil discards them.
 	Log *slog.Logger
 	// Registry is where the search metrics go and what /metrics shows.
 	Registry *prometheus.Registry
