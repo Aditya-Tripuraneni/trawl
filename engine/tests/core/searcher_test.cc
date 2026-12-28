@@ -143,6 +143,20 @@ TEST(Searcher, TopKKeepsExactTotals) {
   EXPECT_EQ(r->lines_matched, 300u);
 }
 
+TEST(Searcher, LargeResultsStopCarryingLines) {
+  TempDir dir;
+  std::vector<Doc> docs;
+  std::string text;
+  for (int i = 0; i < 1000; ++i) text += "foo" + std::string(500, 'x') + "\n";
+  for (int i = 0; i < 20; ++i) docs.push_back({"r", "f" + std::to_string(i), text});
+  auto segment = BuildAndOpen(dir, docs);
+  const auto r = Search(*segment, Everything("foo"));
+  ASSERT_EQ(r->files.size(), 20u) << "every file is still listed";
+  EXPECT_EQ(r->files.front().lines.size(), 1000u);
+  EXPECT_TRUE(r->files.back().lines.empty());
+  EXPECT_EQ(r->files.back().matching_lines, 1000u);
+}
+
 TEST(Searcher, Filters) {
   TempDir dir;
   auto segment = BuildAndOpen(dir, {{"linux", "mm/slab.c", "foo"}, {"linux", "mm/slab.h", "foo"}, {"go", "slab.c", "foo"}});

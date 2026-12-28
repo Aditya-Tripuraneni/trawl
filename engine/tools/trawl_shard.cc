@@ -1,0 +1,172 @@
+// Serves one index segment over gRPC.
+//
+// SIGHUP loads the segment again, for a new index build. SIGTERM and SIGINT
+// report "not serving", let running searches finish, and exit.
+
+#include <getopt.h>
+#include <grpcpp/ext/proto_server_reflection_plugin.h>
+#include <grpcpp/grpcpp.h>
+#include <grpcpp/health_check_service_interface.h>
+#include <pthread.h>
+#include <signal.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <thread>
+
+#include "absl/log/globals.h"
+#include "absl/log/initialize.h"
+#include "absl/log/log.h"
+#include "absl/strings/numbers.h"
+#include "server/shard_service.h"
+
+namespace {
+
+constexpr auto kDrainTime = std::chrono::seconds(10);
+
+constexpr char kUsage[] =
+    "Usage: trawl-shard --segment FILE [options]\n"
+    "\n"
+    "  --segment FILE                 the segment to serve; may be reached through a symlink\n"
+    "  --listen ADDRESS               where to listen (default 127.0.0.1:9000)\n"
+    "  --workers N                    searches to run at once (default: one per core)\n"
+    "  --queue N                      searches that may wait before new ones are refused (default 256)\n"
+    "  --inject-delay-ms N            for experiments: how long to hold up a search\n"
+    "  --inject-delay-fraction F      for experiments: the share of searches to hold up, 0 to 1\n"
+    "  --help                         show this message\n"
+    "\n"
+    "Signals: HUP loads the segment again; TERM and INT finish running searches and exit.\n"
+    "\n"
+    "Connections are not encrypted or authenticated. Keep the port on a private network.\n";
+
+struct Flags {
+  std::string segment;
+  std::string listen = "127.0.0.1:9000";
+  trawl::ShardOptions shard{.workers = std::max(1u, std::thread::hardware_concurrency())};
+};
+
+// Returns false if a value is not acceptable.
+bool ParseFlags(int argc, char** argv, Flags* flags) {
+  static constexpr option kOptions[] = {
+      {"segment", required_argument, nullptr, 's'}, {"listen", required_argument, nullptr, 'l'},
+      {"workers", required_argument, nullptr, 'w'}, {"queue", required_argument, nullptr, 'q'},
+      {"inject-delay-ms", required_argument, nullptr, 'd'},
+      {"inject-delay-fraction", required_argument, nullptr, 'f'},
+      {"help", no_argument, nullptr, 'h'},          {nullptr, 0, nullptr, 0},
+  };
+  const auto number = [](const char* text, uint32_t min, uint32_t max, auto* out) {
+    uint32_t value = 0;
+    if (!absl::SimpleAtoi(text, &value) || value < min || value > max) return false;
+    *out = std::remove_reference_t<decltype(*out)>(value);
+    return true;
+  };
+  bool ok = true;
+  for (int c; (c = getopt_long(argc, argv, "h", kOptions, nullptr)) != -1;) {
+    switch (c) {
+      case 's':
+        flags->segment = optarg;
+        break;
+      case 'l':
+        flags->listen = optarg;
+        break;
+      case 'w':
+        ok &= number(optarg, 1, 1024, &flags->shard.workers);
+        break;
+      case 'q':
+        ok &= number(optarg, 1, 1000000, &flags->shard.max_queued);
+        break;
+      case 'd':
+        ok &= number(optarg, 0, 60000, &flags->shard.inject_delay);
+        break;
+      case 'f':
+        ok &= absl::SimpleAtod(optarg, &flags->shard.inject_delay_fraction) &&
+              flags->shard.inject_delay_fraction >= 0 && flags->shard.inject_delay_fraction <= 1;
+        break;
+      case 'h':
+        std::fputs(kUsage, stdout);
+        std::exit(EXIT_SUCCESS);
+      default:
+        return false;
+    }
+  }
+  return ok && optind == argc && !flags->segment.empty();
+}
+
+void SetServing(grpc::Server& server, bool serving) {
+  auto* health = server.GetHealthCheckService();
+  health->SetServingStatus(serving);
+  health->SetServingStatus(std::string(trawl::v1::ShardService::service_full_name()), serving);
+}
+
+int Serve(const Flags& flags, const sigset_t& signals) {
+  auto loaded = trawl::LoadSegment(flags.segment);
+  if (!loaded.ok()) {
+    LOG(ERROR) << loaded.status().message();
+    return EXIT_FAILURE;
+  }
+  const auto files = loaded->segment->doc_count();
+  const std::string generation = loaded->generation;
+  trawl::ShardServiceImpl service(*std::move(loaded), flags.shard);
+
+  grpc::EnableDefaultHealthCheckService(true);
+  grpc::reflection::InitProtoReflectionServerBuilderPlugin();
+  grpc::ServerBuilder builder;
+  int port = 0;
+  builder.AddListeningPort(flags.listen, grpc::InsecureServerCredentials(), &port);
+  builder.RegisterService(&service);
+  // Failing beats silently sharing a port with another process.
+  builder.AddChannelArgument(GRPC_ARG_ALLOW_REUSEPORT, 0);
+  // The query server pings while it waits, to notice dead connections. By
+  // default gRPC would treat that many pings as abuse and hang up.
+  builder.AddChannelArgument(GRPC_ARG_HTTP2_MIN_RECV_PING_INTERVAL_WITHOUT_DATA_MS, 5000);
+  builder.AddChannelArgument(GRPC_ARG_KEEPALIVE_PERMIT_WITHOUT_CALLS, 1);
+  const std::unique_ptr<grpc::Server> server = builder.BuildAndStart();
+  if (server == nullptr || port == 0) {
+    LOG(ERROR) << "cannot listen on " << flags.listen;
+    return EXIT_FAILURE;
+  }
+  SetServing(*server, true);
+  LOG(INFO) << "serving " << files << " files of generation " << generation << " on " << flags.listen << " (port "
+            << port << ") with " << flags.shard.workers << " workers";
+
+  while (true) {
+    int signal = 0;
+    sigwait(&signals, &signal);
+    if (signal != SIGHUP) break;
+    auto next = trawl::LoadSegment(flags.segment);
+    if (!next.ok()) {
+      LOG(ERROR) << "keeping the old segment: " << next.status().message();
+      continue;
+    }
+    LOG(INFO) << "switching to generation " << next->generation;
+    service.Swap(*std::move(next));
+  }
+
+  LOG(INFO) << "shutting down";
+  SetServing(*server, false);
+  server->Shutdown(std::chrono::system_clock::now() + kDrainTime);
+  server->Wait();
+  return EXIT_SUCCESS;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  Flags flags;
+  if (!ParseFlags(argc, argv, &flags)) {
+    std::fputs(kUsage, stderr);
+    return 2;
+  }
+  // Blocked before any thread starts, so that only sigwait() sees them.
+  sigset_t signals;
+  sigemptyset(&signals);
+  for (int s : {SIGHUP, SIGINT, SIGTERM}) sigaddset(&signals, s);
+  pthread_sigmask(SIG_BLOCK, &signals, nullptr);
+
+  absl::InitializeLog();
+  absl::SetStderrThreshold(absl::LogSeverityAtLeast::kInfo);
+  return Serve(flags, signals);
+}

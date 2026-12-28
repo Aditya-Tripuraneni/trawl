@@ -58,6 +58,9 @@ struct SearchResult {
 inline constexpr size_t kMaxPatternBytes = 4096;
 inline constexpr size_t kMaxLineBytes = 512;
 inline constexpr size_t kMaxRangesPerLine = 64;
+// Once this much has been collected for the caller, the remaining files come
+// back without their lines. Keeps a response well under gRPC's 4 MiB default.
+inline constexpr size_t kMaxRenderedBytes = size_t{3} << 20;
 
 // Totals always cover every match, however few files are returned. Returns
 // INVALID_ARGUMENT for a bad pattern and CANCELLED once `cancelled` returns

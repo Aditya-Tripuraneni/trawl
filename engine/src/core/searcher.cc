@@ -167,6 +167,13 @@ FileMatch RenderFile(const Hit& hit, const DocView& doc, bool exotic, const Line
   return out;
 }
 
+// Roughly what a file adds to the size of a response.
+size_t RenderedBytes(const FileMatch& file) {
+  size_t bytes = file.repo.size() + file.path.size() + 32;
+  for (const LineMatch& line : file.lines) bytes += line.text.size() + 8 * line.ranges.size() + 16;
+  return bytes;
+}
+
 // The files the index could not rule out, including those whose case folding
 // the index does not cover.
 Candidates FindCandidates(const Segment& segment, const Plan& plan) {
@@ -242,9 +249,12 @@ absl::StatusOr<SearchResult> Search(const Segment& segment, const SearchOptions&
   std::partial_sort(hits.begin(), hits.begin() + static_cast<ptrdiff_t>(keep), hits.end(), better);
   hits.resize(keep);
   result.files.reserve(keep);
+  size_t rendered = 0;
   for (const Hit& hit : hits) {
-    result.files.push_back(
-        RenderFile(hit, segment.doc(hit.doc), is_exotic(hit.doc), **matcher, options.max_lines_per_file));
+    if (cancelled && cancelled()) return absl::CancelledError("the search was cancelled");
+    const uint32_t max_lines = rendered < kMaxRenderedBytes ? options.max_lines_per_file : 0;
+    result.files.push_back(RenderFile(hit, segment.doc(hit.doc), is_exotic(hit.doc), **matcher, max_lines));
+    rendered += RenderedBytes(result.files.back());
   }
   return result;
 }

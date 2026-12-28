@@ -34,6 +34,33 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   target_compile_options(trawl_core PRIVATE -mavx2)
 endif()
 
+find_package(Protobuf CONFIG REQUIRED)
+find_package(gRPC CONFIG REQUIRED)
+
+add_library(trawl_proto STATIC proto/trawl/v1/trawl.proto)
+target_link_libraries(trawl_proto PUBLIC gRPC::grpc++ protobuf::libprotobuf)
+target_include_directories(trawl_proto SYSTEM PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/gen)
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/gen)
+protobuf_generate(TARGET trawl_proto LANGUAGE cpp
+  IMPORT_DIRS proto PROTOC_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
+protobuf_generate(TARGET trawl_proto LANGUAGE grpc
+  GENERATE_EXTENSIONS .grpc.pb.h .grpc.pb.cc
+  PLUGIN "protoc-gen-grpc=$<TARGET_FILE:gRPC::grpc_cpp_plugin>"
+  IMPORT_DIRS proto PROTOC_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
+
+file(GLOB TRAWL_SERVER_SOURCES CONFIGURE_DEPENDS engine/src/server/*.cc)
+add_library(trawl_server STATIC ${TRAWL_SERVER_SOURCES})
+target_link_libraries(trawl_server
+  PUBLIC trawl_core trawl_proto absl::any_invocable
+  PRIVATE absl::log absl::random_random Threads::Threads trawl_warnings)
+
+add_executable(trawl-index engine/tools/trawl_index.cc)
+target_link_libraries(trawl-index PRIVATE trawl_core trawl_proto trawl_warnings)
+
+add_executable(trawl-shard engine/tools/trawl_shard.cc)
+target_link_libraries(trawl-shard PRIVATE
+  trawl_server gRPC::grpc++_reflection absl::log absl::log_initialize absl::log_globals trawl_warnings)
+
 enable_testing()
 find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
@@ -41,3 +68,9 @@ file(GLOB TRAWL_CORE_TESTS CONFIGURE_DEPENDS engine/tests/core/*.cc)
 add_executable(core_tests ${TRAWL_CORE_TESTS})
 target_link_libraries(core_tests PRIVATE trawl_core GTest::gtest_main trawl_warnings)
 gtest_discover_tests(core_tests DISCOVERY_TIMEOUT 60)
+
+file(GLOB TRAWL_SERVER_TESTS CONFIGURE_DEPENDS engine/tests/server/*.cc)
+add_executable(server_tests ${TRAWL_SERVER_TESTS})
+target_include_directories(server_tests PRIVATE engine/tests/core)
+target_link_libraries(server_tests PRIVATE trawl_server GTest::gtest_main trawl_warnings)
+gtest_discover_tests(server_tests DISCOVERY_TIMEOUT 60)
