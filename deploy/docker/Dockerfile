@@ -9,7 +9,7 @@
 #   docker build -f deploy/docker/Dockerfile --target ingest -t trawl-ingest .
 #   docker build -f deploy/docker/Dockerfile --target tools  -t trawl-tools  .
 #
-# Builds natively for linux/amd64 (AVX2 required) and linux/arm64. The C++
+# Builds natively for linux/amd64 and linux/arm64. The C++
 # stages do not cross-compile: with --platform for another architecture they
 # run under emulation, where building gRPC takes hours.
 #

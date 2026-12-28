@@ -16,6 +16,10 @@ builds the index and then sends load. Nothing is reachable from the internet.
 
 ## Cost
 
+**This is not free.** On a free trial the cost is taken from the trial's credit, and nothing is charged to you unless you upgrade to a paid
+account, so do not upgrade. To see Trawl on Kubernetes without any cloud, use [`bench/rollout/run.sh`](../../bench/rollout/run.sh), which
+starts a temporary cluster on your own machine.
+
 While it is up, the nodes and their disks cost **roughly 0.30 USD per hour, or 7 USD per day**, in `us-central1`. That is an estimate, not a
 quote: check the [price calculator](https://cloud.google.com/products/calculator) before you start. GKE's management fee for one zonal
 cluster is covered by its free tier. The bucket and the images cost cents. Cloud Build's default machine has free minutes every month, and the
@@ -25,7 +29,7 @@ Set a [budget alert](https://console.cloud.google.com/billing/budgets) first, an
 
 ## Commands
 
-You need `gcloud`, `kubectl` with the `gke-gcloud-auth-plugin`, a project with billing (a free trial counts), and a clean git checkout.
+You need `gcloud`, `kubectl` with the `gke-gcloud-auth-plugin`, a project with billing enabled (a free trial has that), and a clean git checkout.
 
 ```sh
 gcloud auth login
@@ -61,6 +65,6 @@ Deleting both `trawl-shard-0-0` and `trawl-shard-0-1` must give answers marked i
 
 - `e2` machines share their cores with other customers, so latencies vary between runs. For numbers worth publishing, use for example
   `MACHINE_TYPE=n2-standard-2` and say so.
-- The images are built for `linux/amd64` and need AVX2, which all current x86 machine types have. For Arm nodes, build on an Arm machine.
+- The images are built for `linux/amd64`. Searches are faster on processors with AVX2. For Arm nodes, build on an Arm machine.
 - A new index: change `repos` in `deploy/k8s/base/kustomization.yaml`, commit, `kubectl -n trawl delete job trawl-ingest`, run `up.sh`,
   and restart the shards as above.

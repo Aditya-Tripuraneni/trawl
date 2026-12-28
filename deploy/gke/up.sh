@@ -28,8 +28,9 @@ This will create, in project $PROJECT:
   - Artifact Registry repository $REPOSITORY in $REGION, filled by Cloud Build
   - Storage bucket gs://$BUCKET
 
-It enables the APIs these need. You pay for all of it from now until you run
-down.sh. Check https://cloud.google.com/products/calculator first.
+It enables the APIs these need. THIS IS NOT FREE: all of it costs money, or uses
+up the credit of a free trial, from now until you run down.sh. An estimate is in
+deploy/gke/README.md. bench/rollout/run.sh needs no cloud and costs nothing.
 
 EOT
 confirm "Type the project id to go on:" "$PROJECT"
