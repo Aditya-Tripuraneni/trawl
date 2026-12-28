@@ -11,9 +11,18 @@ import (
 	trawlv1 "github.com/Aditya-Tripuraneni/trawl/gen/trawl/v1"
 )
 
-// ErrPartial is the problem of a shard that answered, but ran out of time
-// before it had searched everything.
-var ErrPartial = errors.New("ran out of time; some matches may be missing")
+// ErrPartial is the problem of a shard that answered but could not search
+// everything in time: the time ran out, or it left out a line that would have
+// taken too long for so complex a pattern.
+var ErrPartial = errors.New("could not search everything in time; some matches may be missing")
+
+// ErrBusy is the problem of a shard whose replicas are healthy but have no room
+// for another search. Trying again a little later can help.
+var ErrBusy = errors.New("too many searches at once")
+
+// ErrWrongShard is the problem of a replica that serves another part of the index
+// than the cluster was told. Its answers are never used.
+var ErrWrongShard = errors.New("serves the wrong part of the index")
 
 // InvalidQueryError means that the query itself is wrong, for example a pattern
 // that does not parse. Trying again cannot help.
@@ -63,6 +72,9 @@ type Result struct {
 	Stats *trawlv1.SearchStats
 	// Generations lists the distinct index builds that answered, sorted. There
 	// is more than one while an update is being rolled out, which is normal.
+	// Builds with the same number of shards can be mixed, as the shard of a file
+	// depends only on its name and that number: no file is missed or counted
+	// twice. Replicas from a build with another number are not used at all.
 	Generations []string
 	// Problems lists the shards whose matches may be missing, by shard number.
 	Problems []Problem

@@ -2,8 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
-#include <filesystem>
-#include <system_error>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -73,6 +72,14 @@ void FillResponse(SearchResult result, uint64_t files_total, v1::SearchResponse*
   response->set_incomplete(result.incomplete);
 }
 
+// Both kinds of response say which part of which index they are about.
+template <typename Response>
+void FillIdentity(const SegmentIdentity& identity, Response* response) {
+  response->set_generation(identity.generation);
+  response->set_shard(identity.shard);
+  response->set_shard_count(identity.shard_count);
+}
+
 grpc::Status ToGrpc(const absl::Status& status) {
   // The two sets of codes have the same values.
   return {static_cast<grpc::StatusCode>(status.code()), std::string(status.message())};
@@ -83,7 +90,7 @@ class SearchJob final : public Job {
  public:
   // `reactor` is how gRPC learns that the response is complete. The pointers
   // are valid until then.
-  SearchJob(LoadedSegment segment, std::chrono::milliseconds delay, const v1::SearchRequest& request,
+  SearchJob(std::shared_ptr<const Segment> segment, std::chrono::milliseconds delay, const v1::SearchRequest& request,
             const grpc::CallbackServerContext* context, v1::SearchResponse* response, grpc::ServerUnaryReactor* reactor)
       : segment_(std::move(segment)),
         delay_(delay),
@@ -101,7 +108,7 @@ class SearchJob final : public Job {
       return 0;
     }
     const auto start = Clock::now();
-    auto search = Prepare(*segment_.segment, options_, [this] { return context_->IsCancelled(); });
+    auto search = Prepare(*segment_, options_, [this] { return context_->IsCancelled(); });
     if (!search.ok()) {
       status_ = ToGrpc(search.status());
       return 0;
@@ -142,15 +149,15 @@ class SearchJob final : public Job {
     const auto start = Clock::now();
     auto result = search_->Finish();
     if (!result.ok()) return ToGrpc(result.status());
-    FillResponse(*std::move(result), segment_.segment->doc_count(), response_);
-    response_->set_generation(segment_.generation);
+    FillResponse(*std::move(result), segment_->doc_count(), response_);
+    FillIdentity(segment_->identity(), response_);
     AddTimeSince(start);
     response_->mutable_stats()->set_engine_micros(static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(Clock::duration(time_spent_)).count()));
     return grpc::Status::OK;
   }
 
-  const LoadedSegment segment_;
+  const std::shared_ptr<const Segment> segment_;
   const std::chrono::milliseconds delay_;
   const SearchOptions options_;
   const grpc::CallbackServerContext* const context_;
@@ -163,21 +170,12 @@ class SearchJob final : public Job {
 
 }  // namespace
 
-absl::StatusOr<LoadedSegment> LoadSegment(const std::string& path) {
-  std::error_code error;
-  const std::filesystem::path resolved = std::filesystem::canonical(path, error);
-  if (error) return absl::NotFoundError(absl::StrCat(path, ": ", error.message()));
-  auto segment = Segment::Open(resolved.string());
-  if (!segment.ok()) return segment.status();
-  return LoadedSegment{.segment = *std::move(segment), .generation = resolved.parent_path().filename().string()};
-}
-
-ShardServiceImpl::ShardServiceImpl(LoadedSegment segment, const ShardOptions& options)
+ShardServiceImpl::ShardServiceImpl(std::shared_ptr<const Segment> segment, const ShardOptions& options)
     : options_(options),
       current_(std::move(segment)),
       pool_({.for_any_job = options.workers, .for_small_jobs = 1}, options.max_queued) {}
 
-void ShardServiceImpl::Swap(LoadedSegment segment) {
+void ShardServiceImpl::Swap(std::shared_ptr<const Segment> segment) {
   {
     const std::lock_guard lock(mutex_);
     std::swap(current_, segment);
@@ -185,7 +183,7 @@ void ShardServiceImpl::Swap(LoadedSegment segment) {
   // The old segment is released here, outside the lock: unmapping can be slow.
 }
 
-LoadedSegment ShardServiceImpl::Current() const {
+std::shared_ptr<const Segment> ShardServiceImpl::Current() const {
   const std::lock_guard lock(mutex_);
   return current_;
 }
@@ -208,9 +206,9 @@ std::chrono::milliseconds ShardServiceImpl::PickDelay() const {
 
 grpc::ServerUnaryReactor* ShardServiceImpl::Info(grpc::CallbackServerContext* context, const v1::InfoRequest*,
                                                  v1::InfoResponse* response) {
-  const LoadedSegment current = Current();
-  const SegmentStats stats = current.segment->stats();
-  response->set_generation(current.generation);
+  const std::shared_ptr<const Segment> segment = Current();
+  const SegmentStats stats = segment->stats();
+  FillIdentity(segment->identity(), response);
   response->set_files(stats.doc_count);
   response->set_content_bytes(stats.content_bytes);
   response->set_index_bytes(stats.index_bytes());

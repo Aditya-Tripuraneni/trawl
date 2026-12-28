@@ -15,6 +15,9 @@ const (
 	// abandoned requests ended early for a reason that was not the replica's:
 	// the caller left, or another replica answered first.
 	abandoned
+	// refused requests found no room. The replica works, and to avoid it would
+	// only push its share of an overload onto the others.
+	refused
 )
 
 // balancer chooses which replica of one shard gets the next request.
@@ -112,7 +115,7 @@ func (b *balancer) release(replica int, o outcome) (entered, left bool) {
 		r.failures = 0
 	case failed:
 		r.failures++
-	case abandoned:
+	case abandoned, refused:
 		return false, false
 	}
 	isCooling := r.failures >= b.maxFailures

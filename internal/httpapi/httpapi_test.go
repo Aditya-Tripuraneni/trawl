@@ -40,6 +40,7 @@ func newSite(t *testing.T, network *shardtest.Network, shards string, options ..
 	if err != nil {
 		t.Fatal(err)
 	}
+	network.Place(topology)
 	registry := prometheus.NewRegistry()
 	clusterConfig := cluster.DefaultConfig(topology)
 	clusterConfig.Dial = network.Dial
@@ -319,6 +320,27 @@ func TestTooManySearches(t *testing.T) {
 	})
 }
 
+func TestBusyShards(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		a := network.Start("a:1", nil, shardtest.Answer(oneMatch))
+		busy := shardtest.Fail(codes.ResourceExhausted, "too many searches are waiting")
+		network.Start("b:1", nil, busy)
+		s := newSite(t, network, "a:1;b:1")
+
+		got := s.search("/api/search?q=x")
+		if !got.Incomplete || len(got.Problems) != 1 || got.Problems[0].Message != "had too many searches to do" {
+			t.Errorf("one shard busy: incomplete %v, problems %+v", got.Incomplete, got.Problems)
+		}
+
+		a.SetSearch(busy)
+		s.wantError("/api/search?q=x", 503, api.CodeOverloaded, "")
+		if _, header, _ := s.get("/api/search?q=x"); header.Get("Retry-After") == "" {
+			t.Error("no Retry-After header")
+		}
+	})
+}
+
 func TestInvalidUTF8(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := shardtest.NewNetwork(t)
@@ -359,7 +381,7 @@ func TestHealthAndReadiness(t *testing.T) {
 		if status, _, _ := s.get("/readyz"); status != http.StatusServiceUnavailable {
 			t.Errorf("/readyz without shards: status %d, want 503", status)
 		}
-		b := network.Start("b:1", nil, shardtest.Answer(oneMatch))
+		b := network.Start("b:1", &trawlv1.InfoResponse{}, shardtest.Answer(oneMatch))
 		time.Sleep(5 * time.Second) // to reconnect
 		if status, _, body := s.get("/readyz"); status != http.StatusOK {
 			t.Errorf("/readyz with one of two replicas: status %d: %s", status, body)

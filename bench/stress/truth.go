@@ -134,8 +134,8 @@ func (t *truth) judge(query int, resp *api.SearchResponse) error {
 		if p.Shard < 0 || p.Shard >= t.shards || missing[p.Shard] || partial[p.Shard] {
 			return fmt.Errorf("odd list of problems: %+v", resp.Problems)
 		}
-		// A shard that ran out of time reports what it had found by then.
-		if strings.HasPrefix(p.Message, "ran out of time") {
+		// A shard that could not search everything reports what it had found by then.
+		if strings.HasPrefix(p.Message, "could not search everything") {
 			partial[p.Shard] = true
 		} else {
 			missing[p.Shard] = true

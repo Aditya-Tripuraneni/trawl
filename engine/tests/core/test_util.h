@@ -37,8 +37,8 @@ class TempDir {
   std::filesystem::path path_;
 };
 
-inline void Build(const std::string& path, const std::vector<Doc>& docs) {
-  auto builder = SegmentBuilder::Create(path);
+inline void Build(const std::string& path, const std::vector<Doc>& docs, const SegmentIdentity& identity = {}) {
+  auto builder = SegmentBuilder::Create(path, identity);
   ASSERT_TRUE(builder.ok()) << builder.status();
   for (const Doc& d : docs) {
     auto status = (*builder)->Add(d.repo, d.path, d.content);

@@ -163,7 +163,8 @@ func (c *Cluster) Info(ctx context.Context) (*Info, error) {
 }
 
 // Ready returns nil if every shard has at least one replica that says it is
-// serving, so that a search would get a complete answer.
+// serving, and has the right part of the index, so that a search would get a
+// complete answer.
 func (c *Cluster) Ready(ctx context.Context) error {
 	errs := make([]error, len(c.shards))
 	c.eachShard(func(i int, s *shard) { errs[i] = s.ready(ctx) })

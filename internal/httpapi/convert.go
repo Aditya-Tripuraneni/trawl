@@ -54,7 +54,11 @@ func toProblems(problems []cluster.Problem) []api.Problem {
 		message := "could not be reached"
 		switch {
 		case errors.Is(p.Err, cluster.ErrPartial):
-			message = "ran out of time before it had searched everything"
+			message = "could not search everything in time"
+		case errors.Is(p.Err, cluster.ErrWrongShard):
+			message = "has the wrong part of the index"
+		case errors.Is(p.Err, cluster.ErrBusy):
+			message = "had too many searches to do"
 		case errors.Is(p.Err, context.DeadlineExceeded):
 			message = "did not answer in time"
 		}

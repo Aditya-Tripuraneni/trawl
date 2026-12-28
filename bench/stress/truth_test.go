@@ -92,7 +92,7 @@ func TestJudgeAccepts(t *testing.T) {
 	}
 	partial := answer(t, truth, inEvery, [testShards]string{oldIndex, oldIndex, oldIndex})
 	partial.Incomplete = true
-	partial.Problems = []api.Problem{{Shard: 1, Message: "ran out of time before it had searched everything"}}
+	partial.Problems = []api.Problem{{Shard: 1, Message: "could not search everything in time"}}
 	partial.Stats.LinesMatched--
 	if err := truth.judge(inEvery, partial); err != nil {
 		t.Error(err)

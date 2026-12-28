@@ -31,6 +31,7 @@ func connect(t *testing.T, network *shardtest.Network, shards string, options ..
 	if err != nil {
 		t.Fatal(err)
 	}
+	network.Place(topology)
 	cfg := cluster.DefaultConfig(topology)
 	cfg.Dial = network.Dial
 	for _, option := range options {
@@ -449,6 +450,82 @@ func TestCooldownAndRecovery(t *testing.T) {
 	})
 }
 
+// A replica that has no room is healthy. Avoiding it, or asking twice as often,
+// would make an overload worse.
+func TestBusyReplicasAreNotPushedFurther(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		busy := shardtest.Fail(codes.ResourceExhausted, "too many searches")
+		a, b := network.Start("a:1", nil, busy), network.Start("b:1", nil, busy)
+		registry := prometheus.NewRegistry()
+		c := connect(t, network, "a:1,b:1", backupAfter(time.Second, 0.1), func(cfg *cluster.Config) {
+			cfg.CooldownAfter = 3
+			cfg.Cooldown = time.Hour
+			cfg.Metrics = registry
+		})
+
+		const searches = 500
+		for range searches {
+			if _, err := c.Search(t.Context(), foo); !errors.Is(err, cluster.ErrBusy) {
+				t.Fatalf("got error %v, want ErrBusy", err)
+			}
+		}
+		if n := a.Calls() + b.Calls(); n > searches+searches/10+10 {
+			t.Errorf("%d requests for %d searches, want at most a tenth more plus a small burst", n, searches)
+		}
+		const cooling = `
+			# HELP trawl_replicas_in_cooldown Replicas avoided because they failed several times in a row.
+			# TYPE trawl_replicas_in_cooldown gauge
+			trawl_replicas_in_cooldown{shard="0"} 0
+		`
+		if err := testutil.GatherAndCompare(registry, strings.NewReader(cooling), "trawl_replicas_in_cooldown"); err != nil {
+			t.Error(err)
+		}
+
+		// Once there is room again, every search succeeds at once.
+		a.SetSearch(shardtest.Answer(answer()))
+		b.SetSearch(shardtest.Answer(answer()))
+		for range 20 {
+			if got, err := c.Search(t.Context(), foo); err != nil || got.Incomplete() {
+				t.Fatalf("got %v, %v after the overload", got, err)
+			}
+		}
+	})
+}
+
+func TestBusyReplicasGetNoRetriesWithoutABudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		busy := shardtest.Fail(codes.ResourceExhausted, "too many searches")
+		a, b := network.Start("a:1", nil, busy), network.Start("b:1", nil, busy)
+		c := connect(t, network, "a:1,b:1", noBackups)
+		for range 50 {
+			if _, err := c.Search(t.Context(), foo); !errors.Is(err, cluster.ErrBusy) {
+				t.Fatalf("got error %v, want ErrBusy", err)
+			}
+		}
+		if n := a.Calls() + b.Calls(); n != 50 {
+			t.Errorf("%d requests for 50 searches", n)
+		}
+	})
+}
+
+func TestOneBusyShardLeavesAReason(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		network.Start("a:1", nil, shardtest.Answer(answer(file("r", "a", 1))))
+		network.Start("b:1", nil, shardtest.Fail(codes.ResourceExhausted, "too many searches"))
+		got, err := connect(t, network, "a:1;b:1").Search(t.Context(), foo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Files) != 1 || len(got.Problems) != 1 || got.Problems[0].Shard != 1 ||
+			!errors.Is(got.Problems[0].Err, cluster.ErrBusy) {
+			t.Errorf("got %v, want one file and shard 1 too busy", got)
+		}
+	})
+}
+
 func TestCoolingReplicaIsTheLastResort(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := shardtest.NewNetwork(t)
@@ -782,9 +859,10 @@ func TestReady(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := shardtest.NewNetwork(t)
 		ok := shardtest.Answer(answer())
-		a := network.Start("a:1", nil, ok)
-		b := network.Start("b:1", nil, ok)
-		network.Start("c:1", nil, ok)
+		info := &trawlv1.InfoResponse{}
+		a := network.Start("a:1", info, ok)
+		b := network.Start("b:1", info, ok)
+		network.Start("c:1", info, ok)
 		c := connect(t, network, "a:1,b:1;c:1")
 
 		if err := c.Ready(t.Context()); err != nil {

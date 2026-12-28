@@ -31,8 +31,7 @@ func (h *handler) search(w http.ResponseWriter, r *http.Request) {
 		defer func() { <-h.slots }()
 	default:
 		h.metrics.searches.WithLabelValues(outcomeOverloaded).Inc()
-		w.Header().Set("Retry-After", "1")
-		h.writeError(w, http.StatusServiceUnavailable, api.CodeOverloaded, "Too many searches are running. Try again in a moment.")
+		h.writeOverloaded(w)
 		return
 	}
 
@@ -73,6 +72,10 @@ func (h *handler) searchFailed(w http.ResponseWriter, err error) {
 	case errors.As(err, &invalid):
 		outcome = outcomeInvalid
 		h.writeError(w, http.StatusBadRequest, api.CodeInvalidQuery, "The query is not valid: "+invalid.Reason)
+	case errors.Is(err, cluster.ErrBusy):
+		outcome = outcomeOverloaded
+		h.Log.Debug("the shards are busy", "error", err)
+		h.writeOverloaded(w)
 	case errors.Is(err, context.DeadlineExceeded):
 		outcome = outcomeTimeout
 		h.Log.Debug("search timed out", "error", err)
@@ -87,6 +90,11 @@ func (h *handler) searchFailed(w http.ResponseWriter, err error) {
 		h.writeError(w, http.StatusInternalServerError, api.CodeInternal, "Something went wrong on the server.")
 	}
 	h.metrics.searches.WithLabelValues(outcome).Inc()
+}
+
+func (h *handler) writeOverloaded(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "1")
+	h.writeError(w, http.StatusServiceUnavailable, api.CodeOverloaded, "Too many searches are running. Try again in a moment.")
 }
 
 // parseSearch reads the parameters that api.Query writes. Numbers above a limit

@@ -35,7 +35,8 @@ type Config struct {
 type BackupPolicy struct {
 	// Budget caps backups as a fraction of searches, from 0 to 1. Without a
 	// cap, a cluster that is slow because it is overloaded would be sent up to
-	// twice the work. 0 switches backups off.
+	// twice the work. Asking another replica after one had no room counts as a
+	// backup too. 0 switches both off.
 	Budget float64
 	// Percentile, between 0 and 1, sets how long to wait for the first replica:
 	// that percentile of recent latency, but at least MinDelay and at most

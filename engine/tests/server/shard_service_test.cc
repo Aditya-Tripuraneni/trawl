@@ -3,7 +3,6 @@
 #include <grpcpp/grpcpp.h>
 
 #include <atomic>
-#include <filesystem>
 #include <optional>
 #include <random>
 #include <thread>
@@ -21,7 +20,8 @@ using testing::TempDir;
 // A real server on a loopback port.
 class Shard {
  public:
-  Shard(const std::string& segment_path, const ShardOptions& options) : service_(*LoadSegment(segment_path), options) {
+  Shard(const std::string& segment_path, const ShardOptions& options)
+      : service_(*Segment::Open(segment_path), options) {
     grpc::ServerBuilder builder;
     int port = 0;
     builder.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &port);
@@ -54,10 +54,9 @@ v1::SearchRequest Request(const std::string& pattern) {
 
 class ShardServiceTest : public ::testing::Test {
  protected:
-  std::string Segment(const std::string& generation, const std::vector<Doc>& docs) {
-    std::filesystem::create_directories(dir_.file(generation));
-    const std::string path = dir_.file(generation + "/shard-000.seg");
-    testing::Build(path, docs);
+  std::string Build(const std::string& generation, const std::vector<Doc>& docs) {
+    const std::string path = dir_.file(generation + ".seg");
+    testing::Build(path, docs, {.generation = generation, .shard = 1, .shard_count = 3});
     return path;
   }
 
@@ -65,11 +64,13 @@ class ShardServiceTest : public ::testing::Test {
 };
 
 TEST_F(ShardServiceTest, Search) {
-  Shard shard(Segment("gen1", {{"linux", "a.c", "int foo;\nfoo foo\n"}, {"linux", "b.c", "bar\n"}}), {});
+  Shard shard(Build("gen1", {{"linux", "a.c", "int foo;\nfoo foo\n"}, {"linux", "b.c", "bar\n"}}), {});
   v1::SearchResponse response;
   const auto status = shard.Search(Request("foo"), &response);
   ASSERT_TRUE(status.ok()) << status.error_message();
   EXPECT_EQ(response.generation(), "gen1");
+  EXPECT_EQ(response.shard(), 1u);
+  EXPECT_EQ(response.shard_count(), 3u);
   EXPECT_FALSE(response.incomplete());
   EXPECT_EQ(response.stats().files_matched(), 1u);
   EXPECT_EQ(response.stats().lines_matched(), 2u);
@@ -90,7 +91,7 @@ TEST_F(ShardServiceTest, DefaultAndMaximumLimits) {
   std::string text;
   for (int i = 0; i < 30; ++i) text += "foo\n";
   for (int i = 0; i < 1100; ++i) docs.push_back({"r", std::to_string(i), text});
-  Shard shard(Segment("g", docs), {});
+  Shard shard(Build("g", docs), {});
   v1::SearchResponse response;
   ASSERT_TRUE(shard.Search(Request("foo"), &response).ok());
   EXPECT_EQ(response.files_size(), 50);
@@ -105,7 +106,7 @@ TEST_F(ShardServiceTest, DefaultAndMaximumLimits) {
 }
 
 TEST_F(ShardServiceTest, BadPatternIsInvalidArgument) {
-  Shard shard(Segment("g", {{"r", "a", "foo"}}), {});
+  Shard shard(Build("g", {{"r", "a", "foo"}}), {});
   v1::SearchResponse response;
   const auto status = shard.Search(Request("a("), &response);
   EXPECT_EQ(status.error_code(), grpc::StatusCode::INVALID_ARGUMENT);
@@ -113,7 +114,7 @@ TEST_F(ShardServiceTest, BadPatternIsInvalidArgument) {
 }
 
 TEST_F(ShardServiceTest, FullQueueIsResourceExhausted) {
-  Shard shard(Segment("g", {{"r", "a", "foo"}}),
+  Shard shard(Build("g", {{"r", "a", "foo"}}),
               {.workers = 1, .max_queued = 1, .inject_delay = 300ms, .inject_delay_fraction = 1});
   std::atomic<int> refused = 0;
   std::atomic<int> answered = 0;
@@ -135,7 +136,7 @@ TEST_F(ShardServiceTest, FullQueueIsResourceExhausted) {
 TEST_F(ShardServiceTest, CancellationFreesTheWorker) {
   // One worker, and every search would hold it for ten seconds.
   std::optional<Shard> shard(
-      std::in_place, Segment("g", {{"r", "a", "foo"}}),
+      std::in_place, Build("g", {{"r", "a", "foo"}}),
       ShardOptions{.workers = 1, .max_queued = 10, .inject_delay = 10s, .inject_delay_fraction = 1});
   const auto start = std::chrono::steady_clock::now();
   for (int i = 0; i < 3; ++i) {
@@ -152,7 +153,7 @@ TEST_F(ShardServiceTest, CancellationFreesTheWorker) {
 TEST_F(ShardServiceTest, TimeBudgetGivesAPartialAnswer) {
   std::vector<Doc> docs;
   for (int i = 0; i < 2000; ++i) docs.push_back({"r", std::to_string(i), "foo\n"});
-  Shard shard(Segment("g", docs), {.inject_delay = 20ms, .inject_delay_fraction = 1});
+  Shard shard(Build("g", docs), {.inject_delay = 20ms, .inject_delay_fraction = 1});
   auto request = Request("foo");
   request.set_time_budget_ms(1);
   v1::SearchResponse response;
@@ -176,7 +177,7 @@ std::vector<Doc> SlowDocs() {
 constexpr char kSlowPattern[] = "[a-h][^!]{100}!";
 
 TEST_F(ShardServiceTest, SmallSearchDoesNotWaitForLargeOnes) {
-  Shard shard(Segment("g", SlowDocs()), {.workers = 1});
+  Shard shard(Build("g", SlowDocs()), {.workers = 1});
   std::vector<grpc::ClientContext> contexts(4);
   std::atomic<size_t> unfinished = contexts.size();
   std::vector<std::thread> clients;
@@ -207,7 +208,7 @@ TEST_F(ShardServiceTest, AnswerDoesNotDependOnTheNumberOfThreads) {
     for (size_t line = 0; line < 20; ++line)
       docs[i].content += "nothing to see here, only text that takes a while to read\n";
   }
-  const std::string segment = Segment("g", docs);
+  const std::string segment = Build("g", docs);
   std::string expected;
   for (const size_t workers : {1, 2, 8}) {
     Shard shard(segment, {.workers = workers});
@@ -221,8 +222,8 @@ TEST_F(ShardServiceTest, AnswerDoesNotDependOnTheNumberOfThreads) {
 }
 
 TEST_F(ShardServiceTest, SwapsSegmentsUnderLoad) {
-  const std::string first = Segment("one", {{"r", "a", "foo\n"}});
-  const std::string second = Segment("two", {{"r", "a", "foo\nfoo\n"}});
+  const std::string first = Build("one", {{"r", "a", "foo\n"}});
+  const std::string second = Build("two", {{"r", "a", "foo\nfoo\n"}});
   Shard shard(first, {});
   std::atomic<bool> done = false;
   std::atomic<int> searches = 0;
@@ -239,28 +240,21 @@ TEST_F(ShardServiceTest, SwapsSegmentsUnderLoad) {
     });
   }
   for (int i = 0; i < 200 || searches < 200; ++i) {
-    shard.service().Swap(*LoadSegment(i % 2 ? first : second));
+    shard.service().Swap(*Segment::Open(i % 2 ? first : second));
     std::this_thread::sleep_for(1ms);
   }
   done = true;
   for (auto& c : clients) c.join();
 }
 
-TEST_F(ShardServiceTest, GenerationIsTheResolvedDirectory) {
-  Segment("gen7", {{"r", "a", "foo"}});
-  std::filesystem::create_directory_symlink("gen7", dir_.file("current"));
-  const auto loaded = LoadSegment(dir_.file("current/shard-000.seg"));
-  ASSERT_TRUE(loaded.ok()) << loaded.status();
-  EXPECT_EQ(loaded->generation, "gen7");
-  EXPECT_EQ(LoadSegment(dir_.file("current/shard-001.seg")).status().code(), absl::StatusCode::kNotFound);
-}
-
 TEST_F(ShardServiceTest, Info) {
-  Shard shard(Segment("g", {{"r", "a", "foobar"}, {"r", "b", ""}}), {});
+  Shard shard(Build("g", {{"r", "a", "foobar"}, {"r", "b", ""}}), {});
   grpc::ClientContext context;
   v1::InfoResponse info;
   ASSERT_TRUE(shard.stub().Info(&context, {}, &info).ok());
   EXPECT_EQ(info.generation(), "g");
+  EXPECT_EQ(info.shard(), 1u);
+  EXPECT_EQ(info.shard_count(), 3u);
   EXPECT_EQ(info.files(), 2u);
   EXPECT_EQ(info.content_bytes(), 6u);
   EXPECT_EQ(info.trigrams(), 4u);

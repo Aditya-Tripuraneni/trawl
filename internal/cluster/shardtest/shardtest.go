@@ -19,6 +19,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 
 	trawlv1 "github.com/Aditya-Tripuraneni/trawl/gen/trawl/v1"
 )
@@ -64,11 +65,28 @@ type Network struct {
 
 	mu        sync.Mutex
 	listeners map[string]*bufconn.Listener
+	places    map[string]Identity
 }
+
+// Identity says which part of an index a shard holds: Shard, counted from 0, of
+// Count.
+type Identity struct{ Shard, Count uint32 }
 
 // NewNetwork returns a network with nothing listening on it.
 func NewNetwork(t testing.TB) *Network {
-	return &Network{t: t, listeners: make(map[string]*bufconn.Listener)}
+	return &Network{t: t, listeners: make(map[string]*bufconn.Listener), places: make(map[string]Identity)}
+}
+
+// Place makes every shard hold the part of the index that a cluster with this
+// topology expects of its address, unless SetIdentity says otherwise.
+func (n *Network) Place(topology [][]string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for i, addrs := range topology {
+		for _, addr := range addrs {
+			n.places[addr] = Identity{Shard: uint32(i), Count: uint32(len(topology))}
+		}
+	}
 }
 
 // Dial connects to the shard at addr, and fails at once if there is none, as a
@@ -92,6 +110,7 @@ type Shard struct {
 	server  *grpc.Server
 	health  *health.Server
 	search  atomic.Pointer[SearchFunc]
+	holds   atomic.Pointer[Identity] // nil means what the network expects
 	info    *trawlv1.InfoResponse
 	calls   atomic.Int64
 }
@@ -140,6 +159,19 @@ func (s *Shard) Stop() {
 // SetSearch changes how the shard behaves from the next request on.
 func (s *Shard) SetSearch(search SearchFunc) { s.search.Store(&search) }
 
+// SetIdentity makes the shard hold another part of the index, as if it had been
+// given the wrong file.
+func (s *Shard) SetIdentity(id Identity) { s.holds.Store(&id) }
+
+func (s *Shard) identity() Identity {
+	if id := s.holds.Load(); id != nil {
+		return *id
+	}
+	s.network.mu.Lock()
+	defer s.network.mu.Unlock()
+	return s.network.places[s.addr]
+}
+
 // SetServing changes what the shard's health service reports.
 func (s *Shard) SetServing(serving bool) {
 	state := healthpb.HealthCheckResponse_NOT_SERVING
@@ -155,7 +187,14 @@ func (s *Shard) Calls() int { return int(s.calls.Load()) }
 // Search implements the shard service.
 func (s *Shard) Search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
 	s.calls.Add(1)
-	return (*s.search.Load())(ctx, req)
+	id := s.identity()
+	resp, err := (*s.search.Load())(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	resp = proto.CloneOf(resp) // the same one may answer several searches at once
+	resp.Shard, resp.ShardCount = id.Shard, id.Count
+	return resp, nil
 }
 
 // Info implements the shard service.
@@ -163,5 +202,8 @@ func (s *Shard) Info(context.Context, *trawlv1.InfoRequest) (*trawlv1.InfoRespon
 	if s.info == nil {
 		return nil, status.Error(codes.Unavailable, "no info")
 	}
-	return s.info, nil
+	id := s.identity()
+	resp := proto.CloneOf(s.info)
+	resp.Shard, resp.ShardCount = id.Shard, id.Count
+	return resp, nil
 }

@@ -43,7 +43,7 @@ func newMetrics(r prometheus.Registerer) *metrics {
 			Help:    "Time a replica took to answer one search.",
 			Buckets: prometheus.ExponentialBucketsRange(0.0005, 30, 16),
 		}, []string{"shard", "replica"}),
-		errors:     counter("trawl_replica_errors_total", "Failed requests to a replica by gRPC status code.", "shard", "replica", "code"),
+		errors:     counter("trawl_replica_errors_total", "Failed requests to a replica by gRPC status code, or WrongShard if it answered for another part of the index.", "shard", "replica", "code"),
 		backups:    counter("trawl_backup_requests_total", "Backup requests sent because a replica was slow.", "shard"),
 		backupWins: counter("trawl_backup_wins_total", "Backup requests that answered first.", "shard"),
 		overBudget: counter("trawl_backups_over_budget_total", "Backup requests put off because the budget was used up.", "shard"),

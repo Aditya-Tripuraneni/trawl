@@ -59,7 +59,7 @@ type Stats struct {
 	LinesMatched uint64 `json:"lines_matched"`
 	FilesScanned uint64 `json:"files_scanned"` // files the index could not rule out
 	FilesTotal   uint64 `json:"files_total"`
-	EngineMicros uint64 `json:"engine_micros"` // processing time added up over shards
+	EngineMicros uint64 `json:"engine_micros"` // processing time added up over shards and their threads
 }
 
 // Problem explains why one shard's part of an answer is missing or partial.

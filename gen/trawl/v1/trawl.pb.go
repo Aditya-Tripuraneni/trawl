@@ -198,7 +198,12 @@ type SearchResponse struct {
 	// was too long to be searched for so complex a pattern.
 	Incomplete bool `protobuf:"varint,3,opt,name=incomplete,proto3" json:"incomplete,omitempty"`
 	// Identifies the index build that answered.
-	Generation    string `protobuf:"bytes,4,opt,name=generation,proto3" json:"generation,omitempty"`
+	Generation string `protobuf:"bytes,4,opt,name=generation,proto3" json:"generation,omitempty"`
+	// Which part of the index answered: shard, counted from 0, of shard_count.
+	// The caller must not use an answer from another part than it asked for.
+	// Matches would be missing or counted twice, and nothing else would show it.
+	Shard         uint32 `protobuf:"varint,5,opt,name=shard,proto3" json:"shard,omitempty"`
+	ShardCount    uint32 `protobuf:"varint,6,opt,name=shard_count,json=shardCount,proto3" json:"shard_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -261,13 +266,30 @@ func (x *SearchResponse) GetGeneration() string {
 	return ""
 }
 
+func (x *SearchResponse) GetShard() uint32 {
+	if x != nil {
+		return x.Shard
+	}
+	return 0
+}
+
+func (x *SearchResponse) GetShardCount() uint32 {
+	if x != nil {
+		return x.ShardCount
+	}
+	return 0
+}
+
 type FileMatch struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
 	Path          []byte                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	MatchingLines uint32                 `protobuf:"varint,3,opt,name=matching_lines,json=matchingLines,proto3" json:"matching_lines,omitempty"` // every matching line in the file
-	Lines         []*LineMatch           `protobuf:"bytes,4,rep,name=lines,proto3" json:"lines,omitempty"`                                       // the first max_lines_per_file of them
-	Score         float64                `protobuf:"fixed64,5,opt,name=score,proto3" json:"score,omitempty"`
+	// The first max_lines_per_file of them. Files further down the list come with
+	// fewer or none once the response has about 2 MiB of text, or, in a response
+	// marked incomplete, once the time budget has run out.
+	Lines         []*LineMatch `protobuf:"bytes,4,rep,name=lines,proto3" json:"lines,omitempty"`
+	Score         float64      `protobuf:"fixed64,5,opt,name=score,proto3" json:"score,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -611,6 +633,8 @@ type InfoResponse struct {
 	ContentBytes  uint64                 `protobuf:"varint,3,opt,name=content_bytes,json=contentBytes,proto3" json:"content_bytes,omitempty"`
 	IndexBytes    uint64                 `protobuf:"varint,4,opt,name=index_bytes,json=indexBytes,proto3" json:"index_bytes,omitempty"` // everything in the segment except file contents
 	Trigrams      uint64                 `protobuf:"varint,5,opt,name=trigrams,proto3" json:"trigrams,omitempty"`
+	Shard         uint32                 `protobuf:"varint,6,opt,name=shard,proto3" json:"shard,omitempty"` // as in SearchResponse
+	ShardCount    uint32                 `protobuf:"varint,7,opt,name=shard_count,json=shardCount,proto3" json:"shard_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -680,6 +704,20 @@ func (x *InfoResponse) GetTrigrams() uint64 {
 	return 0
 }
 
+func (x *InfoResponse) GetShard() uint32 {
+	if x != nil {
+		return x.Shard
+	}
+	return 0
+}
+
+func (x *InfoResponse) GetShardCount() uint32 {
+	if x != nil {
+		return x.ShardCount
+	}
+	return 0
+}
+
 var File_trawl_v1_trawl_proto protoreflect.FileDescriptor
 
 const file_trawl_v1_trawl_proto_rawDesc = "" +
@@ -699,7 +737,7 @@ const file_trawl_v1_trawl_proto_rawDesc = "" +
 	"pathFilter\x12\x1b\n" +
 	"\tmax_files\x18\x06 \x01(\rR\bmaxFiles\x12+\n" +
 	"\x12max_lines_per_file\x18\a \x01(\rR\x0fmaxLinesPerFile\x12$\n" +
-	"\x0etime_budget_ms\x18\b \x01(\rR\ftimeBudgetMs\"\xa8\x01\n" +
+	"\x0etime_budget_ms\x18\b \x01(\rR\ftimeBudgetMs\"\xdf\x01\n" +
 	"\x0eSearchResponse\x12)\n" +
 	"\x05files\x18\x01 \x03(\v2\x13.trawl.v1.FileMatchR\x05files\x12+\n" +
 	"\x05stats\x18\x02 \x01(\v2\x15.trawl.v1.SearchStatsR\x05stats\x12\x1e\n" +
@@ -708,7 +746,10 @@ const file_trawl_v1_trawl_proto_rawDesc = "" +
 	"incomplete\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x04 \x01(\tR\n" +
-	"generation\"\x9b\x01\n" +
+	"generation\x12\x14\n" +
+	"\x05shard\x18\x05 \x01(\rR\x05shard\x12\x1f\n" +
+	"\vshard_count\x18\x06 \x01(\rR\n" +
+	"shardCount\"\x9b\x01\n" +
 	"\tFileMatch\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\fR\x04path\x12%\n" +
@@ -737,7 +778,7 @@ const file_trawl_v1_trawl_proto_rawDesc = "" +
 	"regexCalls\x12\x1f\n" +
 	"\vregex_bytes\x18\t \x01(\x04R\n" +
 	"regexBytes\"\r\n" +
-	"\vInfoRequest\"\xa6\x01\n" +
+	"\vInfoRequest\"\xdd\x01\n" +
 	"\fInfoResponse\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\tR\n" +
@@ -746,7 +787,10 @@ const file_trawl_v1_trawl_proto_rawDesc = "" +
 	"\rcontent_bytes\x18\x03 \x01(\x04R\fcontentBytes\x12\x1f\n" +
 	"\vindex_bytes\x18\x04 \x01(\x04R\n" +
 	"indexBytes\x12\x1a\n" +
-	"\btrigrams\x18\x05 \x01(\x04R\btrigrams2\x82\x01\n" +
+	"\btrigrams\x18\x05 \x01(\x04R\btrigrams\x12\x14\n" +
+	"\x05shard\x18\x06 \x01(\rR\x05shard\x12\x1f\n" +
+	"\vshard_count\x18\a \x01(\rR\n" +
+	"shardCount2\x82\x01\n" +
 	"\fShardService\x12;\n" +
 	"\x06Search\x12\x17.trawl.v1.SearchRequest\x1a\x18.trawl.v1.SearchResponse\x125\n" +
 	"\x04Info\x12\x15.trawl.v1.InfoRequest\x1a\x16.trawl.v1.InfoResponseB:Z8github.com/Aditya-Tripuraneni/trawl/gen/trawl/v1;trawlv1b\x06proto3"

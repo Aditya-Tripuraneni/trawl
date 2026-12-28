@@ -24,6 +24,7 @@ const fairChance = time.Second
 // shard sends requests to the replicas that serve one part of the index.
 type shard struct {
 	index    int
+	count    int // of all shards
 	replicas []*replica
 	balancer *balancer
 	backups  bool
@@ -38,6 +39,7 @@ func newShard(index, size int, cfg *Config, m *metrics) *shard {
 	b := newBalancer(size, cfg.CooldownAfter, cfg.Cooldown)
 	return &shard{
 		index:    index,
+		count:    len(cfg.Shards),
 		balancer: b,
 		backups:  cfg.Backup.Budget > 0 && size > 1,
 		budget:   newBudget(cfg.Backup.Budget),
@@ -53,10 +55,10 @@ type reply struct {
 	isBackup bool
 }
 
-// search asks one replica, and others if it fails or is slow, and returns the
-// first answer. Each replica is asked at most once. Every request has ended by
-// the time search returns; that costs nothing, because gRPC gives up on a
-// cancelled request at once without waiting for the replica.
+// search asks one replica, and others if it fails, is slow or has no room, and
+// returns the first answer. Each replica is asked at most once. Every request
+// has ended by the time search returns; that costs nothing, because gRPC gives
+// up on a cancelled request at once without waiting for the replica.
 func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
 	var requests sync.WaitGroup
 	defer requests.Wait()
@@ -129,7 +131,7 @@ func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 			}
 			failures = append(failures, r.err)
 			if ctx.Err() == nil {
-				if i, ok := s.balancer.acquire(tried, true); ok {
+				if i, ok := s.acquireNext(tried, r.err); ok {
 					s.metrics.failovers.Inc()
 					send(i, false)
 					if backupDue != nil {
@@ -144,6 +146,20 @@ func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 	}
 }
 
+// acquireNext picks the replica to ask after one has failed with err. If that
+// one merely had no room, the others are likely to be full as well, and asking
+// them all would multiply the requests just when there are too many. So this
+// takes from the same budget as backups do.
+func (s *shard) acquireNext(tried []bool, err error) (replica int, ok bool) {
+	busy := errors.Is(err, ErrBusy)
+	i, ok := s.balancer.acquire(tried, !busy)
+	if ok && busy && !(s.backups && s.budget.spend()) {
+		s.balancer.release(i, abandoned)
+		return 0, false
+	}
+	return i, ok
+}
+
 // searchReplica sends the request to one replica already acquired from the
 // balancer, and settles the outcome with it.
 func (s *shard) searchReplica(ctx context.Context, i int, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
@@ -152,8 +168,24 @@ func (s *shard) searchReplica(ctx context.Context, i int, req *trawlv1.SearchReq
 	elapsed := time.Since(start)
 	if err == nil {
 		s.metrics.latency.WithLabelValues(s.replicas[i].addr).Observe(elapsed.Seconds())
+		err = s.checkIdentity(resp)
 	}
 	return resp, s.settle(ctx, i, err, elapsed)
+}
+
+// checkIdentity returns an error if a response is about another part of the
+// index than this shard. Which generation it is from does not matter: a file's
+// shard depends only on its name and the number of shards.
+func (s *shard) checkIdentity(resp interface {
+	GetShard() uint32
+	GetShardCount() uint32
+}) error {
+	shard, count := resp.GetShard(), resp.GetShardCount()
+	if uint64(shard) == uint64(s.index) && uint64(count) == uint64(s.count) {
+		return nil
+	}
+	return fmt.Errorf("%w: it has shard %d of %d, counting from 0, and is listed as shard %d of %d",
+		ErrWrongShard, shard, count, s.index, s.count)
 }
 
 // settle releases a replica after a request and translates the request's error.
@@ -167,6 +199,8 @@ func (s *shard) settle(ctx context.Context, i int, err error, elapsed time.Durat
 	case errors.Is(ctx.Err(), context.Canceled),
 		code == codes.DeadlineExceeded && elapsed < fairChance:
 		o = abandoned
+	case code == codes.ResourceExhausted:
+		o = refused
 	}
 	entered, left := s.balancer.release(i, o)
 	if entered {
@@ -175,8 +209,12 @@ func (s *shard) settle(ctx context.Context, i int, err error, elapsed time.Durat
 	if left {
 		s.log.Info("replica is back", "replica", r.addr)
 	}
-	if o == failed {
-		s.metrics.errors.WithLabelValues(r.addr, code.String()).Inc()
+	if o == failed || o == refused {
+		label := code.String()
+		if errors.Is(err, ErrWrongShard) {
+			label = "WrongShard"
+		}
+		s.metrics.errors.WithLabelValues(r.addr, label).Inc()
 	}
 
 	switch {
@@ -186,6 +224,8 @@ func (s *shard) settle(ctx context.Context, i int, err error, elapsed time.Durat
 		return &InvalidQueryError{Reason: status.Convert(err).Message()}
 	case code == codes.DeadlineExceeded:
 		return fmt.Errorf("%s: %w", r.addr, context.DeadlineExceeded)
+	case code == codes.ResourceExhausted:
+		return fmt.Errorf("%s: %w", r.addr, ErrBusy)
 	default:
 		return fmt.Errorf("%s: %w", r.addr, err)
 	}
@@ -221,6 +261,9 @@ func (s *shard) info(ctx context.Context) (*trawlv1.InfoResponse, error) {
 		tried[i] = true
 		start := time.Now()
 		resp, err := s.replicas[i].shard.Info(ctx, &trawlv1.InfoRequest{})
+		if err == nil {
+			err = s.checkIdentity(resp)
+		}
 		if err = s.settle(ctx, i, err, time.Since(start)); err == nil {
 			return resp, nil
 		}
@@ -228,7 +271,22 @@ func (s *shard) info(ctx context.Context) (*trawlv1.InfoResponse, error) {
 	}
 }
 
-// ready returns nil as soon as one replica says that it is serving.
+// serving asks a replica whether it accepts searches, and for the right shard.
+func (s *shard) serving(ctx context.Context, r *replica) error {
+	if err := r.serving(ctx); err != nil {
+		return err
+	}
+	resp, err := r.shard.Info(ctx, &trawlv1.InfoRequest{})
+	if err == nil {
+		err = s.checkIdentity(resp)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", r.addr, err)
+	}
+	return nil
+}
+
+// ready returns nil as soon as one replica says that it is serving this shard.
 func (s *shard) ready(ctx context.Context) error {
 	var checks sync.WaitGroup
 	defer checks.Wait()
@@ -237,7 +295,7 @@ func (s *shard) ready(ctx context.Context) error {
 
 	results := make(chan error, len(s.replicas))
 	for _, r := range s.replicas {
-		checks.Go(func() { results <- r.serving(ctx) })
+		checks.Go(func() { results <- s.serving(ctx, r) })
 	}
 	var failures []error
 	for range s.replicas {

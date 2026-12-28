@@ -72,7 +72,9 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   Patterns so complex that a single chunk could take seconds are refused. A line too long for a pattern, which only happens with a large pattern and
   a line of many kilobytes, is left out, and the answer is marked incomplete. So a search ends soon after its time limit, whatever it looks for.
 - **Too much traffic.** Each shard has a fixed number of threads and a bounded queue. When the queue is full, it refuses at once rather than letting
-  every search become slow.
+  every search become slow. The query server does not count that as a failure, and asks another replica only as often as the budget for backups allows.
+- **Wrong files.** Every segment says which shard it is, and of how many. The query server never uses an answer from a server that has another shard
+  than it was told, and treats that server as failed until it has the right one.
 - **New indexes.** The ingester writes a complete new generation, then moves a symbolic link to it. Shards load it on SIGHUP, while searches that
   are under way finish on the old one.
 

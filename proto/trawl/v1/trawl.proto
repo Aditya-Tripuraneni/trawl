@@ -45,13 +45,21 @@ message SearchResponse {
   bool incomplete = 3;
   // Identifies the index build that answered.
   string generation = 4;
+  // Which part of the index answered: shard, counted from 0, of shard_count.
+  // The caller must not use an answer from another part than it asked for.
+  // Matches would be missing or counted twice, and nothing else would show it.
+  uint32 shard = 5;
+  uint32 shard_count = 6;
 }
 
 message FileMatch {
   string repo = 1;
   bytes path = 2;
   uint32 matching_lines = 3;     // every matching line in the file
-  repeated LineMatch lines = 4;  // the first max_lines_per_file of them
+  // The first max_lines_per_file of them. Files further down the list come with
+  // fewer or none once the response has about 2 MiB of text, or, in a response
+  // marked incomplete, once the time budget has run out.
+  repeated LineMatch lines = 4;
   double score = 5;
 }
 
@@ -91,4 +99,6 @@ message InfoResponse {
   uint64 content_bytes = 3;
   uint64 index_bytes = 4;  // everything in the segment except file contents
   uint64 trigrams = 5;
+  uint32 shard = 6;  // as in SearchResponse
+  uint32 shard_count = 7;
 }

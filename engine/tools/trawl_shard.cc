@@ -21,6 +21,7 @@
 #include "absl/log/initialize.h"
 #include "absl/log/log.h"
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
 #include "server/available_cpus.h"
 #include "server/shard_service.h"
 
@@ -106,15 +107,20 @@ void SetServing(grpc::Server& server, bool serving) {
   health->SetServingStatus(std::string(trawl::v1::ShardService::service_full_name()), serving);
 }
 
+std::string Describe(const trawl::Segment& segment) {
+  const trawl::SegmentIdentity& id = segment.identity();
+  return absl::StrCat(segment.doc_count(), " files of generation ", id.generation, ", shard ", id.shard, " of ",
+                      id.shard_count, " (from 0)");
+}
+
 int Serve(const Flags& flags, const sigset_t& signals) {
-  auto loaded = trawl::LoadSegment(flags.segment);
-  if (!loaded.ok()) {
-    LOG(ERROR) << loaded.status().message();
+  auto segment = trawl::Segment::Open(flags.segment);
+  if (!segment.ok()) {
+    LOG(ERROR) << segment.status().message();
     return EXIT_FAILURE;
   }
-  const auto files = loaded->segment->doc_count();
-  const std::string generation = loaded->generation;
-  trawl::ShardServiceImpl service(*std::move(loaded), flags.shard);
+  const std::string contents = Describe(**segment);
+  trawl::ShardServiceImpl service(*std::move(segment), flags.shard);
 
   grpc::EnableDefaultHealthCheckService(true);
   grpc::reflection::InitProtoReflectionServerBuilderPlugin();
@@ -134,19 +140,19 @@ int Serve(const Flags& flags, const sigset_t& signals) {
     return EXIT_FAILURE;
   }
   SetServing(*server, true);
-  LOG(INFO) << "serving " << files << " files of generation " << generation << " on " << flags.listen << " (port "
-            << port << ") with " << flags.shard.workers << " workers";
+  LOG(INFO) << "serving " << contents << " on " << flags.listen << " (port " << port << ") with " << flags.shard.workers
+            << " workers";
 
   while (true) {
     int signal = 0;
     sigwait(&signals, &signal);
     if (signal != SIGHUP) break;
-    auto next = trawl::LoadSegment(flags.segment);
+    auto next = trawl::Segment::Open(flags.segment);
     if (!next.ok()) {
       LOG(ERROR) << "keeping the old segment: " << next.status().message();
       continue;
     }
-    LOG(INFO) << "switching to generation " << next->generation;
+    LOG(INFO) << "switching to " << Describe(**next);
     service.Swap(*std::move(next));
   }
 
