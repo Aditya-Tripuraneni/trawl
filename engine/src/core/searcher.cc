@@ -72,7 +72,11 @@ class ChunkList {
   ChunkList(const Segment& segment, Candidates candidates)
       : all_(candidates.all),
         count_(all_ ? segment.chunk_count() : candidates.chunks.size()),
-        chunks_(std::move(candidates.chunks)) {}
+        chunks_(std::move(candidates.chunks)) {
+    // Opening a segment does not decode its posting lists, so this is where a
+    // bad id would show up.
+    if (!all_) count_ -= std::erase_if(chunks_, [&](uint32_t id) { return id >= segment.chunk_count(); });
+  }
 
   size_t size() const { return count_; }
   uint32_t operator[](size_t i) const { return all_ ? static_cast<uint32_t>(i) : chunks_[i]; }

@@ -482,11 +482,11 @@ class Parser {
     int n = 0;
     size_t digits = 0;
     while (digits < rest_.size() && rest_[digits] >= '0' && rest_[digits] <= '9') {
-      n = std::min(n * 10 + (rest_[digits] - '0'), 100000);
+      n = std::min(n * 10 + (rest_[digits] - '0'), 1000);  // more is an error
       ++digits;
     }
-    // RE2 takes "x{02}" for plain text.
-    if (digits == 0 || (digits > 1 && rest_[0] == '0')) return std::nullopt;
+    // RE2 takes "x{02}" and "x{9876543210}" for plain text.
+    if (digits == 0 || digits > 9 || (digits > 1 && rest_[0] == '0')) return std::nullopt;
     rest_.remove_prefix(digits);
     return n;
   }
