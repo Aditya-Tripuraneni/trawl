@@ -27,8 +27,9 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ShardServiceClient interface {
-	// Searches one shard. Fails with INVALID_ARGUMENT for a bad pattern or
-	// filter, and RESOURCE_EXHAUSTED when the shard's queue is full.
+	// Searches one shard. Fails with INVALID_ARGUMENT for a pattern or filter that
+	// is not valid or too complex, and RESOURCE_EXHAUSTED when the shard's queue
+	// is full.
 	Search(ctx context.Context, in *SearchRequest, opts ...grpc.CallOption) (*SearchResponse, error)
 	Info(ctx context.Context, in *InfoRequest, opts ...grpc.CallOption) (*InfoResponse, error)
 }
@@ -65,8 +66,9 @@ func (c *shardServiceClient) Info(ctx context.Context, in *InfoRequest, opts ...
 // All implementations must embed UnimplementedShardServiceServer
 // for forward compatibility.
 type ShardServiceServer interface {
-	// Searches one shard. Fails with INVALID_ARGUMENT for a bad pattern or
-	// filter, and RESOURCE_EXHAUSTED when the shard's queue is full.
+	// Searches one shard. Fails with INVALID_ARGUMENT for a pattern or filter that
+	// is not valid or too complex, and RESOURCE_EXHAUSTED when the shard's queue
+	// is full.
 	Search(context.Context, *SearchRequest) (*SearchResponse, error)
 	Info(context.Context, *InfoRequest) (*InfoResponse, error)
 	mustEmbedUnimplementedShardServiceServer()

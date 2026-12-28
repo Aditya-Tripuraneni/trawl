@@ -42,7 +42,7 @@ func report(r *results) string {
 	p("| | |\n|---|---|\n")
 	p("| Date | %s |\n", r.Setup.Date)
 	p("| Machine | %s, %d cores, of which each engine may use %v, %d GB RAM, %s |\n", r.Setup.CPU, r.Setup.Cores, r.Options["cores"], r.Setup.RAMBytes>>30, r.Setup.OS)
-	p("| Trawl | %s%s, %s, %v shards with %v threads each |\n",
+	p("| Trawl | %s%s, %s, %v shards with %v threads each, and one more for small searches |\n",
 		r.Setup.Commit[:12], modified, r.Setup.Go, r.Options["shards"], r.Options["workers"])
 	p("| Zoekt | %s |\n", r.Versions["zoekt"])
 	p("| ripgrep | %s; starting up takes %.1f ms, which its times include |\n", r.Versions["ripgrep"], r.RipgrepStartup.P50)

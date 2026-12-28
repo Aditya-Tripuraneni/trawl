@@ -117,9 +117,9 @@ spec:
         - name: shard
           image: trawl-shard
           imagePullPolicy: IfNotPresent
-          # By default there is a worker per core of the node, however few of them
-          # the container may use. The workers also bound the CPU time taken, so
-          # there is no CPU limit, which would stall searches in between.
+          # Without a CPU limit the default is a worker per core of the node. A
+          # limit would stall searches in between, so the number is set here
+          # instead. One more thread takes only small searches.
           args: [--segment, /segment/segment.seg, --listen, "0.0.0.0:9000", --workers, "2"]
           ports:
             - {name: grpc, containerPort: 9000}

@@ -1,6 +1,7 @@
 // Command regress catches changes that make searches do more work. It counts
 // what the engine does for every benchmark query instead of timing it, so the
-// result is the same on every machine, however busy, and can be checked in CI.
+// result is the same on every machine with NEON or AVX2, however busy, and can be
+// checked in CI.
 //
 //	bench/fetch.sh small
 //	go run ./bench/regress             compares with baseline.json

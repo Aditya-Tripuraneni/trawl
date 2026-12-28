@@ -1,7 +1,7 @@
 # Trawl on Google Kubernetes Engine
 
 For a short run on several machines: a failover demonstration and a load test. **Nothing here has been run yet.** The manifests are checked
-against the Kubernetes schemas and the scripts with shellcheck, which does not prove that they work.
+against the Kubernetes schemas and the scripts with shellcheck, which does not prove that they work. Sizes, times and costs below are estimates.
 
 ## What it creates
 
@@ -9,10 +9,10 @@ against the Kubernetes schemas and the scripts with shellcheck, which does not p
 |---|---|---|
 | GKE cluster, one zone | 4 × `e2-standard-2`: 8 vCPUs, 32 GB, 50 GB disk each | A free trial allows 8 vCPUs at once |
 | Artifact Registry repository | 4 images, some 200 MB | |
-| Storage bucket | about 2 GB for the Linux kernel | Every node can read the index from it |
+| Storage bucket | about 2 GB for the Linux kernel | Every shard server copies its segment from it when it starts |
 
 Three nodes run two shards with two replicas each, and two query servers. The replicas of a shard are never on the same node. The fourth node
-builds the index and then sends load. Nothing is reachable from the internet.
+builds the index and then sends load. Trawl itself is not reachable from the internet.
 
 ## Cost
 
@@ -49,7 +49,8 @@ ends with a list of what the project still has.
 
 ## Failover
 
-Send load in one terminal and take things away in another. The load report must show no errors and no incomplete answers:
+First send load without taking anything away, and lower `QPS` until the report shows no errors and no incomplete answers. The same must then hold
+while you take things away in another terminal:
 
 ```sh
 QPS=20 DURATION=3m deploy/gke/load.sh

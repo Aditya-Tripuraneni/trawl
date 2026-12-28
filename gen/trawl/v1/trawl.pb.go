@@ -94,7 +94,8 @@ type SearchRequest struct {
 	// Optional RE2 patterns that must match somewhere in the name.
 	RepoFilter string `protobuf:"bytes,4,opt,name=repo_filter,json=repoFilter,proto3" json:"repo_filter,omitempty"`
 	PathFilter string `protobuf:"bytes,5,opt,name=path_filter,json=pathFilter,proto3" json:"path_filter,omitempty"`
-	// How many files to return. Totals in the stats always cover every match.
+	// How many files to return. The totals in the stats cover every match, unless
+	// the response is incomplete.
 	MaxFiles        uint32 `protobuf:"varint,6,opt,name=max_files,json=maxFiles,proto3" json:"max_files,omitempty"`                          // 0 means 50; capped at 1000
 	MaxLinesPerFile uint32 `protobuf:"varint,7,opt,name=max_lines_per_file,json=maxLinesPerFile,proto3" json:"max_lines_per_file,omitempty"` // 0 means 10; capped at 1000
 	// Stop after this long and return what was found, marked incomplete.
@@ -194,8 +195,9 @@ type SearchResponse struct {
 	// Best first: score descending, then repo and path ascending.
 	Files []*FileMatch `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
 	Stats *SearchStats `protobuf:"bytes,2,opt,name=stats,proto3" json:"stats,omitempty"`
-	// Matches may be missing, because the time budget ran out or because a line
-	// was too long to be searched for so complex a pattern.
+	// Matches, or lines and ranges to show, may be missing, because the time
+	// budget ran out or because a line was too long to be searched for so complex
+	// a pattern.
 	Incomplete bool `protobuf:"varint,3,opt,name=incomplete,proto3" json:"incomplete,omitempty"`
 	// Identifies the index build that answered.
 	Generation string `protobuf:"bytes,4,opt,name=generation,proto3" json:"generation,omitempty"`
@@ -285,9 +287,10 @@ type FileMatch struct {
 	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
 	Path          []byte                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	MatchingLines uint32                 `protobuf:"varint,3,opt,name=matching_lines,json=matchingLines,proto3" json:"matching_lines,omitempty"` // every matching line in the file
-	// The first max_lines_per_file of them. Files further down the list come with
-	// fewer or none once the response has about 2 MiB of text, or, in a response
-	// marked incomplete, once the time budget has run out.
+	// The first max_lines_per_file of them. Once the response has about 2 MiB of
+	// text, the remaining files come without lines. Once the time budget has run
+	// out, files have fewer lines or none, some lines have no ranges, and the
+	// response is marked incomplete.
 	Lines         []*LineMatch `protobuf:"bytes,4,rep,name=lines,proto3" json:"lines,omitempty"`
 	Score         float64      `protobuf:"fixed64,5,opt,name=score,proto3" json:"score,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -363,7 +366,7 @@ type LineMatch struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	LineNumber    uint32                 `protobuf:"varint,1,opt,name=line_number,json=lineNumber,proto3" json:"line_number,omitempty"` // from 1
 	Text          []byte                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`                                // without the newline; long lines are cut
-	Ranges        []*Range               `protobuf:"bytes,3,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	Ranges        []*Range               `protobuf:"bytes,3,rep,name=ranges,proto3" json:"ranges,omitempty"`                            // at most 64, and none beyond where the text is cut
 	Truncated     bool                   `protobuf:"varint,4,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -484,11 +487,12 @@ type SearchStats struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	FilesMatched uint64                 `protobuf:"varint,1,opt,name=files_matched,json=filesMatched,proto3" json:"files_matched,omitempty"`
 	LinesMatched uint64                 `protobuf:"varint,2,opt,name=lines_matched,json=linesMatched,proto3" json:"lines_matched,omitempty"`
-	FilesScanned uint64                 `protobuf:"varint,3,opt,name=files_scanned,json=filesScanned,proto3" json:"files_scanned,omitempty"` // files the index could not rule out
+	FilesScanned uint64                 `protobuf:"varint,3,opt,name=files_scanned,json=filesScanned,proto3" json:"files_scanned,omitempty"` // files searched: neither the index nor a filter ruled them out
 	FilesTotal   uint64                 `protobuf:"varint,4,opt,name=files_total,json=filesTotal,proto3" json:"files_total,omitempty"`
 	EngineMicros uint64                 `protobuf:"varint,5,opt,name=engine_micros,json=engineMicros,proto3" json:"engine_micros,omitempty"` // time spent searching, added up over all threads, without queueing
-	// What it took to find the matching lines. The same on every machine, so that
-	// a change of the engine that makes searches do more work can be noticed.
+	// What it took to find the matching lines. The same on every machine with NEON
+	// or AVX2, unless the search is stopped early, so that a change of the engine
+	// that makes searches do more work can be noticed.
 	ChunksScanned uint64 `protobuf:"varint,6,opt,name=chunks_scanned,json=chunksScanned,proto3" json:"chunks_scanned,omitempty"`
 	BytesScanned  uint64 `protobuf:"varint,7,opt,name=bytes_scanned,json=bytesScanned,proto3" json:"bytes_scanned,omitempty"`
 	RegexCalls    uint64 `protobuf:"varint,8,opt,name=regex_calls,json=regexCalls,proto3" json:"regex_calls,omitempty"`

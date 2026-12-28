@@ -13,8 +13,9 @@ message Document {
 }
 
 service ShardService {
-  // Searches one shard. Fails with INVALID_ARGUMENT for a bad pattern or
-  // filter, and RESOURCE_EXHAUSTED when the shard's queue is full.
+  // Searches one shard. Fails with INVALID_ARGUMENT for a pattern or filter that
+  // is not valid or too complex, and RESOURCE_EXHAUSTED when the shard's queue
+  // is full.
   rpc Search(SearchRequest) returns (SearchResponse);
   rpc Info(InfoRequest) returns (InfoResponse);
 }
@@ -29,7 +30,8 @@ message SearchRequest {
   // Optional RE2 patterns that must match somewhere in the name.
   string repo_filter = 4;
   string path_filter = 5;
-  // How many files to return. Totals in the stats always cover every match.
+  // How many files to return. The totals in the stats cover every match, unless
+  // the response is incomplete.
   uint32 max_files = 6;           // 0 means 50; capped at 1000
   uint32 max_lines_per_file = 7;  // 0 means 10; capped at 1000
   // Stop after this long and return what was found, marked incomplete.
@@ -40,8 +42,9 @@ message SearchResponse {
   // Best first: score descending, then repo and path ascending.
   repeated FileMatch files = 1;
   SearchStats stats = 2;
-  // Matches may be missing, because the time budget ran out or because a line
-  // was too long to be searched for so complex a pattern.
+  // Matches, or lines and ranges to show, may be missing, because the time
+  // budget ran out or because a line was too long to be searched for so complex
+  // a pattern.
   bool incomplete = 3;
   // Identifies the index build that answered.
   string generation = 4;
@@ -56,9 +59,10 @@ message FileMatch {
   string repo = 1;
   bytes path = 2;
   uint32 matching_lines = 3;     // every matching line in the file
-  // The first max_lines_per_file of them. Files further down the list come with
-  // fewer or none once the response has about 2 MiB of text, or, in a response
-  // marked incomplete, once the time budget has run out.
+  // The first max_lines_per_file of them. Once the response has about 2 MiB of
+  // text, the remaining files come without lines. Once the time budget has run
+  // out, files have fewer lines or none, some lines have no ranges, and the
+  // response is marked incomplete.
   repeated LineMatch lines = 4;
   double score = 5;
 }
@@ -66,7 +70,7 @@ message FileMatch {
 message LineMatch {
   uint32 line_number = 1;  // from 1
   bytes text = 2;          // without the newline; long lines are cut
-  repeated Range ranges = 3;
+  repeated Range ranges = 3;  // at most 64, and none beyond where the text is cut
   bool truncated = 4;
 }
 
@@ -79,12 +83,13 @@ message Range {
 message SearchStats {
   uint64 files_matched = 1;
   uint64 lines_matched = 2;
-  uint64 files_scanned = 3;  // files the index could not rule out
+  uint64 files_scanned = 3;  // files searched: neither the index nor a filter ruled them out
   uint64 files_total = 4;
   uint64 engine_micros = 5;  // time spent searching, added up over all threads, without queueing
 
-  // What it took to find the matching lines. The same on every machine, so that
-  // a change of the engine that makes searches do more work can be noticed.
+  // What it took to find the matching lines. The same on every machine with NEON
+  // or AVX2, unless the search is stopped early, so that a change of the engine
+  // that makes searches do more work can be noticed.
   uint64 chunks_scanned = 6;
   uint64 bytes_scanned = 7;
   uint64 regex_calls = 8;

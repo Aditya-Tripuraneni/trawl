@@ -3,7 +3,8 @@
 Regular-expression search over large codebases. A C++ engine builds and searches the index; Go services read repositories, spread searches over
 shards and replicas, and serve the results.
 
-Trawl returns exactly the lines that a full scan with [RE2](https://github.com/google/re2) would, and keeps doing so when a replica dies.
+Trawl returns exactly the lines that a full scan with [RE2](https://github.com/google/re2) would, or says that the answer is incomplete. The answers stay
+the same when a replica dies, as long as its shard has another.
 
 <!-- RESULTS: filled in from bench/results after the final run -->
 
@@ -58,9 +59,9 @@ browser, CLI -> trawl-server (Go) ------ gRPC ------> trawl-shard (C++), N shard
 - **Index.** Compressed lists say which 8 KiB pieces of text contain each trigram. They live in immutable, checksummed, memory-mapped files.
 - **Planner.** Turns a regular expression into what every match must contain: trigrams for the index, strings and byte sets for SIMD. What it does not
   understand makes a search slower, never wrong.
-- **Matcher.** Finds candidate lines with NEON or AVX2 and runs RE2 only on those.
-- **Query server.** Asks one replica of each shard, asks a second one if the first is slow, and works around dead ones. An answer that lacks a shard
-  says so.
+- **Matcher.** Finds candidate lines with NEON or AVX2 where it can, and runs RE2 only where that does not settle it.
+- **Query server.** Asks one replica of each shard, asks a second one if the first is slow, and works around dead ones. An answer that
+  may lack matches says so, and why.
 
 [`docs/design.md`](docs/design.md) explains the design and what it costs.
 
@@ -68,12 +69,12 @@ browser, CLI -> trawl-server (Go) ------ gRPC ------> trawl-shard (C++), N shard
 
 ```sh
 make test         # C++ and Go tests, then a small cluster whose servers are killed under load
-make sanitize     # the C++ tests with address, undefined-behaviour and thread sanitizers
+make sanitize     # the C++ tests with sanitizers; for threads, first run engine/validation/build_sanitized_deps.sh
 bench/run.sh      # the comparison with ripgrep and Zoekt; needs ripgrep
 ```
 
-The most important test runs random regular expressions through the engine and through a plain RE2 scan, and compares every line. [`bench/README.md`](bench/README.md)
-describes how the measurements are made and what they do not show.
+The most important test runs random regular expressions through the engine and through a plain RE2 scan, and compares every line.
+[`bench/README.md`](bench/README.md) describes how the measurements are made and what they do not show.
 
 ## Layout
 

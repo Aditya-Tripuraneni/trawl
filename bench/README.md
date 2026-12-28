@@ -1,23 +1,25 @@
 # Benchmarks
 
-Everything here can be rerun with one command, which fetches the corpora, builds Trawl, installs Zoekt, measures, and writes to `bench/results/`:
+The comparison can be rerun with one command, which fetches the corpora, builds Trawl, installs Zoekt, measures, and writes to `bench/results/`:
 
 ```sh
 bench/run.sh          # the Linux kernel
 bench/run.sh mix      # the kernel, LLVM, GCC, Kubernetes, Go, Postgres and CPython
 bench/run.sh huge     # these and larger ones, such as Chromium and Firefox; takes hours
 bench/run.sh small    # Postgres alone, to try it out; not for results
-bench/run.sh --clean  # deletes the clones, exported files and indexes, but not the results
+bench/run.sh --clean  # deletes everything the benchmarks put into data/, but not the results
 ```
 
-`REHEARSAL=1 bench/run.sh` does every step once on 5 cores, to see on a busy machine that everything works and all counts agree. Its reports say that
+`REHEARSAL=1 bench/run.sh` does every step once, with 5 cores for each tool in the comparison, to see on a busy machine that everything works and all
+counts agree. Its reports say that
 the times are not to be used.
 
 It needs `git`, `go`, `ripgrep` and the engine's build dependencies, and some 10 GB of disk for `linux`, 35 GB for `mix` or 100 GB for `huge`. Close
 other programs first.
 
 `bench/rollout/run.sh` runs on its own, because it needs Docker. `bench/all.sh` runs that and everything else, one part after the other, and waits
-before each until the computer is on mains power and idle; it takes a night. Afterwards `go run ./bench/summary --write README.md` puts the latest results into the
+before each until the computer is on mains power and idle; it takes hours. After half an hour it no longer waits for other programs, and says so in
+the log. Afterwards `go run ./bench/summary --write README.md` puts the latest results into the
 README of the project. It refuses results of a rehearsal, of different versions of Trawl, or of one with uncommitted changes.
 
 | Program | What it does |
@@ -26,7 +28,8 @@ README of the project. It refuses results of a rehearsal, of different versions 
 | `tail` | p50, p99 and p99.9 while one replica has hiccups, with backup requests off and on |
 | `failover` | Kills servers under load and checks every answer. Also the system test: `make test-system` |
 | `rollout/run.sh` | In a temporary Kubernetes cluster on this machine: replaces all servers, evicts them, and replaces the index, and checks that no search fails or is wrong meanwhile |
-| `regress` | Counts what every query makes the engine do, and fails if a count is more than 2% above `regress/baseline.json`. Runs in CI |
+| `stress` | Overload, hanging servers, index changes and random kills, with every answer checked |
+| `regress` | Counts what every query makes the engine do on Postgres. Fails if a count is more than 2% above `regress/baseline.json`, or if the files or lines found differ at all. Runs in CI |
 
 ## Corpora
 
@@ -35,9 +38,9 @@ up to 8 MiB without a NUL byte or a line of more than 256 KiB. In the kernel thi
 amdgpu driver, which are too large and make up 158 MB, 5 binary files, and 2 with a longer line. Every report says how many were left out.
 
 The indexes for `huge` would not fit into memory together. There, unlike for the others, one tool is measured after the other and its data is deleted
-before the next one starts, ripgrep runs every query only once, and a search of Trawl or Zoekt is given up after 60 seconds. The report shows such
-a search as `> 60000` and counts it as 60 seconds, which flatters the tool that was given up on. ripgrep has no limit, because Trawl is checked
-against its counts.
+before the next one starts, ripgrep runs every query only once, there is one round to fill the caches instead of two, and a search of Trawl or Zoekt
+is given up after 60 seconds. The report shows such a search as `> 60000` and counts it as 60 seconds, which flatters the tool that was given up on.
+ripgrep has no limit, because Trawl is checked against its counts, except for queries that Trawl gave up on. The random order is only within a tool.
 
 ## Queries
 
@@ -71,7 +74,8 @@ in ripgrep and only ASCII in RE2, so the queries spell out classes such as `[A-Z
 - `linux_word` uses `\b` in place of the flag `-w`.
 - `linux_unicode_word` and `linux_no_literal` are the suite's ASCII variants, with `\w` and `\s` written as classes, because RE2 has no Unicode `\w`.
   With ripgrep on this kernel, the rewritten patterns match exactly as often as the originals.
-- The suite searches a built kernel tree of another version, and lets ripgrep skip ignored files. Its published times therefore cannot be compared with these.
+- The suite searches a built kernel tree of another version, and lets ripgrep skip ignored files. Its published times therefore cannot be compared
+  with these.
 
 ## How the comparison is made fair
 
@@ -86,11 +90,11 @@ in ripgrep and only ASCII in RE2, so the queries spell out classes such as `[A-Z
 **ripgrep** has no index and reads every file, so against it the claim is "indexed search versus full scan", nothing more. It runs as one process
 per query, startup included, which the report gives separately. It gets a thread per core, since that was its fastest setting here (by itself it would use
 at most 12), and `--no-ignore --hidden --text --encoding=none`, so that it searches every file as it is. It only counts matches (`--count`), because
-printing them all would be work that the servers do not have to do. On macOS its time is mostly spent opening files; on Linux it is likely to be faster.
+printing them all would be work that the servers do not have to do. These are its times on macOS; on Linux they may be lower.
 
-**Zoekt** runs as its web server with the JSON API and returns as many files as Trawl does: 50, and up to 500 lines. Its limits on file size and
-number of trigrams are raised so that it does not leave out files that the others search. Symbol indexing is off, since it is not compared. It is measured
-in two ways:
+**Zoekt** runs as its web server with the JSON API and returns at most 50 files and 500 matches in all. Trawl returns at most 50 files with 10 lines
+each. Zoekt's limits on file size and number of trigrams are raised so that it does not leave out files that the others search. Symbol indexing is off,
+since it is not compared. It is measured in two ways:
 
 - *Zoekt* examines every candidate file, so its totals are exact, like Trawl's.
 - *Zoekt, stopping early* uses its default limits, the way it is normally used: it stops when it has enough matches. That is a real advantage of its
@@ -103,7 +107,7 @@ experimental. In Zoekt a negated class such as `[^)]` also matches a line break,
 
 - All servers and the client share one machine, so there is no network, and with several replicas they compete for the same cores.
 - Percentiles are over the runs of all queries of a group. With 20 runs of 10 queries, p99 is the third-worst of 200, so it says less than p50.
-  `run.sh` does only 5 runs on `mix` and 3 on `huge`, because the slow patterns take ripgrep and Zoekt many seconds each. There, p99 is little
-  else than the slowest search.
+  `run.sh` does only 5 runs on `mix` and 3 on `huge`, because the slow patterns take ripgrep and Zoekt many seconds each. There, p99 is the
+  slowest search.
 - `tail` slows a replica artificially, holding up a fixed share of its searches for a fixed time. Real hiccups are less regular.
 - A laptop slows down when it gets hot. The random order spreads that over all three tools, but does not remove it.
