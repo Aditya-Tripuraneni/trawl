@@ -1,0 +1,10 @@
+{"name": "linux_literal", "group": "ripgrep-benchsuite", "pattern": "PM_RESUME", "literal": true, "case_insensitive": false}
+{"name": "linux_literal_casei", "group": "ripgrep-benchsuite", "pattern": "PM_RESUME", "literal": true, "case_insensitive": true}
+{"name": "linux_re_literal_suffix", "group": "ripgrep-benchsuite", "pattern": "[A-Z]+_RESUME", "literal": false, "case_insensitive": false}
+{"name": "linux_word", "group": "ripgrep-benchsuite", "pattern": "\\bPM_RESUME\\b", "literal": false, "case_insensitive": false}
+{"name": "linux_unicode_greek", "group": "ripgrep-benchsuite", "pattern": "\\p{Greek}", "literal": false, "case_insensitive": false}
+{"name": "linux_unicode_greek_casei", "group": "ripgrep-benchsuite", "pattern": "\\p{Greek}", "literal": false, "case_insensitive": true}
+{"name": "linux_unicode_word", "group": "ripgrep-benchsuite", "pattern": "[0-9A-Za-z_]Ah", "literal": false, "case_insensitive": false}
+{"name": "linux_no_literal", "group": "ripgrep-benchsuite", "pattern": "[0-9A-Za-z_]{5}[\\t\\v\\f\\r ]+[0-9A-Za-z_]{5}[\\t\\v\\f\\r ]+[0-9A-Za-z_]{5}[\\t\\v\\f\\r ]+[0-9A-Za-z_]{5}[\\t\\v\\f\\r ]+[0-9A-Za-z_]{5}", "literal": false, "case_insensitive": false}
+{"name": "linux_alternates", "group": "ripgrep-benchsuite", "pattern": "ERR_SYS|PME_TURN_OFF|LINK_REQ_RST|CFG_BME_EVT", "literal": false, "case_insensitive": false}
+{"name": "linux_alternates_casei", "group": "ripgrep-benchsuite", "pattern": "ERR_SYS|PME_TURN_OFF|LINK_REQ_RST|CFG_BME_EVT", "literal": false, "case_insensitive": true}

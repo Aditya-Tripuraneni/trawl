@@ -1,0 +1,66 @@
+# Trawl on Google Kubernetes Engine
+
+For a short run on several machines: a failover demonstration and a load test. **Nothing here has been run yet.** The manifests are checked
+against the Kubernetes schemas and the scripts with shellcheck, which does not prove that they work.
+
+## What it creates
+
+| Resource | Size | Why |
+|---|---|---|
+| GKE cluster, one zone | 4 × `e2-standard-2`: 8 vCPUs, 32 GB, 50 GB disk each | A free trial allows 8 vCPUs at once |
+| Artifact Registry repository | 4 images, some 200 MB | |
+| Storage bucket | about 2 GB for the Linux kernel | Every node can read the index from it |
+
+Three nodes run two shards with two replicas each, and two query servers. The replicas of a shard are never on the same node. The fourth node
+builds the index and then sends load. Nothing is reachable from the internet.
+
+## Cost
+
+While it is up, the nodes and their disks cost **roughly 0.30 USD per hour, or 7 USD per day**, at list prices for `us-central1` as I remember
+them; check the [price calculator](https://cloud.google.com/products/calculator) before you start. GKE's management fee for one zonal
+cluster is covered by its free tier. The bucket and the images cost cents. Cloud Build's default machine has free minutes every month, and the
+first build uses about an hour of them because it compiles gRPC.
+
+Set a [budget alert](https://console.cloud.google.com/billing/budgets) first, and run `down.sh` when you are done.
+
+## Commands
+
+You need `gcloud`, `kubectl` with the `gke-gcloud-auth-plugin`, a project with billing (a free trial counts), and a clean git checkout.
+
+```sh
+gcloud auth login
+export PROJECT=my-project      # its id; also: ZONE, MACHINE_TYPE, see config.sh
+
+deploy/gke/up.sh               # asks first; more than an hour the first time
+
+kubectl -n trawl port-forward service/trawl-server 8080:80     # then open http://localhost:8080
+
+QPS=20 DURATION=2m deploy/gke/load.sh                          # prints JSON
+
+deploy/gke/down.sh             # asks first; deletes all of the above
+```
+
+`up.sh` can be run again after a failure; it skips what exists. `down.sh` deletes only resources that carry the label `up.sh` gives them, and
+ends with a list of what the project still has.
+
+## Failover
+
+Send load in one terminal and take things away in another. The load report must show no errors and no incomplete answers:
+
+```sh
+QPS=20 DURATION=3m deploy/gke/load.sh
+
+kubectl -n trawl delete pod trawl-shard-0-0 --grace-period=0 --force                    # a crash
+kubectl -n trawl rollout restart statefulset -l app.kubernetes.io/name=trawl-shard      # an update
+kubectl drain NODE --ignore-daemonsets --delete-emptydir-data                           # maintenance; then: kubectl uncordon NODE
+```
+
+Deleting both `trawl-shard-0-0` and `trawl-shard-0-1` must give answers marked incomplete until one of them is back.
+
+## Notes
+
+- `e2` machines share their cores with other customers, so latencies vary between runs. For numbers worth publishing, use for example
+  `MACHINE_TYPE=n2-standard-2` and say so.
+- The images are built for `linux/amd64` and need AVX2, which all current x86 machine types have. For Arm nodes, build on an Arm machine.
+- A new index: change `repos` in `deploy/k8s/base/kustomization.yaml`, commit, `kubectl -n trawl delete job trawl-ingest`, run `up.sh`,
+  and restart the shards as above.

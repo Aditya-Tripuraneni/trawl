@@ -1,0 +1,12 @@
+# Where the ingester publishes finished indexes:
+#   <generation>/shard-000.seg ...   immutable once written
+#   CURRENT                          name of the generation to serve
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: trawl-index
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi

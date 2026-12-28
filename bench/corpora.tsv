@@ -1,0 +1,9 @@
+# Repositories used by the benchmarks. Tab-separated: name, URL, tag, commit the tag must point at, corpora.
+# The corpus "small" is for trying out the scripts, not for results.
+linux	https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git	v7.3.11	5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f	linux,mix
+llvm-project	https://github.com/llvm/llvm-project.git	llvmorg-23.1.8	8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3	mix
+gcc	https://github.com/gcc-mirror/gcc.git	releases/gcc-16.2.0	78d4ac73dd391005b895a6148cd9831e28e1208b	mix
+kubernetes	https://github.com/kubernetes/kubernetes.git	v1.37.4	f1f5c455cad34a306c94bf844cc68f5feb1ee861	mix
+go	https://github.com/golang/go.git	go1.27.5	f5502b774a978526436e7e00b1ddcdd37467d183	mix
+postgres	https://github.com/postgres/postgres.git	REL_19_0	5c839a2a08b9b87a349be97371fac6c5a2873b10	mix,small
+cpython	https://github.com/python/cpython.git	v3.15.3	3c3c05ec04b647b404a16fc93ec6ab8bd2e1e2d3	mix

@@ -1,0 +1,82 @@
+# Builds an index and publishes it. To index something newer, change the
+# trawl-ingest ConfigMap, delete this Job, apply again, and once it is done
+# restart the shards, which then load what CURRENT names:
+#   kubectl -n trawl rollout restart statefulset -l app.kubernetes.io/name=trawl-shard
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: trawl-ingest
+  labels: &labels
+    app.kubernetes.io/name: trawl-ingest
+    app.kubernetes.io/part-of: trawl
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 7200
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      restartPolicy: Never
+      serviceAccountName: trawl-ingest
+      automountServiceAccountToken: false
+      securityContext: &pod-security
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: clone
+          image: trawl-ingest
+          imagePullPolicy: IfNotPresent
+          command: [/bin/sh, /scripts/ingest.sh, clone]
+          env: &env
+            - name: TRAWL_REPOS
+              valueFrom:
+                configMapKeyRef: {name: trawl-ingest, key: repos}
+            - name: TRAWL_SHARDS
+              valueFrom:
+                configMapKeyRef: {name: trawl-ingest, key: shards}
+            - {name: HOME, value: /work}
+            - {name: TMPDIR, value: /work}
+          securityContext: &container-security
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources: &resources
+            requests: {cpu: "1", memory: 1Gi, ephemeral-storage: 10Gi}
+            limits: {memory: 4Gi, ephemeral-storage: 20Gi}
+          volumeMounts: &work-mounts
+            - {name: work, mountPath: /work}
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+        - name: build
+          image: trawl-ingest
+          imagePullPolicy: IfNotPresent
+          command: [/bin/sh, /scripts/ingest.sh, build]
+          env: *env
+          securityContext: *container-security
+          resources: *resources
+          volumeMounts: *work-mounts
+      containers:
+        - name: publish
+          image: trawl-ingest
+          imagePullPolicy: IfNotPresent
+          command: [/bin/sh, /scripts/ingest.sh, publish]
+          securityContext: *container-security
+          resources: *resources
+          volumeMounts:
+            - {name: work, mountPath: /work, readOnly: true}
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: index, mountPath: /index}
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: trawl-ingest
+            items: [{key: ingest.sh, path: ingest.sh}]
+        - name: index
+          persistentVolumeClaim:
+            claimName: trawl-index

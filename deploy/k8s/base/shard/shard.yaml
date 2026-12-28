@@ -1,0 +1,151 @@
+# Gives every replica a stable name: trawl-shard-0-1.trawl-shard-0 is replica 1
+# of shard 0. The query server is told all of these and picks replicas itself,
+# so there is no load balancing here.
+apiVersion: v1
+kind: Service
+metadata:
+  name: trawl-shard
+  labels:
+    app.kubernetes.io/name: trawl-shard
+    app.kubernetes.io/part-of: trawl
+spec:
+  clusterIP: None
+  # The query server notices for itself when a replica is down. Hiding the name
+  # meanwhile would only add a cached "no such host" to the recovery time.
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: trawl-shard
+  ports:
+    - {name: grpc, port: 9000, targetPort: grpc}
+---
+# Node drains, too, take at most one replica of a shard at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: trawl-shard
+  labels:
+    app.kubernetes.io/name: trawl-shard
+    app.kubernetes.io/part-of: trawl
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: trawl-shard
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: trawl-shard
+  labels:
+    app.kubernetes.io/name: trawl-shard
+    app.kubernetes.io/part-of: trawl
+spec:
+  serviceName: trawl-shard
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: trawl-shard
+  # Replicas start together, but an update still replaces one at a time and
+  # waits until it is ready, so the shard always has a replica answering.
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  # Longer than the query server's cooldown (5s), so that it uses the new
+  # replica again before the other one goes away.
+  minReadySeconds: 10
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: trawl-shard
+        app.kubernetes.io/part-of: trawl
+    spec:
+      serviceAccountName: trawl-shard
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway # so that one node is enough to try it
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: trawl-shard
+      initContainers:
+        # Copies this shard's segment to the node's own disk: the server maps it
+        # into memory, and page faults should not cross the network. The server
+        # verifies the checksums of what was copied.
+        - name: fetch-segment
+          image: trawl-ingest
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -euc
+            - |
+              until [ -s /index/CURRENT ]; do
+                echo "waiting for the ingest Job to publish an index"
+                sleep 5
+              done
+              generation="$(cat /index/CURRENT)"
+              file="$(printf 'shard-%03d.seg' "$SHARD")"
+              echo "copying $generation/$file"
+              cp "/index/$generation/$file" /segment/segment.seg
+          env:
+            - name: SHARD
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['trawl.dev/shard']
+          securityContext: &container-security
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: index, mountPath: /index, readOnly: true}
+            - {name: segment, mountPath: /segment}
+      containers:
+        - name: shard
+          image: trawl-shard
+          imagePullPolicy: IfNotPresent
+          # By default there is a worker per core of the node, however few of them
+          # the container may use. The workers also bound the CPU time taken, so
+          # there is no CPU limit, which would stall searches in between.
+          args: [--segment, /segment/segment.seg, --listen, "0.0.0.0:9000", --workers, "2"]
+          ports:
+            - {name: grpc, containerPort: 9000}
+          startupProbe: # opening a segment reads all of it to verify checksums
+            grpc: {port: 9000}
+            periodSeconds: 2
+            failureThreshold: 90
+          readinessProbe:
+            grpc: {port: 9000}
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe: # slow to act: restarting a busy shard makes it worse
+            grpc: {port: 9000}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          securityContext: *container-security
+          resources:
+            # The mapped segment counts towards the limit, but the kernel can
+            # drop those pages, so a limit below its size is slow, not fatal.
+            requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 2Gi}
+            limits: {memory: 2Gi, ephemeral-storage: 8Gi}
+          volumeMounts:
+            - {name: segment, mountPath: /segment, readOnly: true}
+      volumes:
+        - name: segment
+          emptyDir: {}
+        - name: index
+          persistentVolumeClaim:
+            claimName: trawl-index

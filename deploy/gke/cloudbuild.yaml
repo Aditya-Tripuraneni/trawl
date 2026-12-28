@@ -1,0 +1,20 @@
+# Builds the four images. The targets share most stages, so one after another in
+# the same builder is faster than in parallel.
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 7200s
+steps:
+  - name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    env: [DOCKER_BUILDKIT=1]
+    args:
+      - -euc
+      - |
+        for target in shard server ingest tools; do
+          docker build --file deploy/docker/Dockerfile --target "$$target" --tag "$_REGISTRY/$$target:$_TAG" .
+        done
+images:
+  - $_REGISTRY/shard:$_TAG
+  - $_REGISTRY/server:$_TAG
+  - $_REGISTRY/ingest:$_TAG
+  - $_REGISTRY/tools:$_TAG

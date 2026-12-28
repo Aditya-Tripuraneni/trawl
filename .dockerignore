@@ -1,0 +1,15 @@
+# Only what the images are built from is sent to the builder.
+*
+!CMakeLists.txt
+!go.mod
+!go.sum
+!cmd
+!engine
+!gen
+!internal
+!proto
+!deploy/docker
+!deploy/healthcheck
+**/*_test.go
+**/testdata
+**/.DS_Store

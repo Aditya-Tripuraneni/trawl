@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../shard
+nameSuffix: "-1"
+labels:
+  - pairs:
+      trawl.dev/shard: "1"
+    includeSelectors: true

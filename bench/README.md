@@ -1,0 +1,91 @@
+# Benchmarks
+
+Everything here can be rerun with one command, which fetches the corpora, builds Trawl, installs Zoekt, measures, and writes to `bench/results/`:
+
+```sh
+bench/run.sh          # the Linux kernel
+bench/run.sh mix      # the kernel, LLVM, GCC, Kubernetes, Go, Postgres and CPython
+bench/run.sh small    # Postgres alone, to try it out; not for results
+```
+
+It needs `git`, `go`, `ripgrep` and the engine's build dependencies, and some 10 GB of disk for `linux` or 35 GB for `mix`. Close other
+programs first.
+
+| Program | What it does |
+|---|---|
+| `compare` | Latency, throughput, index size and build time of Trawl, Zoekt and ripgrep on the same files |
+| `tail` | p50, p99 and p99.9 while one replica has hiccups, with backup requests off and on |
+| `failover` | Kills servers under load and checks every answer. Also the system test: `make test-system` |
+
+## Corpora
+
+`corpora.tsv` pins each repository to a tag and the commit it must point at. Searched are the files that `trawl-ingest` indexes: regular files of
+up to 8 MiB without a NUL byte. In the kernel this leaves out 11 generated register headers of the amdgpu driver, 158 MB in total.
+
+## Queries
+
+`queries.jsonl` has 86 queries in 9 groups. They were written before Trawl had answered a single query, from what people reading C and systems code look
+for: function names, error codes, macros, comments, call patterns. They have not been changed because of a result.
+
+| Group | Rule |
+|---|---|
+| `rare-literal` | plain text on at most 100 lines of the kernel |
+| `common-literal` | plain text on 1,000 to 30,000 lines |
+| `very-common-literal` | plain text on more than 250,000 lines |
+| `regex-with-literal` | a regular expression that requires some fixed text |
+| `alternation` | several words, any of which will do |
+| `case-insensitive` | words and simple expressions in any case |
+| `class-heavy-regex` | mostly character classes, with little or no fixed text |
+| `no-usable-trigram` | nothing for a trigram index to look up: a full scan for everyone |
+| `no-match` | found nowhere in the kernel, though parts of some are common |
+
+`class-heavy-regex` and `no-usable-trigram` are there because they are hard for Trawl. Only ripgrep was used to check that patterns are valid and in the right group.
+That moved two: `MODULE_ALIAS("tcp_`, thought to be rare, has no match, and `qwertyuiopasdfgh`, thought to have none, has one. Both were
+replaced before Trawl was run.
+
+Patterns use only syntax that RE2, Go (Zoekt) and Rust (ripgrep) read the same way. That excludes `\w`, `\d`, `\s` and `\b`, which cover Unicode
+in ripgrep and only ASCII in RE2, so the queries spell out classes such as `[A-Za-z0-9_]`.
+
+`queries-ripgrep.jsonl` is a second set, chosen by others: the `linux_*` cases of ripgrep's own benchmark suite,
+[`benchsuite/benchsuite`](https://github.com/BurntSushi/ripgrep/blob/669cb4c755db20b26c3af3d923c042ae224c7496/benchsuite/benchsuite) at version 16.0.0
+(commit `669cb4c755db`). `run.sh` measures it for the kernel, in a report of its own. Differences from the suite:
+
+- `linux_literal_default` is left out. It searches for the same text as `linux_literal`, with other output options.
+- `linux_word` uses `\b` in place of the flag `-w`.
+- `linux_unicode_word` and `linux_no_literal` are the suite's ASCII variants, with `\w` and `\s` written as classes, because RE2 has no Unicode `\w`.
+  With ripgrep on this kernel, the rewritten patterns match exactly as often as the originals.
+- The suite searches a built kernel tree of another version, and lets ripgrep skip ignored files. Its published times therefore cannot be compared with these.
+
+## How the comparison is made fair
+
+- **Same files.** `trawl-ingest --export` writes exactly the files it indexes, and the other two read those. The runner checks the number of files in
+  each index. (The kernel has 13 pairs of files whose names differ only in case. On a Mac, one of each pair is exported under another name.)
+- **Same answers.** The runner counts matching lines and files with Trawl and with ripgrep for every query. If any count differs, it lists the
+  queries and writes no results.
+- **Same time.** One search at a time, on all cores, in a new random order every round, after two unmeasured rounds that fill the caches. Latency is
+  what a client on the same machine sees, up to the last byte of the reply.
+- **All results.** Every group and query is in the report, and it names the groups in which Trawl is not the fastest.
+
+**ripgrep** has no index and reads every file, so against it the claim is "indexed search versus full scan", nothing more. It runs as one process
+per query, startup included, which the report gives separately. It gets a thread per core, since that was its fastest setting here (by itself it would use
+at most 12), and `--no-ignore --hidden --text --encoding=none`, so that it searches every file as it is. It only counts matches (`--count`), because
+printing them all would be work that the servers do not have to do. On macOS its time is mostly spent opening files; on Linux it is likely to be faster.
+
+**Zoekt** runs as its web server with the JSON API and returns as many files as Trawl does: 50, and up to 500 lines. Its limits on file size and
+number of trigrams are raised so that it does not leave out files that the others search. Symbol indexing is off, since it is not compared. It is measured
+in two ways:
+
+- *Zoekt* examines every candidate file, so its totals are exact, like Trawl's.
+- *Zoekt, stopping early* uses its default limits, the way it is normally used: it stops when it has enough matches. That is a real advantage of its
+  design for common strings, and Trawl does not offer it.
+
+Zoekt's regular expressions come from a fork of Go's `regexp`, its default. It can also be built with RE2, which its documentation calls
+experimental. In Zoekt a negated class such as `[^)]` also matches a line break, so for a few patterns it finds a little more; the report lists them.
+
+## What the numbers do not show
+
+- All servers and the client share one machine, so there is no network, and with several replicas they compete for the same cores.
+- Percentiles are over the runs of all queries of a group. With 20 runs of 10 queries, p99 is the third-worst of 200, so it says less than p50.
+  On `mix`, `run.sh` does 10 runs, because the slow patterns take ripgrep and Zoekt several seconds each.
+- `tail` slows a replica artificially, holding up a fixed share of its searches for a fixed time. Real hiccups are less regular.
+- A laptop slows down when it gets hot. The random order spreads that over all three tools, but does not remove it.

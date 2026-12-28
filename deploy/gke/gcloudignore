@@ -1,0 +1,7 @@
+# What `gcloud builds submit` leaves out of the upload.
+.git/
+/bin/
+/build*/
+/data/
+/bench/
+/docs/

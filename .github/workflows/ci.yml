@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Only what checking out the code needs.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Runs on main are kept, so that every commit there has a result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # CMake finds the pinned libraries here.
+  CMAKE_PREFIX_PATH: /home/runner/trawl-deps
+
+defaults:
+  run:
+    shell: bash # with -e and -o pipefail, unlike the default
+
+jobs:
+  # Builds the pinned C++ libraries once and leaves them in the cache, where the
+  # other jobs find them. Without a cached copy this takes about half an hour.
+  deps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        with:
+          path: ${{ env.CMAKE_PREFIX_PATH }}
+          key: &deps-key deps-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('deploy/docker/build-deps.sh') }}
+          lookup-only: true
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: &packages |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ninja-build libssl-dev libc-ares-dev zlib1g-dev
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: deploy/docker/build-deps.sh "$CMAKE_PREFIX_PATH"
+
+  test:
+    needs: deps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CMAKE_PREFIX_PATH }}
+          key: *deps-key
+          fail-on-cache-miss: true
+      - run: *packages
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod}
+      - name: C++ build and tests
+        run: make test-engine
+      - name: Go vet and tests with the race detector
+        run: make test-go
+      - name: Generated code and go.mod are up to date
+        run: |
+          go mod tidy -diff
+          test -z "$(gofmt -l .)"
+      - name: Whole system, with servers killed under load
+        run: make test-system
+
+  # The libraries are built with the same sanitizer. Without that, the thread
+  # sanitizer does not see the locks inside gRPC and reports races that are none.
+  # They have a cache of their own; without a cached copy this takes long.
+  sanitizers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: address, flags: "address,undefined"}
+          - {name: thread, flags: thread}
+    env:
+      CMAKE_PREFIX_PATH: /home/runner/trawl-deps-${{ matrix.name }}
+      SANITIZER: ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: *packages
+      # Newer kernels place memory where GCC 13's thread sanitizer cannot handle
+      # it. Building the libraries runs instrumented programs, too.
+      - run: sudo sysctl vm.mmap_rnd_bits=28
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        with: &sanitized-deps
+          path: ${{ env.CMAKE_PREFIX_PATH }}
+          key: deps-${{ matrix.name }}-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('engine/validation/build_sanitized_deps.sh') }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          engine/validation/build_sanitized_deps.sh "$SANITIZER" "$CMAKE_PREFIX_PATH" "$(nproc)"
+          rm -rf "$CMAKE_PREFIX_PATH/src" "$CMAKE_PREFIX_PATH/build"
+      # Saved here and not at the end, so that a failing test does not lose it.
+      - if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *sanitized-deps
+      - name: Build
+        run: |
+          cmake -G Ninja -B build-san -S . -DTRAWL_SANITIZE="$SANITIZER"
+          ninja -C build-san
+      - name: Test
+        run: ctest --test-dir build-san --output-on-failure -j "$(nproc)"
+
+  deployment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Shell scripts
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck -x -P .
+      - name: Compose file
+        run: TRAWL_INDEX=/tmp docker compose -f deploy/compose.yaml config --quiet
+      - name: Kubernetes manifests
+        run: |
+          kubectl kustomize deploy/k8s/base > /dev/null
+          kubectl kustomize deploy/k8s/gke > /dev/null

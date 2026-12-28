@@ -1,0 +1,22 @@
+# The base on Google Kubernetes Engine, for a cluster made by deploy/gke/up.sh:
+# four nodes with 2 vCPUs each, which together are the 8 vCPUs that a free trial
+# allows. Three nodes run Trawl. The fourth builds the index, and later sends load.
+#
+# Not to be applied directly: up.sh replaces TRAWL_REGISTRY and TRAWL_BUCKET.
+# Applied as it is, the image names are refused as invalid.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: trawl
+resources:
+  - ../base
+images:
+  - {name: trawl-shard, newName: TRAWL_REGISTRY/shard, newTag: TRAWL_TAG}
+  - {name: trawl-server, newName: TRAWL_REGISTRY/server, newTag: TRAWL_TAG}
+  - {name: trawl-ingest, newName: TRAWL_REGISTRY/ingest, newTag: TRAWL_TAG}
+patches:
+  # A bucket can be read from every node at once, unlike a disk.
+  - path: drop-index-volume.yaml
+  - path: ingest.yaml
+  - path: shard.yaml
+    target: {kind: StatefulSet, labelSelector: app.kubernetes.io/name=trawl-shard}
+  - path: server.yaml

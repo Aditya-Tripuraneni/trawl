@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: any # the target in kustomization.yaml decides
+spec:
+  template:
+    metadata:
+      annotations:
+        gke-gcsfuse/volumes: "true"
+        gke-gcsfuse/cpu-request: 50m # it only copies one file at the start
+    spec:
+      nodeSelector:
+        trawl.dev/pool: search
+      # The two replicas of a shard never share a node, so losing one node
+      # leaves every shard with a replica.
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: trawl-shard
+              matchLabelKeys: [trawl.dev/shard]
+      containers:
+        - name: shard
+          resources:
+            requests: {cpu: 500m, memory: 1500Mi}
+            limits: {memory: 2500Mi}
+      volumes:
+        - name: index
+          persistentVolumeClaim: null
+          csi:
+            driver: gcsfuse.csi.storage.gke.io
+            readOnly: true
+            volumeAttributes:
+              bucketName: TRAWL_BUCKET
+              mountOptions: implicit-dirs,uid=65532,gid=65532

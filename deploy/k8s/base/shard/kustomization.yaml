@@ -1,0 +1,6 @@
+# One shard. Not applied by itself: shard-0, shard-1 and so on each add a name
+# suffix and the trawl.dev/shard label, from which the pods learn their number.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - shard.yaml

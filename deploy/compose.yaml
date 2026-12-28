@@ -1,0 +1,69 @@
+# Two shards with two replicas each, and the query server, on one machine.
+#
+#   bin/trawl-ingest --repo name=path@rev --shards 2 --out data/index
+#   TRAWL_INDEX="$PWD/data/index" docker compose -f deploy/compose.yaml up --build
+#   curl 'http://127.0.0.1:8080/api/search?q=kmalloc'
+#
+# The index must have been built with --shards 2. To see failover at work:
+#   docker compose -f deploy/compose.yaml kill shard-0-a
+name: trawl
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+x-shard: &shard
+  <<: *hardening
+  image: trawl-shard
+  build:
+    context: ..
+    dockerfile: deploy/docker/Dockerfile
+    target: shard
+  volumes:
+    # The whole output directory, not DIR/current: that is a symbolic link, and
+    # mounting it would pin the generation it pointed at.
+    - type: bind
+      source: ${TRAWL_INDEX:?set TRAWL_INDEX to the directory given to trawl-ingest --out}
+      target: /index
+      read_only: true
+  # Not published: only the query server talks to shards.
+  networks: [shards]
+  stop_grace_period: 30s
+
+services:
+  shard-0-a:
+    <<: *shard
+    # By default every shard would start a worker for each core, and there are four.
+    command: &shard-0 [--segment, /index/current/shard-000.seg, --listen, "0.0.0.0:9000", --workers, "2"]
+  shard-0-b:
+    <<: *shard
+    command: *shard-0
+  shard-1-a:
+    <<: *shard
+    command: &shard-1 [--segment, /index/current/shard-001.seg, --listen, "0.0.0.0:9000", --workers, "2"]
+  shard-1-b:
+    <<: *shard
+    command: *shard-1
+
+  server:
+    <<: *hardening
+    image: trawl-server
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile
+      target: server
+    command:
+      - --shards=shard-0-a:9000,shard-0-b:9000;shard-1-a:9000,shard-1-b:9000
+      - --listen=0.0.0.0:8080
+    # Starts without waiting for the shards on purpose: it must cope with
+    # missing shards anyway, and /readyz says when it can answer.
+    networks: [shards, public]
+    ports: ["127.0.0.1:${TRAWL_PORT:-8080}:8080"]
+    stop_grace_period: 30s
+
+networks:
+  shards:
+    internal: true
+  public:

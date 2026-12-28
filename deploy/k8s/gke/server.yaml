@@ -1,0 +1,9 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trawl-server
+spec:
+  template:
+    spec:
+      nodeSelector:
+        trawl.dev/pool: search

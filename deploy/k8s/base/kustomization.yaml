@@ -1,0 +1,28 @@
+# Trawl with two shards of two replicas each, and two query servers.
+#
+#   kubectl apply -k deploy/k8s/base
+#
+# Works as it is on a single-node cluster such as kind, once the images are
+# loaded there. On several nodes the index volume must be readable from all of
+# them, which the gke overlay arranges with a storage bucket.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: trawl
+resources:
+  - namespace.yaml
+  - serviceaccounts.yaml
+  - networkpolicy.yaml
+  - index-volume.yaml
+  - ingest.yaml
+  - shard-0
+  - shard-1
+  - server.yaml
+configMapGenerator:
+  - name: trawl-ingest
+    files: [ingest.sh]
+    literals:
+      # What to index, one repository per line: name, URL, tag or branch.
+      - |-
+        repos=linux https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git v7.3.11
+      # Must equal the number of shard-N directories and of shards in server.yaml.
+      - shards=2

@@ -1,0 +1,25 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: trawl-ingest
+spec:
+  template:
+    metadata:
+      annotations:
+        gke-gcsfuse/volumes: "true" # adds the container that mounts the bucket
+        gke-gcsfuse/cpu-request: 50m # instead of 250m
+    spec:
+      # Not beside the shards: they wait for this Job, so if they took the CPU
+      # that it needs, neither would ever start.
+      nodeSelector:
+        trawl.dev/pool: load
+      tolerations:
+        - {key: trawl.dev/pool, value: load, effect: NoSchedule}
+      volumes:
+        - name: index
+          persistentVolumeClaim: null
+          csi:
+            driver: gcsfuse.csi.storage.gke.io
+            volumeAttributes:
+              bucketName: TRAWL_BUCKET
+              mountOptions: implicit-dirs,uid=65532,gid=65532

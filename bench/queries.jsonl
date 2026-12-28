@@ -1,0 +1,86 @@
+{"name": "rare-literal-01", "group": "rare-literal", "pattern": "tcp_v4_syn_recv_sock", "literal": true, "case_insensitive": false}
+{"name": "rare-literal-02", "group": "rare-literal", "pattern": "find_lock_later_rq", "literal": true, "case_insensitive": false}
+{"name": "rare-literal-03", "group": "rare-literal", "pattern": "btrfs_alloc_tree_block", "literal": true, "case_insensitive": false}
+{"name": "rare-literal-04", "group": "rare-literal", "pattern": "nvme_tcp_init_connection", "literal": true, "case_insensitive": false}
+{"name": "rare-literal-05", "group": "rare-literal", "pattern": "ext4_mb_good_group", "literal": true, "case_insensitive": false}
+{"name": "rare-literal-06", "group": "rare-literal", "pattern": "e1000_tx_timeout", "literal": true, "case_insensitive": false}
+{"name": "rare-literal-07", "group": "rare-literal", "pattern": "rcu_read_unlock_special", "literal": true, "case_insensitive": false}
+{"name": "rare-literal-08", "group": "rare-literal", "pattern": "#define PAGE_OFFSET", "literal": true, "case_insensitive": false}
+{"name": "rare-literal-09", "group": "rare-literal", "pattern": "skb_copy_datagram_from_iter", "literal": true, "case_insensitive": false}
+{"name": "rare-literal-10", "group": "rare-literal", "pattern": "nf_conntrack_hash_resize", "literal": true, "case_insensitive": false}
+{"name": "common-literal-01", "group": "common-literal", "pattern": "spin_lock_irqsave", "literal": true, "case_insensitive": false}
+{"name": "common-literal-02", "group": "common-literal", "pattern": "copy_from_user", "literal": true, "case_insensitive": false}
+{"name": "common-literal-03", "group": "common-literal", "pattern": "EPROBE_DEFER", "literal": true, "case_insensitive": false}
+{"name": "common-literal-04", "group": "common-literal", "pattern": "container_of(", "literal": true, "case_insensitive": false}
+{"name": "common-literal-05", "group": "common-literal", "pattern": "GFP_ATOMIC", "literal": true, "case_insensitive": false}
+{"name": "common-literal-06", "group": "common-literal", "pattern": "WARN_ON_ONCE(", "literal": true, "case_insensitive": false}
+{"name": "common-literal-07", "group": "common-literal", "pattern": "list_for_each_entry_safe", "literal": true, "case_insensitive": false}
+{"name": "common-literal-08", "group": "common-literal", "pattern": "MODULE_LICENSE(\"GPL\")", "literal": true, "case_insensitive": false}
+{"name": "common-literal-09", "group": "common-literal", "pattern": "mutex_unlock(&", "literal": true, "case_insensitive": false}
+{"name": "common-literal-10", "group": "common-literal", "pattern": "dma_map_single", "literal": true, "case_insensitive": false}
+{"name": "very-common-literal-01", "group": "very-common-literal", "pattern": "return", "literal": true, "case_insensitive": false}
+{"name": "very-common-literal-02", "group": "very-common-literal", "pattern": "struct", "literal": true, "case_insensitive": false}
+{"name": "very-common-literal-03", "group": "very-common-literal", "pattern": "include", "literal": true, "case_insensitive": false}
+{"name": "very-common-literal-04", "group": "very-common-literal", "pattern": "static", "literal": true, "case_insensitive": false}
+{"name": "very-common-literal-05", "group": "very-common-literal", "pattern": "unsigned", "literal": true, "case_insensitive": false}
+{"name": "very-common-literal-06", "group": "very-common-literal", "pattern": "define", "literal": true, "case_insensitive": false}
+{"name": "very-common-literal-07", "group": "very-common-literal", "pattern": "NULL", "literal": true, "case_insensitive": false}
+{"name": "very-common-literal-08", "group": "very-common-literal", "pattern": "if (", "literal": true, "case_insensitive": false}
+{"name": "regex-with-literal-01", "group": "regex-with-literal", "pattern": "static int [a-z0-9_]+_probe\\(", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-02", "group": "regex-with-literal", "pattern": "kmalloc\\([^,]+, GFP_ATOMIC\\)", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-03", "group": "regex-with-literal", "pattern": "EXPORT_SYMBOL_GPL\\(tcp_[a-z_]+\\);", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-04", "group": "regex-with-literal", "pattern": "#define [A-Z0-9_]+_MAX[ \\t]+[0-9]+", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-05", "group": "regex-with-literal", "pattern": "memcpy\\(.*sizeof\\(", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-06", "group": "regex-with-literal", "pattern": "struct [a-z_]+_ops [a-z_]+ = \\{", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-07", "group": "regex-with-literal", "pattern": "^static inline .*rcu.*\\(", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-08", "group": "regex-with-literal", "pattern": "goto err[a-z_]*;", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-09", "group": "regex-with-literal", "pattern": "printk\\(KERN_[A-Z]+", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-10", "group": "regex-with-literal", "pattern": "if \\(IS_ERR\\([a-z_]+\\)\\)", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-11", "group": "regex-with-literal", "pattern": "spin_lock.*irq.*flags", "literal": false, "case_insensitive": false}
+{"name": "regex-with-literal-12", "group": "regex-with-literal", "pattern": "TODO.*remove", "literal": false, "case_insensitive": false}
+{"name": "alternation-01", "group": "alternation", "pattern": "kmalloc|kzalloc|kcalloc|vmalloc", "literal": false, "case_insensitive": false}
+{"name": "alternation-02", "group": "alternation", "pattern": "EINVAL|ENOMEM|EFAULT", "literal": false, "case_insensitive": false}
+{"name": "alternation-03", "group": "alternation", "pattern": "(mutex|spin|read|write)_lock\\(", "literal": false, "case_insensitive": false}
+{"name": "alternation-04", "group": "alternation", "pattern": "tcp_sendmsg|udp_sendmsg|raw_sendmsg", "literal": false, "case_insensitive": false}
+{"name": "alternation-05", "group": "alternation", "pattern": "TODO|FIXME|XXX|HACK", "literal": false, "case_insensitive": false}
+{"name": "alternation-06", "group": "alternation", "pattern": "pci_(read|write)_config_(byte|word|dword)", "literal": false, "case_insensitive": false}
+{"name": "alternation-07", "group": "alternation", "pattern": "cmpxchg_(acquire|release|relaxed)", "literal": false, "case_insensitive": false}
+{"name": "alternation-08", "group": "alternation", "pattern": "(in|out)[bwl]_p\\(", "literal": false, "case_insensitive": false}
+{"name": "alternation-09", "group": "alternation", "pattern": "sched_(setaffinity|getaffinity|yield)", "literal": false, "case_insensitive": false}
+{"name": "case-insensitive-01", "group": "case-insensitive", "pattern": "deadlock", "literal": true, "case_insensitive": true}
+{"name": "case-insensitive-02", "group": "case-insensitive", "pattern": "use after free", "literal": true, "case_insensitive": true}
+{"name": "case-insensitive-03", "group": "case-insensitive", "pattern": "copyright.*intel", "literal": false, "case_insensitive": true}
+{"name": "case-insensitive-04", "group": "case-insensitive", "pattern": "kernel panic", "literal": true, "case_insensitive": true}
+{"name": "case-insensitive-05", "group": "case-insensitive", "pattern": "mutex_lock", "literal": true, "case_insensitive": true}
+{"name": "case-insensitive-06", "group": "case-insensitive", "pattern": "workaround", "literal": true, "case_insensitive": true}
+{"name": "case-insensitive-07", "group": "case-insensitive", "pattern": "race condition", "literal": true, "case_insensitive": true}
+{"name": "case-insensitive-08", "group": "case-insensitive", "pattern": "errata|erratum", "literal": false, "case_insensitive": true}
+{"name": "case-insensitive-09", "group": "case-insensitive", "pattern": "tcp_nodelay", "literal": true, "case_insensitive": true}
+{"name": "case-insensitive-10", "group": "case-insensitive", "pattern": "spectre", "literal": true, "case_insensitive": true}
+{"name": "class-heavy-regex-01", "group": "class-heavy-regex", "pattern": "[a-z]+_[a-z]+_[a-z]+_lock\\(", "literal": false, "case_insensitive": false}
+{"name": "class-heavy-regex-02", "group": "class-heavy-regex", "pattern": "0x[0-9a-fA-F]{16}", "literal": false, "case_insensitive": false}
+{"name": "class-heavy-regex-03", "group": "class-heavy-regex", "pattern": "[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}", "literal": false, "case_insensitive": false}
+{"name": "class-heavy-regex-04", "group": "class-heavy-regex", "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[a-z]{2,4}", "literal": false, "case_insensitive": false}
+{"name": "class-heavy-regex-05", "group": "class-heavy-regex", "pattern": "[A-Z][a-z]+[A-Z][a-z]+[A-Z][a-z]+", "literal": false, "case_insensitive": false}
+{"name": "class-heavy-regex-06", "group": "class-heavy-regex", "pattern": "[a-z_]+->[a-z_]+->[a-z_]+->[a-z_]+->", "literal": false, "case_insensitive": false}
+{"name": "class-heavy-regex-07", "group": "class-heavy-regex", "pattern": "\"[^\"]*%[0-9]*l?[du][^\"]*\"", "literal": false, "case_insensitive": false}
+{"name": "class-heavy-regex-08", "group": "class-heavy-regex", "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}", "literal": false, "case_insensitive": false}
+{"name": "class-heavy-regex-09", "group": "class-heavy-regex", "pattern": "[A-Z_]{30,}", "literal": false, "case_insensitive": false}
+{"name": "class-heavy-regex-10", "group": "class-heavy-regex", "pattern": "^[ \\t]*[a-z_]+\\([^()]*\\);$", "literal": false, "case_insensitive": false}
+{"name": "no-usable-trigram-01", "group": "no-usable-trigram", "pattern": "if", "literal": true, "case_insensitive": false}
+{"name": "no-usable-trigram-02", "group": "no-usable-trigram", "pattern": "->", "literal": true, "case_insensitive": false}
+{"name": "no-usable-trigram-03", "group": "no-usable-trigram", "pattern": ";;", "literal": true, "case_insensitive": false}
+{"name": "no-usable-trigram-04", "group": "no-usable-trigram", "pattern": "[0-9]{8}", "literal": false, "case_insensitive": false}
+{"name": "no-usable-trigram-05", "group": "no-usable-trigram", "pattern": "[A-Z]{20}", "literal": false, "case_insensitive": false}
+{"name": "no-usable-trigram-06", "group": "no-usable-trigram", "pattern": "^.{200}", "literal": false, "case_insensitive": false}
+{"name": "no-usable-trigram-07", "group": "no-usable-trigram", "pattern": "[0-9a-f]{40}", "literal": false, "case_insensitive": false}
+{"name": "no-usable-trigram-08", "group": "no-usable-trigram", "pattern": "[aeiou]{6}", "literal": false, "case_insensitive": false}
+{"name": "no-usable-trigram-09", "group": "no-usable-trigram", "pattern": "^[^ \\t#/*]", "literal": false, "case_insensitive": false}
+{"name": "no-match-01", "group": "no-match", "pattern": "spin_lock_irqsave_and_dance", "literal": true, "case_insensitive": false}
+{"name": "no-match-02", "group": "no-match", "pattern": "EXPORT_SYMBOL_TRAWL(", "literal": true, "case_insensitive": false}
+{"name": "no-match-03", "group": "no-match", "pattern": "zqxjkvbwpzqxjk", "literal": true, "case_insensitive": false}
+{"name": "no-match-04", "group": "no-match", "pattern": "static struct return int", "literal": true, "case_insensitive": false}
+{"name": "no-match-05", "group": "no-match", "pattern": "struct trawl_[a-z]+_ops", "literal": false, "case_insensitive": false}
+{"name": "no-match-06", "group": "no-match", "pattern": "return -ENOTREALLY[0-9]*;", "literal": false, "case_insensitive": false}
+{"name": "no-match-07", "group": "no-match", "pattern": "mutex_lock\\(&xyzzy[0-9]+\\)", "literal": false, "case_insensitive": false}
+{"name": "no-match-08", "group": "no-match", "pattern": "[QXZ]{12}_[qxz]{12}", "literal": false, "case_insensitive": false}
