@@ -6,12 +6,14 @@
 #
 #   CORPUS is linux (default), mix, huge, or small to try it out. The parts are
 #   failover, compare and tail; by default all that make sense for the corpus.
+#   The part prepare only downloads and builds what is missing, which happens
+#   before every other part too, so that the next run needs no network.
 #
 #   REHEARSAL=1 bench/run.sh     every step once, on 5 cores (or CORES=N), to see
 #                                that all works and all counts agree; its reports
 #                                say that the times are not to be used
 #
-#   bench/run.sh --clean         deletes everything that it and fetch.sh put into
+#   bench/run.sh --clean         deletes everything that the benchmarks put into
 #                                data/, but not the results
 #
 # Needs git, go, ripgrep, and what the engine is built with (see the README).
@@ -22,8 +24,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 corpus="${1:-linux}"
 
-# What this script and fetch.sh create, apart from bench/results/.
-generated=(data/bench.noindex data/tools/zoekt-index data/tools/zoekt-webserver)
+# What this script, fetch.sh and rollout/run.sh create, apart from bench/results/.
+generated=(data/bench.noindex data/tools/zoekt-index data/tools/zoekt-webserver data/tools/kind data/src/ripgrep.git)
 while IFS=$'\t' read -r name _; do
   [[ -z "$name" || "$name" == \#* ]] || generated+=("data/src/$name.git")
 done <bench/corpora.tsv
@@ -45,9 +47,9 @@ if (($# == 0)); then
 fi
 for part in $parts; do
   case "$part" in
-    failover | compare | tail) ;;
+    prepare | failover | compare | tail) ;;
     *)
-      echo "error: no part $part; there are failover, compare and tail" >&2
+      echo "error: no part $part; there are prepare, failover, compare and tail" >&2
       exit 2
       ;;
   esac
@@ -64,6 +66,8 @@ bench/fetch.sh "$corpus"
 make engine go
 mkdir -p data/tools
 for tool in zoekt-index zoekt-webserver; do
+  # "go install" would need the network even for a version that it has.
+  if [[ "$(go version -m "data/tools/$tool" 2>/dev/null)" == *"$zoekt_version"* ]]; then continue; fi
   GOBIN="$root/data/tools" go install "github.com/sourcegraph/zoekt/cmd/$tool@$zoekt_version"
 done
 

@@ -4,13 +4,15 @@
 # has nothing else to do; after half an hour it no longer waits for other
 # programs, but says so in the log. A part that fails is reported, and the next one runs.
 # If the power goes while a part runs, that part is stopped and starts again
-# when the power is back.
+# when the power is back. If the battery is below 40% although the charger is
+# attached, it does not start another part.
 #
 # usage: bench/all.sh [PART...]     default: linux tail rollout mix huge
 #
 #   LOG=FILE    where all output goes (default data/bench-all.log)
 #
-# Takes hours. Refuses to run with uncommitted changes, because the results name
+# First it downloads and builds what is missing, and ends if that fails; later
+# it needs no network. Takes hours. Refuses to run with uncommitted changes, because the results name
 # the commit. Afterwards: go run ./bench/summary --write README.md
 set -euo pipefail
 
@@ -38,6 +40,15 @@ if ! unchanged; then
 fi
 
 mkdir -p "$(dirname "$log")"
+echo "downloading and building what is missing"
+for part in "$@"; do
+  case "$part" in
+    linux | mix | huge) bench/run.sh "$part" prepare ;;
+    tail) bench/run.sh linux prepare ;;
+    rollout) bench/rollout/run.sh --prepare ;;
+  esac
+done 2>&1 | tee -a "$log"
+
 say() { echo "$(date '+%F %T')  $*" | tee -a "$log"; }
 
 running=
@@ -66,6 +77,11 @@ fi
 on_mains() {
   if ! command -v pmset >/dev/null; then return 0; fi
   [[ "$(pmset -g batt)" == *"'AC Power'"* ]]
+}
+# In percent; nothing if there is no battery.
+battery() {
+  if ! command -v pmset >/dev/null; then return 0; fi
+  pmset -g batt | awk 'match($0, /[0-9]+%/) { print substr($0, RSTART, RLENGTH - 1); exit }'
 }
 # What uses the processor, if that is more than one core altogether.
 others() {
@@ -137,6 +153,11 @@ for part in "$@"; do
     wait_until_ready
     if ! unchanged; then
       say "error: the repository has changed since the start"
+      exit 1
+    fi
+    charge="$(battery)"
+    if ((${charge:-100} < 40)); then
+      say "error: the battery is at $charge%; not starting $part"
       exit 1
     fi
     say "$part: started"

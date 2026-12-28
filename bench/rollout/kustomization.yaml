@@ -1,5 +1,5 @@
-# The base with a small repository instead of the Linux kernel. run.sh puts in
-# the version to index.
+# The base with a small repository instead of the Linux kernel, from an image
+# that has it inside. run.sh builds that and puts in the version to index.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: trawl
@@ -10,4 +10,7 @@ configMapGenerator:
     behavior: merge
     literals:
       - |-
-        repos=ripgrep https://github.com/BurntSushi/ripgrep.git ROLLOUT_VERSION
+        repos=ripgrep file:///ripgrep.git ROLLOUT_VERSION
+images:
+  - name: trawl-ingest
+    newName: trawl-rollout-ingest
