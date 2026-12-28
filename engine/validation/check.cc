@@ -6,10 +6,11 @@
 #include <utility>
 #include <vector>
 
-#include "absl/strings/ascii.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "core/trigram_query.h"
+#include "limited.h"
+#include "made_text.h"
+#include "plan_check.h"
 #include "re2/re2.h"
 
 namespace trawl::validation {
@@ -20,19 +21,22 @@ using Clock = std::chrono::steady_clock;
 // Per pattern; enough to meet every kind of match a pattern has.
 constexpr uint64_t kMaxPlanChecks = 2000;
 
+// How many of the lines that match go into the made text.
+constexpr size_t kMaxInserted = 20;
+
 RE2::Options ReferenceOptions(const Query& query) {
   RE2::Options options(RE2::Quiet);
   options.set_case_sensitive(!query.ignore_case);
   options.set_literal(query.literal);
   options.set_never_nl(true);
-  // RE2 rejects patterns that need more than this, so it has to be the
-  // engine's limit for both to accept the same ones.
-  options.set_max_mem(int64_t{64} << 20);
   return options;
 }
 
-// What the engine promises for LineMatch::ranges: the non-empty matches from
-// left to right, clipped to the part of the line it returns.
+// How much of a line the engine reads to find the ranges it returns. In longer
+// lines they can therefore be other ones than RE2 finds in the whole line.
+constexpr size_t kReadForRanges = 2 * kMaxLineBytes;
+
+// The non-empty matches from left to right, clipped to the first `shown` bytes.
 std::vector<ByteRange> ExpectedRanges(const RE2& re, std::string_view line, size_t shown) {
   std::vector<ByteRange> out;
   for (size_t from = 0; from <= line.size() && out.size() < kMaxRangesPerLine;) {
@@ -45,38 +49,6 @@ std::vector<ByteRange> ExpectedRanges(const RE2& re, std::string_view line, size
     from = match.empty() ? end + 1 : end;
   }
   return out;
-}
-
-std::vector<uint32_t> TrigramsOf(std::string_view text) {
-  const std::string lower = absl::AsciiStrToLower(text);
-  const auto byte = [&](size_t i) { return uint32_t{static_cast<unsigned char>(lower[i])}; };
-  std::vector<uint32_t> out;
-  for (size_t i = 0; i + 2 < lower.size(); ++i) out.push_back(byte(i) << 16 | byte(i + 1) << 8 | byte(i + 2));
-  std::sort(out.begin(), out.end());
-  return out;
-}
-
-bool Satisfies(const TrigramQuery& query, const std::vector<uint32_t>& trigrams) {
-  const auto has = [&](uint32_t t) { return std::binary_search(trigrams.begin(), trigrams.end(), t); };
-  const auto holds = [&](const TrigramQuery& sub) { return Satisfies(sub, trigrams); };
-  switch (query.op) {
-    case TrigramQuery::Op::kAll:
-      return true;
-    case TrigramQuery::Op::kNone:
-      return false;
-    case TrigramQuery::Op::kAnd:
-      return std::all_of(query.trigrams.begin(), query.trigrams.end(), has) &&
-             std::all_of(query.subs.begin(), query.subs.end(), holds);
-    case TrigramQuery::Op::kOr:
-      return std::any_of(query.trigrams.begin(), query.trigrams.end(), has) ||
-             std::any_of(query.subs.begin(), query.subs.end(), holds);
-  }
-  return false;
-}
-
-// Files with these characters are always candidates when ignoring case.
-bool HoldsExoticLetter(std::string_view text) {
-  return absl::StrContains(text, "\u212A") || absl::StrContains(text, "\u017F");
 }
 
 using LineKey = std::pair<uint32_t, uint32_t>;  // file, line number
@@ -106,8 +78,21 @@ std::optional<Disagreement> CompareLines(const std::vector<const Line*>& want, c
   return std::nullopt;
 }
 
+// Best first, and in one definite order, so that the same search always shows
+// the same files.
+std::optional<Disagreement> CheckOrder(const std::vector<FileMatch>& files) {
+  for (size_t i = 1; i < files.size(); ++i) {
+    const FileMatch& a = files[i - 1];
+    const FileMatch& b = files[i];
+    if (a.score > b.score || (a.score == b.score && std::tie(a.repo, a.path) <= std::tie(b.repo, b.path))) continue;
+    return Disagreement{.what = absl::StrCat(b.path, " belongs before ", a.path), .doc = b.doc, .line = 0, .text = ""};
+  }
+  return std::nullopt;
+}
+
 std::optional<Disagreement> CompareAnswer(const Corpus& corpus, const std::vector<const Line*>& want,
                                           SearchResult result, const RE2& re) {
+  if (auto d = CheckOrder(result.files)) return d;
   std::sort(result.files.begin(), result.files.end(), [](const auto& a, const auto& b) { return a.doc < b.doc; });
   if (result.lines_matched != want.size() && !want.empty() && result.lines_matched == 0) {
     return About(*want[0], "a matching line is missing");
@@ -129,7 +114,9 @@ std::optional<Disagreement> CompareAnswer(const Corpus& corpus, const std::vecto
       for (const LineMatch& line : file.lines) got.emplace_back(file.doc, line.number);
     } else if (file.matching_lines != static_cast<uint64_t>(w - first)) {
       return Disagreement{.what = absl::StrCat("counted ", file.matching_lines, " lines, not ", w - first),
-                          .doc = file.doc, .line = 0, .text = ""};
+                          .doc = file.doc,
+                          .line = 0,
+                          .text = ""};
     }
   }
   if (w != want.end()) return About(**w, "a matching line is missing");
@@ -149,7 +136,8 @@ std::optional<Disagreement> CompareAnswer(const Corpus& corpus, const std::vecto
       if (!text.starts_with(match.text) || match.truncated != (match.text.size() < text.size())) {
         return About(**line, "the wrong text for a line");
       }
-      if (match.ranges != ExpectedRanges(re, text, match.text.size())) return About(**line, "the wrong ranges");
+      if (match.ranges != ExpectedRanges(re, text.substr(0, kReadForRanges), match.text.size()))
+        return About(**line, "the wrong ranges");
       ++line;
     }
   }
@@ -169,17 +157,6 @@ void CheckPlan(const Plan& plan, const std::vector<const Line*>& matching, const
 }
 
 }  // namespace
-
-bool PlanAdmits(const Plan& plan, std::string_view text) {
-  if (plan.folds_case && HoldsExoticLetter(text)) return true;
-  if (!Satisfies(plan.query, TrigramsOf(text))) return false;
-  const RequiredLiterals& literals = plan.literals;
-  if (literals.empty()) return true;
-  return std::any_of(literals.any_of.begin(), literals.any_of.end(), [&](const std::string& s) {
-    return literals.ignore_case ? absl::StrContains(absl::AsciiStrToLower(text), absl::AsciiStrToLower(s))
-                                : absl::StrContains(text, s);
-  });
-}
 
 Outcome Check(const Corpus& corpus, const Query& query, std::chrono::milliseconds budget) {
   using enum Outcome::Status;
@@ -203,6 +180,8 @@ Outcome Check(const Corpus& corpus, const Query& query, std::chrono::millisecond
 
   const Plan plan = MakePlan(query.pattern, {.literal = query.literal, .ignore_case = query.ignore_case});
   outcome.narrowed = !Evaluate(plan.query, corpus.segment()).all;
+  outcome.has_window = !plan.window.window.empty();
+  outcome.window_is_match = outcome.has_window && plan.window.is_match;
   CheckPlan(plan, want, re, &outcome);
 
   SearchOptions options;
@@ -217,7 +196,20 @@ Outcome Check(const Corpus& corpus, const Query& query, std::chrono::millisecond
     return outcome;
   }
   if (result->incomplete) return stop_with(kEngineTimeout);
+  outcome.wrong_answer = CompareLimited(corpus.segment(), options, *result);
+  if (outcome.wrong_answer) return outcome;
   outcome.wrong_answer = CompareAnswer(corpus, want, *std::move(result), re);
+  if (outcome.wrong_answer) return outcome;
+
+  std::vector<std::string_view> matching;
+  for (const Line* line : want) {
+    if (matching.size() == kMaxInserted) break;
+    matching.push_back(line->text);
+  }
+  MadeTextResult made = CheckOnMadeText(plan, options, re, matching);
+  outcome.wrong_answer = std::move(made.wrong_answer);
+  if (!outcome.wrong_plan) outcome.wrong_plan = std::move(made.wrong_plan);
+  outcome.many_misses = made.many_misses;
   return outcome;
 }
 

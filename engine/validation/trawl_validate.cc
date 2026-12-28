@@ -154,25 +154,50 @@ T NumberOrDie(const char* flag, int min) {
 
 Config ParseFlags(int argc, char** argv) {
   static constexpr option kOptions[] = {
-      {"patterns", required_argument, nullptr, 'p'}, {"segment", required_argument, nullptr, 's'},
-      {"batch", required_argument, nullptr, 'b'},    {"skip", required_argument, nullptr, 'k'},
-      {"stride", required_argument, nullptr, 'n'},   {"regex-only", no_argument, nullptr, 'r'},
-      {"budget-ms", required_argument, nullptr, 'm'}, {"threads", required_argument, nullptr, 't'},
-      {"help", no_argument, nullptr, 'h'},           {nullptr, 0, nullptr, 0},
+      {"patterns", required_argument, nullptr, 'p'},
+      {"segment", required_argument, nullptr, 's'},
+      {"batch", required_argument, nullptr, 'b'},
+      {"skip", required_argument, nullptr, 'k'},
+      {"stride", required_argument, nullptr, 'n'},
+      {"regex-only", no_argument, nullptr, 'r'},
+      {"budget-ms", required_argument, nullptr, 'm'},
+      {"threads", required_argument, nullptr, 't'},
+      {"help", no_argument, nullptr, 'h'},
+      {nullptr, 0, nullptr, 0},
   };
   Config config;
   for (int flag; (flag = getopt_long(argc, argv, "", kOptions, nullptr)) != -1;) {
     switch (flag) {
-      case 'p': config.patterns = optarg; break;
-      case 's': config.segment = optarg; break;
-      case 'b': config.batch = NumberOrDie<size_t>("batch", 1); break;
-      case 'k': config.skip = NumberOrDie<size_t>("skip", 0); break;
-      case 'n': config.stride = NumberOrDie<size_t>("stride", 1); break;
-      case 'r': config.modes = kLiteral; break;  // the modes before this one
-      case 'm': config.budget = std::chrono::milliseconds(NumberOrDie<int>("budget-ms", 1)); break;
-      case 't': config.threads = NumberOrDie<int>("threads", 1); break;
-      case 'h': std::fputs(kUsage, stdout); std::exit(0);
-      default: std::fputs(kUsage, stderr); std::exit(2);
+      case 'p':
+        config.patterns = optarg;
+        break;
+      case 's':
+        config.segment = optarg;
+        break;
+      case 'b':
+        config.batch = NumberOrDie<size_t>("batch", 1);
+        break;
+      case 'k':
+        config.skip = NumberOrDie<size_t>("skip", 0);
+        break;
+      case 'n':
+        config.stride = NumberOrDie<size_t>("stride", 1);
+        break;
+      case 'r':
+        config.modes = kLiteral;
+        break;  // the modes before this one
+      case 'm':
+        config.budget = std::chrono::milliseconds(NumberOrDie<int>("budget-ms", 1));
+        break;
+      case 't':
+        config.threads = NumberOrDie<int>("threads", 1);
+        break;
+      case 'h':
+        std::fputs(kUsage, stdout);
+        std::exit(0);
+      default:
+        std::fputs(kUsage, stderr);
+        std::exit(2);
     }
   }
   if (optind != argc || config.patterns.empty() || (config.segment.empty() && config.batch == 0)) {

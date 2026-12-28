@@ -36,6 +36,9 @@ class Report {
     uint64_t compared = 0;
     uint64_t matched = 0;
     uint64_t narrowed = 0;
+    uint64_t with_window = 0;
+    uint64_t window_is_match = 0;
+    uint64_t many_misses = 0;
     uint64_t lines_matched = 0;
     uint64_t matches_checked = 0;
     uint64_t wrong_answers = 0;

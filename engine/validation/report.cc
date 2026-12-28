@@ -1,14 +1,15 @@
 #include "report.h"
 
+#include <unistd.h>
+
 #include <filesystem>
 #include <iterator>
 #include <string_view>
 #include <system_error>
 
-#include <unistd.h>
-
 #include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
+#include "core/planner.h"
 #include "reduce.h"
 
 namespace trawl::validation {
@@ -69,6 +70,9 @@ void Report::Add(const Query& query, Mode mode, const Outcome& outcome) {
   ++c.compared;
   c.matched += outcome.lines_matched > 0;
   c.narrowed += outcome.narrowed;
+  c.with_window += outcome.has_window;
+  c.window_is_match += outcome.window_is_match;
+  c.many_misses += outcome.many_misses;
   c.lines_matched += outcome.lines_matched;
   c.matches_checked += outcome.matches_checked;
   if (outcome.wrong_answer) {
@@ -96,16 +100,19 @@ void Report::Describe(const Query& query, const char* kind, const Disagreement& 
     // Twice, because a shorter pattern often needs less text and vice versa.
     for (int round = 0; round < 2; ++round) {
       text = Reduce(text, [&](const std::string& t) { return Fails(small, t, plan_only); }, kMaxTries);
-      small.pattern = Reduce(small.pattern, [&](const std::string& p) {
-        Query candidate = small;
-        candidate.pattern = p;
-        return Fails(candidate, text, plan_only);
-      }, kMaxTries);
+      small.pattern = Reduce(
+          small.pattern,
+          [&](const std::string& p) {
+            Query candidate = small;
+            candidate.pattern = p;
+            return Fails(candidate, text, plan_only);
+          },
+          kMaxTries);
     }
-    absl::StrAppend(&out, "  reduced ", quoted(small.pattern), " on ", quoted(text), "  plan ",
-                    quoted(MakePlan(small.pattern, {.literal = small.literal, .ignore_case = small.ignore_case})
-                               .query.ToString()),
-                    "\n");
+    absl::StrAppend(
+        &out, "  reduced ", quoted(small.pattern), " on ", quoted(text), "  plan ",
+        quoted(MakePlan(small.pattern, {.literal = small.literal, .ignore_case = small.ignore_case}).query.ToString()),
+        "\n");
   }
   std::fputs(out.c_str(), failures_);
   std::fflush(failures_);
@@ -134,6 +141,9 @@ void Report::Print(std::FILE* out) const {
     field("compared", c.compared);
     field("with_a_match", c.matched);
     field("narrowed_by_index", c.narrowed);
+    field("with_a_window", c.with_window);
+    field("window_is_match", c.window_is_match);
+    field("many_near_misses", c.many_misses);
     field("lines_matched", c.lines_matched);
     field("matches_checked_against_plan", c.matches_checked);
     field("wrong_answers", c.wrong_answers);
