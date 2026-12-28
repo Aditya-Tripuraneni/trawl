@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -89,6 +90,12 @@ func parseFlags(args []string) (*options, error) {
 }
 
 func run(ctx context.Context, opts *options, log *slog.Logger) (err error) {
+	// Counts as part of the heap, but takes no memory because nothing touches it.
+	// The server itself holds on to so little that Go would collect garbage
+	// every 4 MB: hundreds of times a second under load.
+	heapFloor := make([]byte, 16<<20)
+	defer runtime.KeepAlive(heapFloor)
+
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(
 		collectors.NewGoCollector(),

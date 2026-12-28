@@ -26,6 +26,7 @@ type delayTracker struct {
 	mu      sync.Mutex
 	samples []time.Duration // the last delayWindow of them, in no useful order
 	oldest  int             // where the next sample goes once the window is full
+	sorted  []time.Duration // a copy to sort, kept to save allocating it each time
 	pending int             // samples since the last refresh
 	delay   time.Duration
 }
@@ -54,9 +55,10 @@ func (d *delayTracker) observe(latency time.Duration) {
 		return
 	}
 	d.pending = 0
-	sorted := slices.Sorted(slices.Values(d.samples))
-	rank := int(math.Ceil(d.policy.Percentile * float64(len(sorted))))
-	d.delay = min(max(sorted[rank-1], d.policy.MinDelay), d.policy.MaxDelay)
+	d.sorted = append(d.sorted[:0], d.samples...)
+	slices.Sort(d.sorted)
+	rank := int(math.Ceil(d.policy.Percentile * float64(len(d.sorted))))
+	d.delay = min(max(d.sorted[rank-1], d.policy.MinDelay), d.policy.MaxDelay)
 }
 
 // budget is a token bucket that each search fills a little and each backup
