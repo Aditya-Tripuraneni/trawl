@@ -14,7 +14,7 @@ once matters: reading repositories, fanning out searches, and dealing with slow 
 
 ## The index
 
-A **segment** is one immutable file that covers one shard. It is memory-mapped, so opening it reads nothing but what is needed to check it, and several
+A **segment** is one immutable file that covers one shard. It is memory-mapped. Opening it reads the file once, to check it, and copies nothing. Several
 processes on a machine share one copy in memory. Every section has a CRC32C. A damaged or truncated file is refused. The header says which index
 build and which shard the file is, however it was copied or mounted.
 

@@ -30,17 +30,22 @@ Search from the command line, or open http://127.0.0.1:8080:
 bin/trawl 'func \w+Search'
 bin/trawl -i -file '\.cc$' 'posting'
 curl 'http://127.0.0.1:8080/api/search?q=kMax%5Cw%2B'
+kill %1 %2   # stops both servers
 ```
 
 With Docker, two shards with two replicas each:
 
 ```sh
 bin/trawl-ingest --repo trawl=. --shards 2 --out data/index
-TRAWL_INDEX="$PWD/data/index" docker compose -f deploy/compose.yaml up --build
+docker compose -f deploy/compose.yaml up --build --detach
 docker compose -f deploy/compose.yaml kill shard-0-a   # answers stay complete
+docker compose -f deploy/compose.yaml down
 ```
 
-The first build of the images compiles gRPC, which takes a while. Kubernetes manifests are in [`deploy/k8s`](deploy/k8s).
+The first build of the images compiles gRPC, which takes a while.
+
+The Kubernetes manifests are in [`deploy/k8s`](deploy/k8s). `bench/rollout/run.sh` starts them in a temporary cluster on your machine, replaces every
+server and the index while searches keep coming, and checks each answer.
 
 ## How it works
 
@@ -64,7 +69,7 @@ browser, CLI -> trawl-server (Go) ------ gRPC ------> trawl-shard (C++), N shard
 ```sh
 make test         # C++ and Go tests, then a small cluster whose servers are killed under load
 make sanitize     # the C++ tests with address, undefined-behaviour and thread sanitizers
-bench/run.sh      # the comparison with ripgrep and Zoekt
+bench/run.sh      # the comparison with ripgrep and Zoekt; needs ripgrep
 ```
 
 The most important test runs random regular expressions through the engine and through a plain RE2 scan, and compares every line. [`bench/README.md`](bench/README.md)
