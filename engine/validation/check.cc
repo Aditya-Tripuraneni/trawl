@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
 #include "core/trigram_query.h"
+#include "left_out.h"
 #include "limited.h"
 #include "made_text.h"
 #include "plan_check.h"
@@ -21,16 +23,11 @@ using Clock = std::chrono::steady_clock;
 // Per pattern; enough to meet every kind of match a pattern has.
 constexpr uint64_t kMaxPlanChecks = 2000;
 
+// How much text the plain scan reads before it looks at the clock again.
+constexpr size_t kBytesPerLook = 4096;
+
 // How many of the lines that match go into the made text.
 constexpr size_t kMaxInserted = 20;
-
-RE2::Options ReferenceOptions(const Query& query) {
-  RE2::Options options(RE2::Quiet);
-  options.set_case_sensitive(!query.ignore_case);
-  options.set_literal(query.literal);
-  options.set_never_nl(true);
-  return options;
-}
 
 // How much of a line the engine reads to find the ranges it returns. In longer
 // lines they can therefore be other ones than RE2 finds in the whole line.
@@ -108,7 +105,7 @@ std::optional<Disagreement> CompareAnswer(const Corpus& corpus, const std::vecto
     for (; w != want.end() && (*w)->doc < file.doc; ++w) return About(**w, "a matching line is missing");
     const auto first = w;
     while (w != want.end() && (*w)->doc == file.doc) ++w;
-    for (const LineMatch& line : file.lines) rendered += line.text.size() + 8 * line.ranges.size() + 64;
+    for (const LineMatch& line : file.lines) rendered += line.text.size() + 16 * line.ranges.size() + 128;
     if (file.lines.size() == file.matching_lines) {
       comparable.insert(comparable.end(), first, w);
       for (const LineMatch& line : file.lines) got.emplace_back(file.doc, line.number);
@@ -144,51 +141,34 @@ std::optional<Disagreement> CompareAnswer(const Corpus& corpus, const std::vecto
   return std::nullopt;
 }
 
-// For an answer that is incomplete although there was time left. That is right
-// only if some line is too long for RE2 to search it for so complex a pattern.
-// All other lines still have to be there.
-std::optional<Disagreement> CompareWithoutLongLines(const Corpus& corpus, const std::vector<const Line*>& want,
-                                                    SearchResult result, const RE2& re) {
-  // The engine's own program differs by the few instructions that "(?m)" adds.
-  constexpr size_t kMargin = 64;
-  const size_t surely_searched = kMaxRegexWork / (static_cast<size_t>(re.ProgramSize()) + kMargin);
-  const auto may_be_left_out = [&](const Line& line) { return line.text.size() > surely_searched; };
-  if (std::none_of(corpus.lines().begin(), corpus.lines().end(), may_be_left_out)) {
-    return Disagreement{.what = "incomplete for no reason"};
-  }
-  std::sort(result.files.begin(), result.files.end(), [](const auto& a, const auto& b) { return a.doc < b.doc; });
-  std::vector<LineKey> got;
-  std::vector<const Line*> expected;
-  auto w = want.begin();
-  const auto expect_lines_before = [&](uint32_t doc) {
-    for (; w != want.end() && (*w)->doc < doc; ++w) {
-      if (!may_be_left_out(**w)) expected.push_back(*w);
-    }
-  };
-  for (const FileMatch& file : result.files) {
-    expect_lines_before(file.doc);
-    std::vector<LineKey> listed;
-    for (const LineMatch& line : file.lines) listed.emplace_back(file.doc, line.number);
-    got.insert(got.end(), listed.begin(), listed.end());
-    const bool all_listed = file.lines.size() == file.matching_lines;
-    uint64_t least = 0;
-    uint64_t most = 0;
-    for (; w != want.end() && (*w)->doc == file.doc; ++w) {
-      const bool must_be_found = !may_be_left_out(**w);
-      least += must_be_found;
-      ++most;
-      // Large responses leave out lines. Then only the number tells.
-      if ((must_be_found && all_listed) || std::binary_search(listed.begin(), listed.end(), KeyOf(**w))) {
-        expected.push_back(*w);
+// For an answer that is incomplete although there was time left. Takes out of
+// `want` the lines that the engine left out and that `rule` allows it to. The
+// others still have to be there.
+std::vector<const Line*> WithoutLeftOut(const std::vector<const Line*>& want, const SearchResult& result,
+                                        const LeftOutRule& rule) {
+  std::map<uint32_t, const FileMatch*> files;
+  for (const FileMatch& file : result.files) files[file.doc] = &file;
+  std::vector<const Line*> out;
+  for (auto w = want.begin(); w != want.end();) {
+    const uint32_t doc = (*w)->doc;
+    const auto end = std::find_if(w, want.end(), [&](const Line* line) { return line->doc != doc; });
+    const auto file = files.find(doc);
+    const std::vector<LineMatch> none;
+    const std::vector<LineMatch>& listed = file == files.end() ? none : file->second->lines;
+    const uint64_t counted = file == files.end() ? 0 : file->second->matching_lines;
+    const auto matching = static_cast<uint64_t>(end - w);
+    // Large responses do not list all lines, so it is their number that tells
+    // how many are missing. Which ones is known only of those that are listed.
+    for (uint64_t missing = matching - std::min(counted, matching); w != end; ++w) {
+      if (missing > 0 && !std::ranges::binary_search(listed, (*w)->number, {}, &LineMatch::number) &&
+          rule.MayLeaveOut((*w)->text)) {
+        --missing;
+      } else {
+        out.push_back(*w);
       }
     }
-    if (file.matching_lines < least || file.matching_lines > most) {
-      return Disagreement{.what = absl::StrCat("counted ", file.matching_lines, " lines, not ", least, " to ", most),
-                          .doc = file.doc};
-    }
   }
-  expect_lines_before(std::numeric_limits<uint32_t>::max());
-  return CompareLines(expected, got, corpus);
+  return out;
 }
 
 void CheckPlan(const Plan& plan, const std::vector<const Line*>& matching, const RE2& re, Outcome* outcome) {
@@ -204,6 +184,14 @@ void CheckPlan(const Plan& plan, const std::vector<const Line*>& matching, const
 }
 
 }  // namespace
+
+RE2::Options ReferenceOptions(const Query& query) {
+  RE2::Options options(RE2::Quiet);
+  options.set_case_sensitive(!query.ignore_case);
+  options.set_literal(query.literal);
+  options.set_never_nl(true);
+  return options;
+}
 
 Outcome Check(const Corpus& corpus, const Query& query, std::chrono::milliseconds budget) {
   using enum Outcome::Status;
@@ -231,9 +219,13 @@ Outcome Check(const Corpus& corpus, const Query& query, std::chrono::millisecond
 
   const auto scan_deadline = Clock::now() + budget;
   std::vector<const Line*> want;
-  for (size_t i = 0; i < corpus.lines().size(); ++i) {
-    if (i % 64 == 0 && Clock::now() >= scan_deadline) return stop_with(kScanTimeout);
-    const Line& line = corpus.lines()[i];
+  size_t scanned = 0;
+  for (const Line& line : corpus.lines()) {
+    if (scanned >= kBytesPerLook) {
+      if (Clock::now() >= scan_deadline) return stop_with(kScanTimeout);
+      scanned = 0;
+    }
+    scanned += line.text.size() + 1;
     if (re.Match(line.text, 0, line.text.size(), RE2::UNANCHORED, nullptr, 0)) want.push_back(&line);
   }
   outcome.lines_matched = want.size();
@@ -251,14 +243,21 @@ Outcome Check(const Corpus& corpus, const Query& query, std::chrono::millisecond
     outcome.wrong_answer = Disagreement{.what = absl::StrCat("the engine fails: ", result.status().ToString())};
     return outcome;
   }
+  std::vector<const Line*> found = want;
   if (result->incomplete) {
     if (Clock::now() >= deadline) return stop_with(kEngineTimeout);
-    outcome.wrong_answer = CompareWithoutLongLines(corpus, want, *std::move(result), re);
-    return stop_with(kSkippedLines);
+    outcome.status = kSkippedLines;
+    const LeftOutRule rule(query, re);
+    if (std::none_of(corpus.lines().begin(), corpus.lines().end(),
+                     [&](const Line& line) { return rule.MayLeaveOut(line.text); })) {
+      outcome.wrong_answer = Disagreement{.what = "incomplete for no reason"};
+      return outcome;
+    }
+    found = WithoutLeftOut(want, *result, rule);
   }
   outcome.wrong_answer = CompareLimited(corpus.segment(), options, *result);
   if (outcome.wrong_answer) return outcome;
-  outcome.wrong_answer = CompareAnswer(corpus, want, *std::move(result), re);
+  outcome.wrong_answer = CompareAnswer(corpus, found, *std::move(result), re);
   if (outcome.wrong_answer) return outcome;
 
   std::vector<std::string_view> matching;

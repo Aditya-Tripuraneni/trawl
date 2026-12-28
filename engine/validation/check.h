@@ -12,6 +12,7 @@
 
 #include "core/searcher.h"
 #include "corpus.h"
+#include "re2/re2.h"
 
 namespace trawl::validation {
 
@@ -51,6 +52,9 @@ struct Query {
   bool literal = false;
   bool ignore_case = false;
 };
+
+// How plain RE2 reads a query.
+RE2::Options ReferenceOptions(const Query& query);
 
 Outcome Check(const Corpus& corpus, const Query& query, std::chrono::milliseconds budget);
 

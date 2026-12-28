@@ -25,6 +25,28 @@ constexpr int kMaxTries = 400;
 // Some patterns need a second for one try. Nothing is reported meanwhile.
 constexpr std::chrono::seconds kMaxTime{20};
 
+constexpr size_t kLeftOutShown = 20;
+
+std::string Quoted(std::string_view s) {
+  constexpr size_t kShown = 300;
+  return absl::StrCat("\"", absl::CHexEscape(s.substr(0, kShown)), "\"", s.size() > kShown ? "..." : "");
+}
+
+std::string Described(const Query& query) {
+  return absl::StrCat(Quoted(query.pattern), query.ignore_case ? " ignoring case" : "",
+                      query.literal ? " as a literal" : "");
+}
+
+// Where RE2 finds the first match, for a line too long to be shown whole.
+std::string Place(const Query& query, std::string_view text) {
+  if (text.empty()) return "no text";
+  const RE2 re(query.pattern, ReferenceOptions(query));
+  absl::string_view match;
+  if (!re.ok() || !re.Match(text, 0, text.size(), RE2::UNANCHORED, &match, 1)) return "no match";
+  const auto begin = static_cast<size_t>(match.data() - text.data());
+  return absl::StrCat("match at ", begin, "-", begin + match.size());
+}
+
 // One name per failure being reduced; reductions never overlap, because the
 // report's lock is held.
 std::string ScratchFile() {
@@ -66,12 +88,17 @@ void Report::Add(const Query& query, Mode mode, const Outcome& outcome) {
       break;
     case kScanTimeout:
       ++c.scan_timeouts;
+      std::fprintf(failures_, "Not compared, the plain scan took too long: %s\n", Described(query).c_str());
       return;
     case kEngineTimeout:
       ++c.engine_timeouts;
+      std::fprintf(failures_, "Not compared, the engine took too long: %s\n", Described(query).c_str());
       return;
     case kSkippedLines:
       ++c.skipped_lines;
+      if (left_out_ != nullptr) std::fprintf(left_out_, "%s\n", Described(query).c_str());
+      shortest_left_out_.emplace(query.pattern.size(), Quoted(query.pattern));
+      if (shortest_left_out_.size() > kLeftOutShown) shortest_left_out_.erase(std::prev(shortest_left_out_.end()));
       break;
     case kChecked:
       ++c.compared;
@@ -95,13 +122,9 @@ void Report::Add(const Query& query, Mode mode, const Outcome& outcome) {
 }
 
 void Report::Describe(const Query& query, const char* kind, const Disagreement& d) {
-  const auto quoted = [](std::string_view s) {
-    constexpr size_t kShown = 300;
-    return absl::StrCat("\"", absl::CHexEscape(s.substr(0, kShown)), "\"", s.size() > kShown ? "..." : "");
-  };
-  std::string out = absl::StrCat("WRONG ", kind, ": ", d.what, "\n  pattern ", quoted(query.pattern),
-                                 query.ignore_case ? " ignoring case" : "", query.literal ? " as a literal" : "",
-                                 "\n  text    ", quoted(d.text), "  (file ", d.doc, ", line ", d.line, ")\n");
+  std::string out =
+      absl::StrCat("WRONG ", kind, ": ", d.what, "\n  pattern ", Described(query), "\n  text    ", Quoted(d.text),
+                   "  (file ", d.doc, ", line ", d.line, ", ", d.text.size(), " bytes, ", Place(query, d.text), ")\n");
   const bool plan_only = std::string_view(kind) == "plan";
   if (failures() <= kMaxReductions && Fails(query, d.text, plan_only)) {
     const auto give_up = std::chrono::steady_clock::now() + kMaxTime;
@@ -123,8 +146,8 @@ void Report::Describe(const Query& query, const char* kind, const Disagreement& 
           kMaxTries);
     }
     absl::StrAppend(
-        &out, "  reduced ", quoted(small.pattern), " on ", quoted(text), "  plan ",
-        quoted(MakePlan(small.pattern, {.literal = small.literal, .ignore_case = small.ignore_case}).query.ToString()),
+        &out, "  reduced ", Quoted(small.pattern), " on ", Quoted(text), "  plan ",
+        Quoted(MakePlan(small.pattern, {.literal = small.literal, .ignore_case = small.ignore_case}).query.ToString()),
         "\n");
   }
   std::fputs(out.c_str(), failures_);
@@ -165,6 +188,13 @@ void Report::Print(std::FILE* out) const {
     field("wrong_plans", c.wrong_plans);
     std::fputs("}\n", out);
   }
+}
+
+void Report::PrintLeftOut(std::FILE* out) const {
+  const std::lock_guard lock(mu_);
+  if (shortest_left_out_.empty()) return;
+  std::fputs("Lines too long for the pattern were left out for these and longer patterns:\n", out);
+  for (const auto& [length, pattern] : shortest_left_out_) std::fprintf(out, "  %s\n", pattern.c_str());
 }
 
 }  // namespace trawl::validation

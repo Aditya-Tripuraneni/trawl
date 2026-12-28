@@ -5,7 +5,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <set>
 #include <string>
+#include <utility>
 
 #include "check.h"
 
@@ -17,12 +19,18 @@ Query MakeQuery(const std::string& pattern, Mode mode);
 
 class Report {
  public:
-  // Failures are written to `failures` as they are found.
-  explicit Report(std::FILE* failures) : failures_(failures) {}
+  // Failures are written to `failures` as they are found, and so is what could
+  // not be compared for lack of time.
+  // Queries whose answer lacks lines too long for the pattern go to
+  // `left_out`, one per line, unless that is null.
+  Report(std::FILE* failures, std::FILE* left_out) : failures_(failures), left_out_(left_out) {}
 
   void Add(const Query& query, Mode mode, const Outcome& outcome);
   // Prints one line per mode as JSON.
   void Print(std::FILE* out) const;
+  // Prints the shortest of the patterns whose answers lack lines. Those are the
+  // ones that somebody could type, and a total does not show them.
+  void PrintLeftOut(std::FILE* out) const;
 
   uint64_t failures() const;
 
@@ -50,8 +58,10 @@ class Report {
   void Describe(const Query& query, const char* kind, const Disagreement& d);
 
   std::FILE* const failures_;
+  std::FILE* const left_out_;
   mutable std::mutex mu_;
   std::array<Counts, kModeCount> counts_;
+  std::set<std::pair<size_t, std::string>> shortest_left_out_;  // by length
 };
 
 }  // namespace trawl::validation

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -62,7 +63,12 @@ std::optional<Disagreement> CompareLimited(const Segment& segment, SearchOptions
     return Disagreement{.what = absl::StrCat("with limits and threads: ", what), .doc = doc, .line = 0, .text = ""};
   };
   if (!limited.ok()) return complain(0, limited.status().ToString());
-  if (limited->incomplete) return std::nullopt;  // out of time, and it says so
+  if (limited->incomplete && options.stop_at && std::chrono::steady_clock::now() >= *options.stop_at) {
+    return std::nullopt;  // out of time, and it says so
+  }
+  if (limited->incomplete != full.incomplete) {
+    return complain(0, limited->incomplete ? "incomplete for no reason" : "it does not say that lines are missing");
+  }
   if (limited->files_matched != full.files_matched || limited->lines_matched != full.lines_matched ||
       limited->files_scanned != full.files_scanned) {
     return complain(0, absl::StrCat("other totals: ", limited->files_matched, " files, ", limited->lines_matched,
