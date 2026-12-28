@@ -87,7 +87,7 @@ struct DocRecord {
 };
 static_assert(sizeof(DocRecord) == 32);
 
-inline constexpr uint32_t kChunkBytes = 32 << 10;
+inline constexpr uint32_t kChunkBytes = 8 << 10;
 
 struct ChunkRecord {
   uint32_t doc;

@@ -20,7 +20,7 @@ processes on a machine share one copy in memory. Every section has a CRC32C. A d
 The index maps every **trigram**, three bytes in a row in lower case, to the places that contain it. A search for `kmalloc` needs text that
 contains `kma`, `mal`, `all`, `llo` and `loc`. Intersecting five sorted lists rules out nearly everything.
 
-Those places are **chunks**: runs of whole lines, about 32 KiB long. The first version used files. That was slow, because a few huge files, such
+Those places are **chunks**: runs of whole lines, up to 8 KiB long unless a single line is longer. The first version used files. That was slow, because a few huge files, such
 as generated register tables, contain almost every trigram between them and were read from end to end by every search. A match never spans lines, so a
 chunk of whole lines can stand on its own.
 
@@ -88,6 +88,6 @@ Files are assigned to shards by a hash of their name. The query server sends a s
 | Choice | Instead of | Price |
 |---|---|---|
 | Trigrams without positions | Positions for every trigram, as in Zoekt | More candidates to check, for a much smaller index |
-| Chunks of 32 KiB | Whole files | Longer posting lists, for far less text to read |
+| Chunks of 8 KiB | Whole files, or larger chunks | Longer posting lists, for far less text to read. On the Linux kernel the index is 16.4% of the text |
 | Whole new generations | Updates in place | A rebuild for every change, but no locks and no half-updated index |
 | RE2 | A backtracking engine | No backreferences or lookaround, but no pattern can take exponential time |

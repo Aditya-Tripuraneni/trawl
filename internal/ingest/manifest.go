@@ -14,7 +14,7 @@ import (
 // files are left out, the assignment of files to shards, and the segment
 // format. Raising it gives every generation a new id, so that directories
 // written by an older version are not reused.
-const formatVersion = 2
+const formatVersion = 3
 
 const manifestFile = "manifest.json"
 

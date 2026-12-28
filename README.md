@@ -50,7 +50,7 @@ git repositories -> trawl-ingest (Go) -> trawl-index (C++) -> segment files
 browser, CLI -> trawl-server (Go) ------ gRPC ------> trawl-shard (C++), N shards x R replicas
 ```
 
-- **Index.** Compressed lists say which 32 KiB pieces of text contain each trigram. They live in immutable, checksummed, memory-mapped files.
+- **Index.** Compressed lists say which 8 KiB pieces of text contain each trigram. They live in immutable, checksummed, memory-mapped files.
 - **Planner.** Turns a regular expression into what every match must contain: trigrams for the index, strings and byte sets for SIMD. What it does not
   understand makes a search slower, never wrong.
 - **Matcher.** Finds candidate lines with NEON or AVX2 and runs RE2 only on those.
