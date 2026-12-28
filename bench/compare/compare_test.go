@@ -158,6 +158,20 @@ func TestReportSaysWhereTrawlLoses(t *testing.T) {
 	}
 }
 
+func TestReportSaysThatTrawlIsNotLimitedToCores(t *testing.T) {
+	const want = "Trawl is limited only by its number of threads"
+	for cores, limited := range map[int]bool{15: false, 5: true} {
+		got := report(&results{
+			Setup:   harness.Setup{Commit: strings.Repeat("0", 40), Cores: 15},
+			Options: map[string]any{"cores": cores},
+			Corpus:  &corpusInfo{Name: "test"},
+		})
+		if strings.Contains(got, want) != limited {
+			t.Errorf("%d of 15 cores: said %v, want %v:\n%s", cores, !limited, limited, got)
+		}
+	}
+}
+
 // slowEngine takes until the search is given up.
 type slowEngine struct{ searches int }
 
