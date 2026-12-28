@@ -204,7 +204,6 @@ func (e *zoektEngine) search(ctx context.Context, q harness.Query) (answer, time
 	return answer{Files: r.FileCount, Lines: r.MatchCount}, elapsed, nil
 }
 
-// zoektDocuments returns how many files Zoekt has indexed.
 // waitForZoekt waits until Zoekt serves exactly the given number of files. It
 // reports to be healthy before it has loaded its index, to be available sooner.
 func waitForZoekt(ctx context.Context, client *http.Client, url string, files int64, exited <-chan struct{}) error {
@@ -233,6 +232,7 @@ func waitForZoekt(ctx context.Context, client *http.Client, url string, files in
 	}
 }
 
+// zoektDocuments returns how many files Zoekt has indexed.
 func zoektDocuments(ctx context.Context, client *http.Client, url string) (int64, error) {
 	body, err := post(ctx, client, url+"/api/list", []byte(`{"Q":"repo:."}`))
 	if err != nil {

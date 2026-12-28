@@ -174,8 +174,9 @@ func scenario(ctx context.Context, cluster *harness.Cluster, c *checker, phase t
 					return err
 				}
 				// The query server must have noticed that this one is back
-				// before the next goes away. In Kubernetes, minReadySeconds
-				// gives it the time.
+				// before the next goes away. In Kubernetes, it has the time
+				// because a shard server goes on answering for a while after it
+				// was told to stop.
 				if err := waitReady(ctx, cluster, shard, i, before); err != nil {
 					return err
 				}
