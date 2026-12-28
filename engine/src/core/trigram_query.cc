@@ -187,9 +187,10 @@ Candidates EvaluateAnd(const TrigramQuery& query, const Segment& segment) {
     if (result.all) {
       result = std::move(other);
     } else {
-      const auto end = std::set_intersection(result.chunks.begin(), result.chunks.end(), other.chunks.begin(),
-                                             other.chunks.end(), result.chunks.begin());
-      result.chunks.erase(end, result.chunks.end());
+      std::vector<uint32_t> both;
+      std::set_intersection(result.chunks.begin(), result.chunks.end(), other.chunks.begin(), other.chunks.end(),
+                            std::back_inserter(both));
+      result.chunks = std::move(both);
     }
     if (!result.all && result.chunks.empty()) return result;
   }
