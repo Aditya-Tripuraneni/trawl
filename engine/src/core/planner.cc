@@ -15,7 +15,9 @@ namespace trawl {
 namespace {
 
 constexpr size_t kMaxClass = 26;  // characters in a class before it means "any"
-constexpr int kMaxDepth = 200;    // nested groups before giving up
+// Nested groups before giving up. Each takes some 6 KiB of stack, more in a debug
+// build, and a thread on macOS has only 512 KiB.
+constexpr int kMaxDepth = 32;
 constexpr uint32_t kMaxRune = 0x10FFFF;
 
 bool IsAsciiLetter(uint32_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
