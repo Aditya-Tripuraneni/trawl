@@ -77,7 +77,7 @@ browser, CLI -> trawl-server (Go) ------ gRPC ------> trawl-shard (C++), N shard
 
 ```sh
 make test         # C++ and Go tests, then a small cluster whose servers are killed under load
-make sanitize     # the C++ tests with sanitizers; for threads, first run engine/validation/build_sanitized_deps.sh
+make sanitize     # the C++ tests with sanitizers; the first time it builds the libraries with them, too, which takes long
 bench/run.sh      # the comparison with ripgrep and Zoekt; needs ripgrep
 ```
 

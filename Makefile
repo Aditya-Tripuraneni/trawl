@@ -34,11 +34,14 @@ test-go: engine
 test-system: engine go
 	go run ./bench/failover
 
-# Rebuilds the engine tests with each sanitizer and runs them.
+# Runs the engine tests with each sanitizer. With libraries that are built without
+# it, both report errors that are none, so the first run builds them, which takes long.
 sanitize:
-	cmake -G Ninja -B build-asan -S . -DTRAWL_SANITIZE=address,undefined
+	engine/validation/build_sanitized_deps.sh address,undefined build-asan-deps
+	cmake -G Ninja -B build-asan -S . -DTRAWL_SANITIZE=address,undefined -DCMAKE_PREFIX_PATH=$(CURDIR)/build-asan-deps
 	ninja -C build-asan && ctest --test-dir build-asan --output-on-failure -j 8
-	cmake -G Ninja -B build-tsan -S . -DTRAWL_SANITIZE=thread
+	engine/validation/build_sanitized_deps.sh thread build-tsan-deps
+	cmake -G Ninja -B build-tsan -S . -DTRAWL_SANITIZE=thread -DCMAKE_PREFIX_PATH=$(CURDIR)/build-tsan-deps
 	ninja -C build-tsan && ctest --test-dir build-tsan --output-on-failure -j 8
 
 clean:
