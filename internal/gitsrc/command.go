@@ -35,6 +35,9 @@ func newGit(ctx context.Context, dir string, args ...string) (*exec.Cmd, *bytes.
 	// Without this, git given a directory that is not a repository goes on to
 	// look in the directories above it.
 	cmd.Env = append(cmd.Env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
+	// In a partial clone git would fetch every missing file on its own, over the
+	// network. Old versions of git ignore this variable.
+	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1")
 	stderr := &bytes.Buffer{}
 	cmd.Stderr = stderr
 	// A process that git left behind could hold stderr open forever.

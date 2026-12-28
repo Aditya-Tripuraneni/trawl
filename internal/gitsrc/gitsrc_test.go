@@ -262,6 +262,23 @@ func TestListReportsMissingObject(t *testing.T) {
 	}
 }
 
+// In a partial clone git fetches what is missing, one object at a time.
+func TestDoesNotUseTheNetwork(t *testing.T) {
+	origin := gittest.New(t)
+	origin.Write("file", "content")
+	origin.CommitAll()
+	origin.Git("config", "uploadpack.allowFilter", "true")
+	clone := gittest.New(t)
+	clone.Git("fetch", "--quiet", "--filter=blob:none", "file://"+origin.Dir, "main")
+	clone.Git("config", "remote.origin.url", "file://"+origin.Dir)
+	clone.Git("config", "remote.origin.promisor", "true")
+
+	files, err := mustOpen(t, clone.Dir, "FETCH_HEAD").List(t.Context())
+	if err == nil {
+		t.Errorf("found the files %v, want an error saying that one is missing", files)
+	}
+}
+
 func TestReadReportsDamagedObject(t *testing.T) {
 	repo := gittest.New(t)
 	blob := repo.Stage(gittest.Regular, "damaged", "content")
