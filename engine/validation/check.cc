@@ -144,6 +144,31 @@ std::optional<Disagreement> CompareAnswer(const Corpus& corpus, const std::vecto
   return std::nullopt;
 }
 
+// For an answer that is incomplete although there was time left. That is right
+// only if some line is too long for RE2 to search it for so complex a pattern.
+// All other lines still have to be there.
+std::optional<Disagreement> CompareWithoutLongLines(const Corpus& corpus, const std::vector<const Line*>& want,
+                                                    const SearchResult& result, const RE2& re) {
+  // The engine's own program differs by the few instructions that "(?m)" adds.
+  constexpr size_t kMargin = 64;
+  const size_t surely_searched = kMaxRegexWork / (static_cast<size_t>(re.ProgramSize()) + kMargin);
+  const auto may_be_left_out = [&](const Line& line) { return line.text.size() > surely_searched; };
+  if (std::none_of(corpus.lines().begin(), corpus.lines().end(), may_be_left_out)) {
+    return Disagreement{.what = "incomplete for no reason", .doc = 0, .line = 0, .text = ""};
+  }
+  std::vector<LineKey> got;
+  for (const FileMatch& file : result.files) {
+    if (file.lines.size() != file.matching_lines) return std::nullopt;  // too many to tell
+    for (const LineMatch& line : file.lines) got.emplace_back(file.doc, line.number);
+  }
+  std::sort(got.begin(), got.end());
+  std::vector<const Line*> expected;
+  for (const Line* line : want) {
+    if (!may_be_left_out(*line) || std::binary_search(got.begin(), got.end(), KeyOf(*line))) expected.push_back(line);
+  }
+  return CompareLines(expected, got, corpus);
+}
+
 void CheckPlan(const Plan& plan, const std::vector<const Line*>& matching, const RE2& re, Outcome* outcome) {
   for (const Line* line : matching) {
     for (const ByteRange& r : ExpectedRanges(re, line->text, line->text.size())) {
@@ -190,13 +215,18 @@ Outcome Check(const Corpus& corpus, const Query& query, std::chrono::millisecond
   options.literal = query.literal;
   options.ignore_case = query.ignore_case;
   options.max_files = options.max_lines_per_file = std::numeric_limits<uint32_t>::max();
-  options.stop_at = Clock::now() + 2 * budget;
+  const auto deadline = Clock::now() + 2 * budget;
+  options.stop_at = deadline;
   auto result = Search(corpus.segment(), options);
   if (!result.ok()) {
     outcome.wrong_answer = Disagreement{.what = absl::StrCat("the engine fails: ", result.status().ToString())};
     return outcome;
   }
-  if (result->incomplete) return stop_with(kEngineTimeout);
+  if (result->incomplete) {
+    if (Clock::now() >= deadline) return stop_with(kEngineTimeout);
+    outcome.wrong_answer = CompareWithoutLongLines(corpus, want, *result, re);
+    return stop_with(kSkippedLines);
+  }
   outcome.wrong_answer = CompareLimited(corpus.segment(), options, *result);
   if (outcome.wrong_answer) return outcome;
   outcome.wrong_answer = CompareAnswer(corpus, want, *std::move(result), re);

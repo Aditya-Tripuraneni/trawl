@@ -29,6 +29,7 @@ struct Outcome {
     kTooLong,        // over one of the engine's own limits on patterns
     kScanTimeout,    // the plain scan took too long, so there is no answer to compare with
     kEngineTimeout,  // the scan finished in time but the engine did not
+    kSkippedLines,   // the engine left out lines too long for the pattern, and says so
   };
   Status status = Status::kChecked;
   uint64_t lines_matched = 0;

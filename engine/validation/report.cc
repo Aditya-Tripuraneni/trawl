@@ -64,10 +64,13 @@ void Report::Add(const Query& query, Mode mode, const Outcome& outcome) {
     case kEngineTimeout:
       ++c.engine_timeouts;
       return;
+    case kSkippedLines:
+      ++c.skipped_lines;
+      break;
     case kChecked:
+      ++c.compared;
       break;
   }
-  ++c.compared;
   c.matched += outcome.lines_matched > 0;
   c.narrowed += outcome.narrowed;
   c.with_window += outcome.has_window;
@@ -138,6 +141,7 @@ void Report::Print(std::FILE* out) const {
     field("over_length_limit", c.too_long);
     field("scan_timeouts", c.scan_timeouts);
     field("engine_timeouts", c.engine_timeouts);
+    field("with_lines_left_out", c.skipped_lines);
     field("compared", c.compared);
     field("with_a_match", c.matched);
     field("narrowed_by_index", c.narrowed);

@@ -33,6 +33,7 @@ class Report {
     uint64_t too_long = 0;
     uint64_t scan_timeouts = 0;
     uint64_t engine_timeouts = 0;
+    uint64_t skipped_lines = 0;
     uint64_t compared = 0;
     uint64_t matched = 0;
     uint64_t narrowed = 0;
