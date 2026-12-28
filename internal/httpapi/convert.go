@@ -55,6 +55,8 @@ func toProblems(problems []cluster.Problem) []api.Problem {
 		switch {
 		case errors.Is(p.Err, cluster.ErrPartial):
 			message = "could not search everything: it ran out of time, or a line was too long for the pattern"
+		case errors.Is(p.Err, cluster.ErrMixedGenerations):
+			message = "answered from another version than the rest, because the index is being replaced: matches may be missing or counted twice"
 		case errors.Is(p.Err, cluster.ErrWrongShard):
 			message = "has the wrong part of the index"
 		case errors.Is(p.Err, cluster.ErrBusy):

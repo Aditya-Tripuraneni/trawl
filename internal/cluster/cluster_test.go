@@ -87,7 +87,7 @@ func TestSearchMerges(t *testing.T) {
 		network.Start("a:1", nil, shardtest.Answer(&trawlv1.SearchResponse{
 			Files:      []*trawlv1.FileMatch{file("r2", "a", 5), file("r1", "b", 3), file("r1", "\xff", 1)},
 			Stats:      &trawlv1.SearchStats{FilesMatched: 3, LinesMatched: 30, FilesScanned: 7, FilesTotal: 100, EngineMicros: 11},
-			Generation: "g2",
+			Generation: "g1",
 		}))
 		network.Start("b:1", nil, shardtest.Answer(&trawlv1.SearchResponse{
 			Files:      []*trawlv1.FileMatch{file("r1", "z", 5), file("r1", "a", 3), file("r1", "c", 1)},
@@ -106,7 +106,7 @@ func TestSearchMerges(t *testing.T) {
 		if got.Incomplete() {
 			t.Errorf("incomplete: %v", got.Problems)
 		}
-		if want := []string{"g1", "g2"}; !slices.Equal(got.Generations, want) {
+		if want := []string{"g1"}; !slices.Equal(got.Generations, want) {
 			t.Errorf("generations: got %v, want %v", got.Generations, want)
 		}
 		s := got.Stats

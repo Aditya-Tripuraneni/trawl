@@ -133,7 +133,7 @@ type Info struct {
 	Files        uint64
 	ContentBytes uint64
 	IndexBytes   uint64
-	Generations  []string  // as in Result
+	Generations  []string  // the distinct ones, sorted; several while the index is replaced
 	Problems     []Problem // shards that did not answer
 }
 

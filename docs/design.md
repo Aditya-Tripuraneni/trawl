@@ -95,7 +95,8 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   than it was told, and treats that server as failed until it has the right one.
 - **New indexes.** The ingester writes a complete new generation, then moves a symbolic link to it. Shards load it on SIGHUP, while searches that
   are under way finish on the old one. In Kubernetes each shard server copies its segment when it starts, so a new index needs a rolling restart.
-  While shards change over, an answer can combine shards of both generations.
+- **Two generations at once.** While shards change over, an answer can combine an old and a new one. If a line has moved to a file in another shard,
+  such an answer can have it twice or not at all. It is therefore marked incomplete, and names the shards that differ from the others.
 
 ## How it is tested
 

@@ -197,8 +197,8 @@ func (s *shard) searchReplica(ctx context.Context, i int, req *trawlv1.SearchReq
 }
 
 // checkIdentity returns an error if a response is about another part of the
-// index than this shard. Which generation it is from does not matter: a file's
-// shard depends only on its name and the number of shards.
+// index than this shard. Such an answer is of no use. One from another
+// generation than the rest can be, and merge marks it.
 func (s *shard) checkIdentity(resp interface {
 	GetShard() uint32
 	GetShardCount() uint32

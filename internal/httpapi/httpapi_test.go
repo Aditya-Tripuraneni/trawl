@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -352,6 +353,22 @@ func largeAnswers(d time.Duration) shardtest.SearchFunc {
 		}
 		return quick(ctx, req)
 	}
+}
+
+func TestMixtureOfGenerationsIsExplained(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		network.Start("a:1", nil, shardtest.Answer(oneMatch))
+		network.Start("b:1", nil, shardtest.Answer(&trawlv1.SearchResponse{Generation: "g2"}))
+		s := newSite(t, network, "a:1;b:1")
+		got := s.search("/api/search?q=x")
+		if !got.Incomplete || !slices.Equal(got.Generations, []string{"g1", "g2"}) {
+			t.Errorf("incomplete %v, generations %v; want both, marked incomplete", got.Incomplete, got.Generations)
+		}
+		if len(got.Problems) != 1 || got.Problems[0].Shard != 1 || !strings.Contains(got.Problems[0].Message, "another version") {
+			t.Errorf("problems: got %+v, want one for shard 1 that names the reason", got.Problems)
+		}
+	})
 }
 
 func TestLargeSearchesAreLimited(t *testing.T) {

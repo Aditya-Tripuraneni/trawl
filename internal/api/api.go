@@ -18,11 +18,12 @@ type SearchResponse struct {
 	// those left out here because of a limit.
 	Files []File `json:"files"`
 	Stats Stats  `json:"stats"`
-	// Incomplete means that matches may be missing; Problems says why.
+	// Incomplete means that matches may be missing, or counted twice if the index
+	// was just being replaced; Problems says why.
 	Incomplete bool      `json:"incomplete"`
 	Problems   []Problem `json:"problems,omitempty"`
-	// Generations names the index builds that answered: more than one while an
-	// index update is being rolled out.
+	// Generations names the versions of the index that answered. A complete answer
+	// is from exactly one.
 	Generations []string `json:"generations"`
 	ElapsedMS   float64  `json:"elapsed_ms"`
 }
@@ -62,7 +63,8 @@ type Stats struct {
 	EngineMicros uint64 `json:"engine_micros"` // processing time added up over shards and their threads
 }
 
-// Problem explains why one shard's part of an answer is missing or partial.
+// Problem explains why one shard's part of an answer is missing or partial, or
+// does not fit the rest.
 type Problem struct {
 	Shard   int    `json:"shard"`
 	Message string `json:"message"`

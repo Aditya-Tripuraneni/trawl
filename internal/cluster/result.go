@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -23,6 +24,12 @@ var ErrBusy = errors.New("too many searches at once")
 // ErrWrongShard is the problem of a replica that serves another part of the index
 // than the cluster was told. Its answers are never used.
 var ErrWrongShard = errors.New("serves the wrong part of the index")
+
+// ErrMixedGenerations is the problem of a shard that answered from another
+// generation of the index than most others, because the index is being replaced.
+// A line that has moved to another file between the two may be missing, or
+// counted twice.
+var ErrMixedGenerations = errors.New("answered from another generation of the index")
 
 // InvalidQueryError means that the query itself is wrong, for example a pattern
 // that does not parse. Trying again cannot help.
@@ -55,7 +62,8 @@ func (e *UnavailableError) Unwrap() []error {
 	return errs
 }
 
-// Problem says why matches from one shard may be missing.
+// Problem says why matches from one shard may be missing, or may not fit those
+// from the others.
 type Problem struct {
 	Shard int
 	Err   error
@@ -70,17 +78,16 @@ type Result struct {
 	Files []*trawlv1.FileMatch
 	// Stats are summed over the shards that answered.
 	Stats *trawlv1.SearchStats
-	// Generations lists the distinct index builds that answered, sorted. There
-	// is more than one while an update is being rolled out, which is normal.
-	// Builds with the same number of shards can be mixed, as the shard of a file
-	// depends only on its name and that number: no file is missed or counted
-	// twice. Replicas from a build with another number are not used at all.
+	// Generations lists the distinct generations of the index that answered,
+	// sorted. If there is more than one, some Problems are ErrMixedGenerations.
 	Generations []string
-	// Problems lists the shards whose matches may be missing, by shard number.
+	// Problems lists what may be wrong with the answer, by shard number. A shard
+	// can have two.
 	Problems []Problem
 }
 
-// Incomplete reports whether matches may be missing.
+// Incomplete reports whether matches may be missing, or counted twice because
+// of ErrMixedGenerations.
 func (r *Result) Incomplete() bool { return len(r.Problems) > 0 }
 
 // answer is what one shard gave: a response or an error.
@@ -89,10 +96,29 @@ type answer[T any] struct {
 	err  error
 }
 
+// commonest returns the generation that most shards answered from. If several
+// are equal, it is the first by name.
+func commonest(answers []answer[*trawlv1.SearchResponse]) string {
+	shards := make(map[string]int)
+	for _, a := range answers {
+		if a.err == nil {
+			shards[a.resp.Generation]++
+		}
+	}
+	best := ""
+	for _, g := range slices.Sorted(maps.Keys(shards)) {
+		if shards[g] > shards[best] {
+			best = g
+		}
+	}
+	return best
+}
+
 // merge combines the shards' answers, indexed by shard, and keeps the best
 // maxFiles files.
 func merge(answers []answer[*trawlv1.SearchResponse], maxFiles int) *Result {
 	r := &Result{Stats: &trawlv1.SearchStats{}}
+	generation := commonest(answers)
 	for shard, a := range answers {
 		if a.err != nil {
 			r.Problems = append(r.Problems, Problem{shard, a.err})
@@ -100,6 +126,9 @@ func merge(answers []answer[*trawlv1.SearchResponse], maxFiles int) *Result {
 		}
 		if a.resp.Incomplete {
 			r.Problems = append(r.Problems, Problem{shard, ErrPartial})
+		}
+		if a.resp.Generation != generation {
+			r.Problems = append(r.Problems, Problem{shard, ErrMixedGenerations})
 		}
 		r.Files = append(r.Files, a.resp.Files...)
 		r.Generations = append(r.Generations, a.resp.Generation)
