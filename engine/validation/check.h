@@ -26,7 +26,8 @@ struct Outcome {
   enum class Status {
     kChecked,
     kRejected,       // RE2 does not accept the pattern
-    kTooLong,        // over one of the engine's own limits on patterns
+    kTooLong,        // empty, or over the engine's limit on the length of patterns
+    kTooComplex,     // over its limit on the size of the compiled pattern
     kScanTimeout,    // the plain scan took too long, so there is no answer to compare with
     kEngineTimeout,  // the scan finished in time but the engine did not
     kSkippedLines,   // the engine left out lines too long for the pattern, and says so

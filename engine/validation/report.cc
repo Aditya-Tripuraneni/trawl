@@ -60,7 +60,10 @@ void Report::Add(const Query& query, Mode mode, const Outcome& outcome) {
       return;
     case kTooLong:
       ++c.too_long;
-      return;
+      break;
+    case kTooComplex:
+      ++c.too_complex;
+      break;
     case kScanTimeout:
       ++c.scan_timeouts;
       return;
@@ -146,6 +149,7 @@ void Report::Print(std::FILE* out) const {
     field("patterns", c.total);
     field("rejected_by_re2", c.rejected);
     field("over_length_limit", c.too_long);
+    field("too_complex", c.too_complex);
     field("scan_timeouts", c.scan_timeouts);
     field("engine_timeouts", c.engine_timeouts);
     field("with_lines_left_out", c.skipped_lines);

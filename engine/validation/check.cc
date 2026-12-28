@@ -148,24 +148,46 @@ std::optional<Disagreement> CompareAnswer(const Corpus& corpus, const std::vecto
 // only if some line is too long for RE2 to search it for so complex a pattern.
 // All other lines still have to be there.
 std::optional<Disagreement> CompareWithoutLongLines(const Corpus& corpus, const std::vector<const Line*>& want,
-                                                    const SearchResult& result, const RE2& re) {
+                                                    SearchResult result, const RE2& re) {
   // The engine's own program differs by the few instructions that "(?m)" adds.
   constexpr size_t kMargin = 64;
   const size_t surely_searched = kMaxRegexWork / (static_cast<size_t>(re.ProgramSize()) + kMargin);
   const auto may_be_left_out = [&](const Line& line) { return line.text.size() > surely_searched; };
   if (std::none_of(corpus.lines().begin(), corpus.lines().end(), may_be_left_out)) {
-    return Disagreement{.what = "incomplete for no reason", .doc = 0, .line = 0, .text = ""};
+    return Disagreement{.what = "incomplete for no reason"};
   }
+  std::sort(result.files.begin(), result.files.end(), [](const auto& a, const auto& b) { return a.doc < b.doc; });
   std::vector<LineKey> got;
-  for (const FileMatch& file : result.files) {
-    if (file.lines.size() != file.matching_lines) return std::nullopt;  // too many to tell
-    for (const LineMatch& line : file.lines) got.emplace_back(file.doc, line.number);
-  }
-  std::sort(got.begin(), got.end());
   std::vector<const Line*> expected;
-  for (const Line* line : want) {
-    if (!may_be_left_out(*line) || std::binary_search(got.begin(), got.end(), KeyOf(*line))) expected.push_back(line);
+  auto w = want.begin();
+  const auto expect_lines_before = [&](uint32_t doc) {
+    for (; w != want.end() && (*w)->doc < doc; ++w) {
+      if (!may_be_left_out(**w)) expected.push_back(*w);
+    }
+  };
+  for (const FileMatch& file : result.files) {
+    expect_lines_before(file.doc);
+    std::vector<LineKey> listed;
+    for (const LineMatch& line : file.lines) listed.emplace_back(file.doc, line.number);
+    got.insert(got.end(), listed.begin(), listed.end());
+    const bool all_listed = file.lines.size() == file.matching_lines;
+    uint64_t least = 0;
+    uint64_t most = 0;
+    for (; w != want.end() && (*w)->doc == file.doc; ++w) {
+      const bool must_be_found = !may_be_left_out(**w);
+      least += must_be_found;
+      ++most;
+      // Large responses leave out lines. Then only the number tells.
+      if ((must_be_found && all_listed) || std::binary_search(listed.begin(), listed.end(), KeyOf(**w))) {
+        expected.push_back(*w);
+      }
+    }
+    if (file.matching_lines < least || file.matching_lines > most) {
+      return Disagreement{.what = absl::StrCat("counted ", file.matching_lines, " lines, not ", least, " to ", most),
+                          .doc = file.doc};
+    }
   }
+  expect_lines_before(std::numeric_limits<uint32_t>::max());
   return CompareLines(expected, got, corpus);
 }
 
@@ -190,10 +212,22 @@ Outcome Check(const Corpus& corpus, const Query& query, std::chrono::millisecond
     outcome.status = status;
     return outcome;
   };
-  if (query.pattern.empty() || query.pattern.size() > kMaxPatternBytes) return stop_with(kTooLong);
+  SearchOptions options;
+  options.pattern = query.pattern;
+  options.literal = query.literal;
+  options.ignore_case = query.ignore_case;
+  options.max_files = options.max_lines_per_file = std::numeric_limits<uint32_t>::max();
+  // What is over the engine's limits it has to refuse, not to search for.
+  const auto expect_refusal = [&](Outcome::Status status) {
+    if (!absl::IsInvalidArgument(Search(corpus.segment(), options).status())) {
+      outcome.wrong_answer = Disagreement{.what = "a pattern over the limits is not refused"};
+    }
+    return stop_with(status);
+  };
+  if (query.pattern.empty() || query.pattern.size() > kMaxPatternBytes) return expect_refusal(kTooLong);
   const RE2 re(query.pattern, ReferenceOptions(query));
   if (!re.ok()) return stop_with(kRejected);
-  if (static_cast<size_t>(re.ProgramSize()) > kMaxProgramSize) return stop_with(kTooLong);
+  if (static_cast<size_t>(re.ProgramSize()) > kMaxProgramSize) return expect_refusal(kTooComplex);
 
   const auto scan_deadline = Clock::now() + budget;
   std::vector<const Line*> want;
@@ -210,11 +244,6 @@ Outcome Check(const Corpus& corpus, const Query& query, std::chrono::millisecond
   outcome.window_is_match = outcome.has_window && plan.window.is_match;
   CheckPlan(plan, want, re, &outcome);
 
-  SearchOptions options;
-  options.pattern = query.pattern;
-  options.literal = query.literal;
-  options.ignore_case = query.ignore_case;
-  options.max_files = options.max_lines_per_file = std::numeric_limits<uint32_t>::max();
   const auto deadline = Clock::now() + 2 * budget;
   options.stop_at = deadline;
   auto result = Search(corpus.segment(), options);
@@ -224,7 +253,7 @@ Outcome Check(const Corpus& corpus, const Query& query, std::chrono::millisecond
   }
   if (result->incomplete) {
     if (Clock::now() >= deadline) return stop_with(kEngineTimeout);
-    outcome.wrong_answer = CompareWithoutLongLines(corpus, want, *result, re);
+    outcome.wrong_answer = CompareWithoutLongLines(corpus, want, *std::move(result), re);
     return stop_with(kSkippedLines);
   }
   outcome.wrong_answer = CompareLimited(corpus.segment(), options, *result);

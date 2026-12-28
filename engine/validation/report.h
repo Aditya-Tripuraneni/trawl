@@ -31,6 +31,7 @@ class Report {
     uint64_t total = 0;
     uint64_t rejected = 0;
     uint64_t too_long = 0;
+    uint64_t too_complex = 0;
     uint64_t scan_timeouts = 0;
     uint64_t engine_timeouts = 0;
     uint64_t skipped_lines = 0;
