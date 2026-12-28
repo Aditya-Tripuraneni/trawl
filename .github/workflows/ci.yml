@@ -27,7 +27,11 @@ jobs:
   # Builds the pinned C++ libraries once and leaves them in the cache, where the
   # other jobs find them. Without a cached copy this takes about half an hour.
   deps:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,6 +70,8 @@ jobs:
         run: make test-go
       - name: Generated code and go.mod are up to date
         run: |
+          PATH="$CMAKE_PREFIX_PATH/bin:$PATH" make proto
+          git diff --exit-code gen
           go mod tidy -diff
           test -z "$(gofmt -l .)"
       - name: Whole system, with servers killed under load
@@ -74,6 +80,23 @@ jobs:
         run: |
           bench/fetch.sh small
           go run ./bench/regress
+
+  # On x86 the engine uses AVX2, on Arm NEON. This is the only job on Arm.
+  test-arm:
+    needs: deps
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CMAKE_PREFIX_PATH }}
+          key: *deps-key
+          fail-on-cache-miss: true
+      - run: *packages
+      - name: C++ build and tests
+        run: make test-engine
 
   # The libraries are built with the same sanitizer. Without that, the thread
   # sanitizer does not see the locks inside gRPC and reports races that are none.
