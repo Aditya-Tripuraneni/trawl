@@ -26,14 +26,49 @@ REPOS
     ;;
 
   publish)
-    generation="$(readlink /work/index/current)"
+    built="${WORK:-/work}/index" # only the test has them elsewhere
+    index="${INDEX:-/index}"
+    generation="$(readlink "$built/current")"
     generation="$(basename "$generation")"
-    echo "publishing generation $generation"
-    mkdir -p "/index/$generation"
-    cp /work/index/"$generation"/* "/index/$generation/"
-    # Last, so that CURRENT never names a generation that is not all there.
-    # A plain file, because an object store has no symbolic links to swap.
-    printf '%s\n' "$generation" > /index/CURRENT
+
+    # A generation with a manifest is complete. Shards may be copying from it, so it
+    # is not written again when a Job is retried or an older index comes back.
+    if [ -e "$index/$generation/manifest.json" ]; then
+      echo "generation $generation is there already"
+    else
+      echo "copying generation $generation"
+      mkdir -p "$index/$generation"
+      cp "$built/$generation"/shard-*.seg "$index/$generation/"
+      cp "$built/$generation/manifest.json" "$index/$generation/"
+    fi
+
+    # Plain files, because an object store has no symbolic links to swap. Shards
+    # read CURRENT and then PREVIOUS, so written in the other order they never miss
+    # the generation that was current until now. If this stops halfway, both name
+    # the same one, which is as good as having no previous one.
+    current=""
+    if [ -e "$index/CURRENT" ]; then current="$(cat "$index/CURRENT")"; fi
+    if [ "$generation" != "$current" ]; then
+      if [ -n "$current" ]; then printf '%s\n' "$current" > "$index/PREVIOUS"; fi
+      printf '%s\n' "$generation" > "$index/CURRENT"
+      echo "generation $generation is now the current one"
+    fi
+
+    # Shards need no others. If one is still copying another, because it started
+    # before the last two updates, it either still gets the whole file, or its copy
+    # fails and it starts over with what CURRENT names by then. So nothing here has
+    # to wait for it.
+    previous=""
+    if [ -e "$index/PREVIOUS" ]; then previous="$(cat "$index/PREVIOUS")"; fi
+    for dir in "$index"/????????????????; do
+      old="$(basename "$dir")"
+      case "$old" in
+        "$generation" | "$previous" | *[!0-9a-f]*) continue ;;
+      esac
+      echo "deleting generation $old"
+      rm -f "$dir/manifest.json" # first: without it the rest does not count as complete
+      rm -rf "$dir"
+    done
     ;;
 
   *)

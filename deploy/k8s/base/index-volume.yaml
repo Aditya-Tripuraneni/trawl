@@ -1,6 +1,10 @@
 # Where the ingester publishes finished indexes:
 #   <generation>/shard-000.seg ...   immutable once written
+#   <generation>/manifest.json       written last, so it is there only if all is
 #   CURRENT                          name of the generation to serve
+#   PREVIOUS                         name of the one before; there may be none
+# Publishing an index ends with deleting all others, so there has to be room for
+# three.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

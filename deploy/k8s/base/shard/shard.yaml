@@ -82,6 +82,10 @@ spec:
         # Copies this shard's segment to the node's own disk: the server maps it
         # into memory, and page faults should not cross the network. The server
         # verifies the checksums of what was copied.
+        #
+        # Also copies that of the index before, if there is one. While a new index
+        # is rolled out, pods that have it already can then still answer from the
+        # index that the others have.
         - name: fetch-segment
           image: trawl-ingest
           imagePullPolicy: IfNotPresent
@@ -93,10 +97,17 @@ spec:
                 echo "waiting for the ingest Job to publish an index"
                 sleep 5
               done
-              generation="$(cat /index/CURRENT)"
+              # In this order: see ingest.sh.
+              current="$(cat /index/CURRENT)"
+              previous="$(cat /index/PREVIOUS 2>/dev/null || true)"
               file="$(printf 'shard-%03d.seg' "$SHARD")"
-              echo "copying $generation/$file"
-              cp "/index/$generation/$file" /segment/segment.seg
+              echo "copying $current/$file"
+              cp "/index/$current/$file" /segment/segment.seg
+              rm -f /segment/previous.seg # from an attempt that failed
+              if [ -n "$previous" ] && [ "$previous" != "$current" ]; then
+                echo "copying $previous/$file"
+                cp "/index/$previous/$file" /segment/previous.seg || rm -f /segment/previous.seg
+              fi
           env:
             - name: SHARD
               valueFrom:
@@ -120,7 +131,7 @@ spec:
           # Without a CPU limit the default is a worker per core of the node. A
           # limit would stall searches in between, so the number is set here
           # instead. One more thread takes only small searches.
-          args: [--segment, /segment/segment.seg, --listen, "0.0.0.0:9000", --workers, "2"]
+          args: [--segment, /segment/segment.seg, --previous, /segment/previous.seg, --listen, "0.0.0.0:9000", --workers, "2"]
           ports:
             - {name: grpc, containerPort: 9000}
           lifecycle:

@@ -7,7 +7,7 @@ spec:
     metadata:
       annotations:
         gke-gcsfuse/volumes: "true"
-        gke-gcsfuse/cpu-request: 50m # it only copies one file at the start
+        gke-gcsfuse/cpu-request: 50m # it only copies one or two files at the start
     spec:
       nodeSelector:
         trawl.dev/pool: search
