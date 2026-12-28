@@ -3,13 +3,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
-#include <cstring>
 #include <random>
 #include <set>
 #include <thread>
 
-#include "absl/crc/crc32c.h"
-#include "core/trigram_query.h"
 #include "re2/re2.h"
 #include "test_util.h"
 
@@ -674,34 +671,6 @@ TEST(Searcher, SwitchesToThePlainRegexAfterManyMisses) {
     SearchOptions o = Everything(p);
     o.ignore_case = true;
     ExpectSameAsFullScan(*segment, docs, o);
-  }
-}
-
-// A posting list with correct checksums but wrong contents, as a buggy builder
-// might write. The list of "abc" is a single byte: the gap before its only id.
-TEST(Searcher, IgnoresIdsOfChunksThatDoNotExist) {
-  TempDir dir;
-  testing::Build(dir.file("a.seg"), {{"r", "p", "abc\n"}});
-  const std::string good = testing::ReadFile(dir.file("a.seg"));
-  for (const char id : {'\x01', '\x03', '\x7F'}) {
-    std::string bytes = good;
-    SegmentHeader header;
-    std::memcpy(&header, bytes.data(), sizeof(header));
-    SectionEntry& postings = header.sections[kPostings];
-    ASSERT_EQ(postings.length, 1u);
-    bytes[postings.offset] = id;
-    const auto checksum = [&](uint64_t offset, uint64_t length) {
-      return static_cast<uint32_t>(absl::ComputeCrc32c(std::string_view(bytes).substr(offset, length)));
-    };
-    postings.crc = checksum(postings.offset, PadTo8(postings.length));
-    std::memcpy(bytes.data(), &header, sizeof(header));
-    header.header_crc = checksum(0, offsetof(SegmentHeader, header_crc));
-    std::memcpy(bytes.data(), &header, sizeof(header));
-    testing::WriteFile(dir.file("bad.seg"), bytes);
-
-    auto segment = Segment::Open(dir.file("bad.seg"));
-    ASSERT_TRUE(segment.ok()) << segment.status();
-    EXPECT_TRUE(Evaluate(TrigramQuery::ForString("abc"), **segment).chunks.empty()) << "id " << int{id};
   }
 }
 

@@ -84,44 +84,81 @@ PostingCursor::Skip PostingCursor::SkipAt(uint32_t block) const {
   return s;
 }
 
-void PostingCursor::LoadBlock(uint32_t block) {
-  block_ = block;
-  if (block == full_blocks_) return LoadTail();
-  if (block > full_blocks_) return Stop();
-
+std::optional<PostingCursor::Block> PostingCursor::BlockAt(uint32_t block) const {
+  // The first id of a list is stored as a gap from "-1", hence the wraparound.
   const Skip prev = block == 0 ? Skip{UINT32_MAX, 0} : SkipAt(block - 1);
   const Skip skip = SkipAt(block);
-  if (prev.end >= data_.size() || skip.end > data_.size()) return Stop();
-  const char* p = data_.data() + prev.end;
-  const uint32_t width = static_cast<unsigned char>(*p++);
-  if (width > 32 || prev.end + 1 + PackedBytes(width) != skip.end) return Stop();
+  if (prev.end >= data_.size() || skip.end > data_.size()) return std::nullopt;
+  const char* const p = data_.data() + prev.end;
+  const uint32_t width = static_cast<unsigned char>(*p);
+  if (width > 32 || prev.end + 1 + PackedBytes(width) != skip.end) return std::nullopt;
+  return Block{.next = prev.last + 1, .width = width, .gaps = p + 1};
+}
 
-  // The first id of a list is stored as a gap from "-1", hence the wraparound.
-  uint32_t next = prev.last + 1;
-  const uint64_t mask = (uint64_t{1} << width) - 1;
-  const char* const data_end = data_.data() + data_.size();
-  if (data_end - p >= static_cast<ptrdiff_t>(PackedBytes(width) + sizeof(uint64_t))) {
-    for (uint32_t i = 0, bit = 0; i < kPostingBlock; ++i, bit += width) {
-      next += static_cast<uint32_t>((Load64(p + bit / 8) >> (bit % 8)) & mask);
-      buffer_[i] = next++;
-    }
-  } else {
+template <typename F>
+void PostingCursor::ForEachGap(const Block& block, F use) const {
+  const char* p = block.gaps;
+  std::array<char, PackedBytes(32) + sizeof(uint64_t)> padded;
+  if (data_.data() + data_.size() - p < static_cast<ptrdiff_t>(PackedBytes(block.width) + sizeof(uint64_t))) {
     // Too close to the end for 8-byte loads: work on a padded copy.
-    std::array<char, PackedBytes(32) + sizeof(uint64_t)> padded{};
-    std::memcpy(padded.data(), p, PackedBytes(width));
-    for (uint32_t i = 0, bit = 0; i < kPostingBlock; ++i, bit += width) {
-      next += static_cast<uint32_t>((Load64(padded.data() + bit / 8) >> (bit % 8)) & mask);
-      buffer_[i] = next++;
-    }
+    padded.fill(0);
+    std::memcpy(padded.data(), p, PackedBytes(block.width));
+    p = padded.data();
   }
+  const uint64_t mask = (uint64_t{1} << block.width) - 1;
+  for (uint32_t i = 0, bit = 0; i < kPostingBlock; ++i, bit += block.width) {
+    use(static_cast<uint32_t>((Load64(p + bit / 8) >> (bit % 8)) & mask));
+  }
+}
+
+bool PostingCursor::IsValidList(std::string_view data, uint32_t count, uint32_t limit) {
+  PostingCursor cursor(data, count);
+  if (cursor.skips_ == nullptr) return false;
+  // Ids have 32 bits and wrap around. The sums here do not, so they are right
+  // only if the ids increase.
+  uint64_t next = 0;
+  for (uint32_t i = 0; i < cursor.full_blocks_; ++i) {
+    const auto block = cursor.BlockAt(i);
+    if (!block) return false;
+    uint64_t gaps = 0;
+    cursor.ForEachGap(*block, [&](uint32_t gap) { gaps += gap; });
+    next += gaps + kPostingBlock;
+    if (next != uint64_t{cursor.SkipAt(i).last} + 1) return false;
+  }
+  if (!cursor.LoadTail()) return false;
+  for (; cursor.pos_ < cursor.block_len_; ++cursor.pos_) {
+    if (cursor.Id() < next) return false;
+    next = uint64_t{cursor.Id()} + 1;
+  }
+  return next <= limit;
+}
+
+void PostingCursor::LoadBlock(uint32_t block) {
+  block_ = block;
+  if (block == full_blocks_) {
+    LoadTail();
+    return;
+  }
+  if (block > full_blocks_) return Stop();
+  const auto b = BlockAt(block);
+  if (!b) return Stop();
+  uint32_t next = b->next;
+  uint32_t* id = buffer_.data();
+  ForEachGap(*b, [&](uint32_t gap) {
+    next += gap;
+    *id++ = next++;
+  });
   pos_ = 0;
   block_len_ = kPostingBlock;
 }
 
-void PostingCursor::LoadTail() {
+bool PostingCursor::LoadTail() {
   const Skip prev = full_blocks_ == 0 ? Skip{UINT32_MAX, 0} : SkipAt(full_blocks_ - 1);
   const uint32_t want = count_ % kPostingBlock;
-  if (prev.end > data_.size()) return Stop();
+  if (prev.end > data_.size()) {
+    Stop();
+    return false;
+  }
   const char* p = data_.data() + prev.end;
   const char* const end = data_.data() + data_.size();
   uint32_t next = prev.last + 1;
@@ -145,6 +182,7 @@ void PostingCursor::LoadTail() {
   }
   pos_ = 0;
   block_len_ = n;
+  return n == want && p == end;
 }
 
 void PostingCursor::Seek(uint32_t target) {

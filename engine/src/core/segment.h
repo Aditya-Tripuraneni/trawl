@@ -19,9 +19,8 @@
 // to be read. Without chunks, the few huge files in a codebase contain almost
 // every trigram between them and get scanned from end to end by every search.
 //
-// Open() checks every checksum and every offset, so a damaged file is refused
-// up front. The one thing left for later is what the posting lists hold: they
-// are decoded only when they are needed, and checked then.
+// Open() checks every checksum, every offset and every posting list, so a file
+// that is damaged or that a buggy builder wrote is refused up front.
 #pragma once
 
 #include <bit>

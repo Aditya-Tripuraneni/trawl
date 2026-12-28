@@ -96,6 +96,9 @@ void CheckGarbage(FuzzedDataProvider& input) {
   uint64_t seen = 0;
   for (trawl::PostingCursor cursor(copy.view(), count); cursor.Valid(); cursor.Next()) ++seen;
   Require(seen <= count, "more ids than the list has");
+  if (trawl::PostingCursor::IsValidList(copy.view(), count, UINT32_MAX)) {
+    Require(seen == count, "a valid list loses ids");
+  }
 
   trawl::PostingCursor cursor(copy.view(), count);
   for (const uint32_t target : seeks) {

@@ -146,6 +146,14 @@ absl::Status Segment::Validate() {
       offsets_.back() != header_->sections[kPostings].length) {
     return absl::DataLossError("bad trigram dictionary");
   }
+  // A chunk that a list leaves out would be left out of searches, too.
+  const char* const postings = base_ + header_->sections[kPostings].offset;
+  for (size_t i = 0; i < keys_.size(); ++i) {
+    const std::string_view list(postings + offsets_[i], offsets_[i + 1] - offsets_[i]);
+    if (!PostingCursor::IsValidList(list, counts_[i], header_->chunk_count)) {
+      return absl::DataLossError("bad posting list");
+    }
+  }
   if (!StrictlyIncreasing(exotic_) || (!exotic_.empty() && exotic_.back() >= chunks_.size())) {
     return absl::DataLossError("bad chunk list");
   }

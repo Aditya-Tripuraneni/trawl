@@ -124,8 +124,9 @@ std::string TrigramQuery::ToString() const {
 
 namespace {
 
-// Opening a segment does not decode its posting lists, so a list written by a
-// buggy builder shows up here. Nothing after the first bad id is used.
+// The lists were checked when the segment was opened, but the system may drop
+// their pages and read them again from a disk that has failed since. Nothing
+// after the first bad id is used.
 std::vector<uint32_t> ReadAll(PostingCursor cursor, uint32_t chunk_count) {
   std::vector<uint32_t> chunks;
   chunks.reserve(std::min(cursor.count(), chunk_count));

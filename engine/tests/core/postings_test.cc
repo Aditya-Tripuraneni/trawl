@@ -1,6 +1,7 @@
 #include "core/postings.h"
 
 #include <algorithm>
+#include <functional>
 #include <random>
 #include <set>
 #include <vector>
@@ -88,6 +89,50 @@ TEST(Postings, SeekMatchesLowerBound) {
       }
     }
   }
+}
+
+TEST(Postings, KnowsAValidList) {
+  std::mt19937 rng(4);
+  for (const uint32_t n : {1, 127, 128, 129, 256, 1000}) {
+    for (const uint32_t gap : {1, 2, 100, 300000}) {
+      const auto ids = RandomIds(n, gap, rng);
+      std::string data;
+      EncodePostings(ids, &data);
+      EXPECT_TRUE(PostingCursor::IsValidList(data, n, ids.back() + 1));
+      EXPECT_FALSE(PostingCursor::IsValidList(data, n, ids.back())) << "an id at the limit";
+      EXPECT_FALSE(PostingCursor::IsValidList(data, n - 1, ids.back() + 1));
+      EXPECT_FALSE(PostingCursor::IsValidList(data, n + 1, ids.back() + 1));
+      EXPECT_FALSE(PostingCursor::IsValidList(data + '\0', n, ids.back() + 1));
+      EXPECT_FALSE(PostingCursor::IsValidList(data.substr(0, data.size() - 1), n, ids.back() + 1));
+    }
+  }
+}
+
+// Whatever is wrong with a list that counts as valid, no id gets lost.
+TEST(Postings, FindsEveryIdOfAListThatCountsAsValid) {
+  std::mt19937 rng(5);
+  int valid = 0;
+  for (int round = 0; round < 20000; ++round) {
+    const uint32_t n = 1 + Below(600, rng);
+    auto ids = RandomIds(n, 1 + Below(300, rng), rng);
+    const uint32_t limit = ids.back() + 1 + Below(300, rng);
+    std::string data;
+    EncodePostings(ids, &data);
+    data[rng() % data.size()] ^= static_cast<char>(1 << Below(8, rng));
+    if (!PostingCursor::IsValidList(data, n, limit)) continue;
+    ++valid;
+    ids = ReadAll(PostingCursor(data, n));
+    ASSERT_EQ(ids.size(), n);
+    ASSERT_EQ(std::adjacent_find(ids.begin(), ids.end(), std::greater_equal<>()), ids.end());
+    ASSERT_LT(ids.back(), limit);
+    for (const uint32_t id : ids) {
+      PostingCursor cursor(data, n);
+      cursor.Seek(id);
+      ASSERT_TRUE(cursor.Valid());
+      ASSERT_EQ(cursor.Id(), id);
+    }
+  }
+  EXPECT_GT(valid, 1000);
 }
 
 TEST(Postings, MalformedDataNeverReadsOutOfBounds) {

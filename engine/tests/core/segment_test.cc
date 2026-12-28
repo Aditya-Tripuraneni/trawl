@@ -231,6 +231,32 @@ TEST(Segment, RefusesChunksThatDoNotCoverTheirFiles) {
   }
 }
 
+// Chunks that a posting list leaves out would be left out of searches, too.
+TEST(Segment, RefusesPostingListsThatDoNotDecode) {
+  // The only list is that of "abc": two entries {last id, end} in the skip table,
+  // two blocks that are just a width of 0, and 44 gaps of 0.
+  const std::string good = BuildBytes(std::vector<Doc>(300, {"r", "p", "abc\n"}));
+  const auto change_list = [&](const std::function<void(char*)>& change) {
+    return OpenChanged<char>(good, kPostings, change);
+  };
+  const auto change_skips = [&](const std::function<void(uint32_t*)>& change) {
+    return OpenChanged<uint32_t>(good, kPostings, change);
+  };
+  const auto change_count = [&](int by) {
+    return OpenChanged<uint32_t>(good, kCounts, [&](uint32_t* counts) { counts[0] += by; });
+  };
+  EXPECT_TRUE(change_list([](char*) {}).ok());
+  EXPECT_FALSE(change_list([](char* list) { list[17] = 33; }).ok()) << "an impossible width";
+  EXPECT_FALSE(change_list([](char* list) { list[17] = 1; }).ok()) << "a block of another length";
+  EXPECT_FALSE(change_list([](char* list) { list[61] = 1; }).ok()) << "a chunk that does not exist";
+  EXPECT_FALSE(change_list([](char* list) { list[61] = '\x80'; }).ok()) << "a gap without an end";
+  EXPECT_FALSE(change_skips([](uint32_t* skips) { skips[0] -= 1; }).ok()) << "a wrong last id";
+  EXPECT_FALSE(change_skips([](uint32_t* skips) { skips[2] += 1; }).ok()) << "a wrong last id";
+  EXPECT_FALSE(change_count(-1).ok()) << "something after the last id";
+  EXPECT_FALSE(change_count(1).ok()) << "an id is missing";
+  EXPECT_FALSE(change_count(-300).ok()) << "no ids at all";
+}
+
 TEST(SegmentBuilder, AbandonedBuildLeavesNothingBehind) {
   TempDir dir;
   {

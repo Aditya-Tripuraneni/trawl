@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,6 +31,11 @@ void EncodePostings(std::span<const uint32_t> ids, std::string* out);
 class PostingCursor {
  public:
   PostingCursor(std::string_view data, uint32_t count);
+
+  // Whether a cursor would find `count` increasing ids below `limit`, with
+  // Next() and with Seek(), and nothing is left over. An empty list, which
+  // nobody writes, does not count as valid.
+  static bool IsValidList(std::string_view data, uint32_t count, uint32_t limit);
 
   bool Valid() const { return pos_ < block_len_; }
   uint32_t Id() const { return buffer_[pos_]; }
@@ -48,9 +54,19 @@ class PostingCursor {
     uint32_t end;
   };
 
+  // A full block's gaps, of `width` bits each.
+  struct Block {
+    uint32_t next;  // the smallest id that could be its first
+    uint32_t width;
+    const char* gaps;
+  };
+
   Skip SkipAt(uint32_t block) const;
+  std::optional<Block> BlockAt(uint32_t block) const;  // nullopt if it is malformed
+  template <typename F>
+  void ForEachGap(const Block& block, F use) const;
   void LoadBlock(uint32_t block);
-  void LoadTail();
+  bool LoadTail();  // returns whether it is complete and the last thing in the data
   void Stop() {
     pos_ = block_len_ = 0;
     block_ = full_blocks_ + 1;
