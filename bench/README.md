@@ -14,7 +14,7 @@ bench/run.sh --clean  # deletes everything the benchmarks put into data/, but no
 counts agree. Its reports say that
 the times are not to be used.
 
-It needs `git`, `go`, `ripgrep` and the engine's build dependencies, and some 10 GB of disk for `linux`, 35 GB for `mix` or 100 GB for `huge`. Close
+It needs `git`, `go`, `ripgrep` and the engine's build dependencies, and some 10 GB of disk for `linux`, and by estimate 30 GB for `mix` or 80 GB for `huge`. Close
 other programs first.
 
 `bench/rollout/run.sh` runs on its own, because it needs Docker. `bench/all.sh` runs that and everything else, one part after the other, and waits
@@ -88,7 +88,7 @@ in ripgrep and only ASCII in RE2, so the queries spell out classes such as `[A-Z
 - **All results.** Every group and query is in the report, and it names the groups in which Trawl is not the fastest.
 
 **ripgrep** has no index and reads every file, so against it the claim is "indexed search versus full scan", nothing more. It runs as one process
-per query, startup included, which the report gives separately. It gets a thread per core, since that was its fastest setting here (by itself it would use
+per query, startup included, which the report gives separately. It gets a thread per core, since that was slightly faster here for the query we tried (by itself it would use
 at most 12), and `--no-ignore --hidden --text --encoding=none`, so that it searches every file as it is. It only counts matches (`--count`), because
 printing them all would be work that the servers do not have to do. These are its times on macOS; on Linux they may be lower.
 
