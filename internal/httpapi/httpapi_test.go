@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -30,6 +31,7 @@ import (
 type site struct {
 	t      *testing.T
 	client *http.Client
+	status *http.Client // for the other address, with /metrics and /readyz
 }
 
 // newSite expects the shards to be running already, except for those that the
@@ -49,7 +51,8 @@ func newSite(t *testing.T, network *shardtest.Network, shards string, options ..
 		option(&cfg)
 	}
 	server := httptest.NewTestServer(t, httpapi.New(cfg))
-	return &site{t: t, client: server.Client()}
+	status := httptest.NewTestServer(t, httpapi.NewStatus(c, registry, slog.New(slog.DiscardHandler)))
+	return &site{t: t, client: server.Client(), status: status.Client()}
 }
 
 func newCluster(t *testing.T, network *shardtest.Network, shards string) (*cluster.Cluster, *prometheus.Registry) {
@@ -73,7 +76,18 @@ func newCluster(t *testing.T, network *shardtest.Network, shards string) (*clust
 
 func (s *site) get(path string) (status int, header http.Header, body []byte) {
 	s.t.Helper()
-	resp, err := s.client.Get("http://trawl.test" + path)
+	return s.getFrom(s.client, path)
+}
+
+func (s *site) getStatus(path string) (status int, body []byte) {
+	s.t.Helper()
+	status, _, body = s.getFrom(s.status, path)
+	return status, body
+}
+
+func (s *site) getFrom(client *http.Client, path string) (status int, header http.Header, body []byte) {
+	s.t.Helper()
+	resp, err := client.Get("http://trawl.test" + path)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -507,17 +521,35 @@ func TestHealthAndReadiness(t *testing.T) {
 		if status, _, _ := s.get("/healthz"); status != http.StatusOK {
 			t.Errorf("/healthz without shards: status %d, want 200: the process itself is fine", status)
 		}
-		if status, _, _ := s.get("/readyz"); status != http.StatusServiceUnavailable {
+		if status, _ := s.getStatus("/readyz"); status != http.StatusServiceUnavailable {
 			t.Errorf("/readyz without shards: status %d, want 503", status)
 		}
 		b := network.Start("b:1", &trawlv1.InfoResponse{}, shardtest.Answer(oneMatch))
 		time.Sleep(5 * time.Second) // to reconnect
-		if status, _, body := s.get("/readyz"); status != http.StatusOK {
+		if status, body := s.getStatus("/readyz"); status != http.StatusOK {
 			t.Errorf("/readyz with one of two replicas: status %d: %s", status, body)
 		}
 		b.SetServing(false)
-		if status, _, _ := s.get("/readyz"); status != http.StatusServiceUnavailable {
+		if status, _ := s.getStatus("/readyz"); status != http.StatusServiceUnavailable {
 			t.Errorf("/readyz with a replica that is not serving: status %d, want 503", status)
+		}
+	})
+}
+
+// The metrics name the hosts of the shards, which are nobody else's business.
+func TestUsersCannotSeeTheStatus(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		network.Start("inner-host:9000", &trawlv1.InfoResponse{}, shardtest.Answer(oneMatch))
+		s := newSite(t, network, "inner-host:9000")
+		s.search("/api/search?q=x")
+		for _, path := range []string{"/metrics", "/readyz"} {
+			if status, _, body := s.get(path); status != http.StatusNotFound || bytes.Contains(body, []byte("inner-host")) {
+				t.Errorf("users get status %d for %s: %.200s", status, path, body)
+			}
+			if status, body := s.getStatus(path); status != http.StatusOK {
+				t.Errorf("status %d for %s on its own address: %.200s", status, path, body)
+			}
 		}
 	})
 }
@@ -559,7 +591,7 @@ func TestMetrics(t *testing.T) {
 				t.Errorf("%s searches: got %v, want %v", outcome, got, want)
 			}
 		}
-		_, _, body := s.get("/metrics")
+		_, body := s.getStatus("/metrics")
 		for _, name := range []string{
 			"trawl_search_seconds_count 2", "trawl_replica_search_seconds_bucket", "trawl_replica_errors_total",
 			"trawl_backup_requests_total", "trawl_backup_wins_total", "trawl_failovers_total", "trawl_replicas_in_cooldown",
@@ -574,7 +606,7 @@ func TestMetrics(t *testing.T) {
 // metric reads one labelled counter from /metrics, and -1 if it is not there.
 func (s *site) metric(name, label, value string) float64 {
 	s.t.Helper()
-	_, _, body := s.get("/metrics")
+	_, body := s.getStatus("/metrics")
 	prefix := name + "{" + label + `="` + value + `"} `
 	for line := range strings.Lines(string(body)) {
 		if rest, ok := strings.CutPrefix(line, prefix); ok {

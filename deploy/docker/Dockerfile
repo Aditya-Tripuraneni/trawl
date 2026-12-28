@@ -94,8 +94,10 @@ COPY --from=go-build /out/trawl-server /out/healthcheck /usr/local/bin/
 USER 65532:65532
 EXPOSE 8080
 HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --start-interval=1s \
-  CMD ["/usr/local/bin/healthcheck", "http://127.0.0.1:8080/readyz"]
-ENTRYPOINT ["/usr/local/bin/trawl-server"]
+  CMD ["/usr/local/bin/healthcheck", "http://127.0.0.1:8081/readyz"]
+# The status is for the health check only, unless a later --status-listen says
+# otherwise.
+ENTRYPOINT ["/usr/local/bin/trawl-server", "--status-listen=127.0.0.1:8081"]
 
 # The command line client and the load generator.
 FROM ${DISTROLESS} AS tools

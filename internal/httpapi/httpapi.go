@@ -1,5 +1,5 @@
-// Package httpapi serves code search over HTTP: a JSON API, a web page, health
-// checks and metrics. Package api describes the JSON.
+// Package httpapi serves code search over HTTP: a JSON API, a web page and, for
+// those who run the server, its state. Package api describes the JSON.
 package httpapi
 
 import (
@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	trawlv1 "github.com/Aditya-Tripuraneni/trawl/gen/trawl/v1"
 	"github.com/Aditya-Tripuraneni/trawl/internal/api"
@@ -31,7 +30,7 @@ type Config struct {
 	Backend Backend
 	// Log receives errors, never what people search for. Nil discards them.
 	Log *slog.Logger
-	// Registry is where the search metrics go and what /metrics shows.
+	// Registry is where the search metrics go.
 	Registry *prometheus.Registry
 	// DefaultTimeout is for searches that do not ask for one of their own, and
 	// MaxTimeout is the most that they can ask for.
@@ -52,7 +51,7 @@ type handler struct {
 	room    room
 }
 
-// New returns the handler for all of the server's URLs.
+// New returns the handler for everything that users may see. NewStatus has the rest.
 func New(cfg Config) http.Handler {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
@@ -68,8 +67,6 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET /api/search", h.search)
 	mux.HandleFunc("GET /api/info", h.info)
 	mux.HandleFunc("GET /healthz", h.healthz)
-	mux.HandleFunc("GET /readyz", h.readyz)
-	mux.Handle("GET /metrics", promhttp.HandlerFor(cfg.Registry, promhttp.HandlerOpts{}))
 	return secure(page.policy, mux)
 }
 

@@ -3,8 +3,12 @@ package httpapi
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/Aditya-Tripuraneni/trawl/internal/api"
 )
@@ -17,6 +21,17 @@ const statusTimeout = 2 * time.Second
 // bring them back.
 func (h *handler) healthz(w http.ResponseWriter, _ *http.Request) {
 	_, _ = io.WriteString(w, "ok\n")
+}
+
+// NewStatus returns the handler for /metrics and /readyz. It belongs on an address
+// that users cannot reach: the metrics name the hosts of the shards, and /readyz
+// asks every one of them.
+func NewStatus(backend Backend, registry *prometheus.Registry, log *slog.Logger) http.Handler {
+	h := &handler{Config: Config{Backend: backend, Log: log}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /readyz", h.readyz)
+	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
+	return mux
 }
 
 // readyz says whether a search would get a complete answer.

@@ -67,6 +67,7 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - --listen=0.0.0.0:8080
+            - --status-listen=0.0.0.0:8081
             - "--shards=\
               trawl-shard-0-0.trawl-shard-0:9000,trawl-shard-0-1.trawl-shard-0:9000;\
               trawl-shard-1-0.trawl-shard-1:9000,trawl-shard-1-1.trawl-shard-1:9000"
@@ -80,6 +81,7 @@ spec:
             - {name: GOMEMLIMIT, value: 450MiB}
           ports:
             - {name: http, containerPort: 8080}
+            - {name: status, containerPort: 8081} # /metrics and /readyz; see networkpolicy.yaml
           startupProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 1

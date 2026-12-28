@@ -1,7 +1,7 @@
 // Command healthcheck asks one server whether it is healthy and exits with 0 or
 // 1. Container health checks run it, because the images have no shell or curl.
 //
-//	healthcheck http://127.0.0.1:8080/readyz
+//	healthcheck http://127.0.0.1:8081/readyz
 //	healthcheck grpc://127.0.0.1:9000
 package main
 

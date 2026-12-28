@@ -29,6 +29,8 @@ kind: NetworkPolicy
 metadata:
   name: servers-from-namespace
 spec:
+  # Not the status port, whose metrics name the shards. Whatever is to collect
+  # them needs a policy of its own.
   podSelector:
     matchLabels:
       app.kubernetes.io/name: trawl-server

@@ -47,8 +47,9 @@ type Cluster struct {
 	URL      string // of the query server
 	Client   *api.Client
 
-	cfg  ClusterConfig
-	addr string // of the query server
+	cfg        ClusterConfig
+	addr       string // of the query server
+	statusAddr string // of its metrics
 }
 
 // Replica is one shard process, which can be killed and started again on the
@@ -70,13 +71,13 @@ func StartCluster(ctx context.Context, cfg ClusterConfig) (*Cluster, error) {
 	if err := os.MkdirAll(cfg.LogDir, 0o755); err != nil {
 		return nil, err
 	}
-	addrs, err := freeAddresses(len(shards)*cfg.Replicas + 1)
+	addrs, err := freeAddresses(len(shards)*cfg.Replicas + 2)
 	if err != nil {
 		return nil, err
 	}
-	c := &Cluster{cfg: cfg, addr: addrs[0]}
+	c := &Cluster{cfg: cfg, addr: addrs[0], statusAddr: addrs[1]}
 	c.URL = "http://" + c.addr
-	addrs = addrs[1:]
+	addrs = addrs[2:]
 
 	for shard, segment := range shards {
 		var replicas []*Replica
@@ -176,13 +177,13 @@ func (c *Cluster) startServer(ctx context.Context, extra []string) error {
 		}
 		topology = append(topology, strings.Join(addrs, ","))
 	}
-	args := append([]string{"--shards", strings.Join(topology, ";"), "--listen", c.addr}, extra...)
+	args := append([]string{"--shards", strings.Join(topology, ";"), "--listen", c.addr, "--status-listen", c.statusAddr}, extra...)
 	var err error
 	c.Server, err = StartProcess(c.cfg.LogDir, "server", nil, filepath.Join(c.cfg.BinDir, "trawl-server"), args...)
 	if err != nil {
 		return err
 	}
-	return c.Server.waitReady(ctx, startTimeout, func(ctx context.Context) error { return getOK(ctx, c.URL+"/readyz") })
+	return c.Server.waitReady(ctx, startTimeout, func(ctx context.Context) error { return getOK(ctx, "http://"+c.statusAddr+"/readyz") })
 }
 
 // Restart starts a replica that was stopped or killed and waits until it is

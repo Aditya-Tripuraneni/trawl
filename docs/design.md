@@ -108,6 +108,7 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   `keep="$(readlink data/index/current)" && find data/index -mindepth 1 -maxdepth 1 -type d ! -name "$keep" -exec rm -r {} +`
 - It searches one commit per repository, not the history.
 - It has no users, no encryption and no limits per client. A server that strangers can reach needs a proxy in front of it that adds what is missing.
+  Its metrics name the shard hosts, so they are on another address (`--status-listen`), which should not be reachable from outside.
 - A match cannot span lines.
 - It leaves out binary files, files over 8 MiB (unless told otherwise), files with a line over 256 KiB, symbolic links and submodules.
 - It does not page through results. The totals are exact, but an answer lists at most 1,000 files with 1,000 lines each, and about 2 MiB from

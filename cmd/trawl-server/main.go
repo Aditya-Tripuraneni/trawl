@@ -25,6 +25,7 @@ import (
 
 type options struct {
 	listen        string
+	statusListen  string
 	cluster       cluster.Config
 	timeout       time.Duration
 	maxTimeout    time.Duration
@@ -58,6 +59,7 @@ func parseFlags(args []string) (*options, error) {
 	c := &opts.cluster
 	fs := flag.NewFlagSet("trawl-server", flag.ContinueOnError)
 	fs.StringVar(&opts.listen, "listen", "127.0.0.1:8080", "`address` to serve HTTP on; use :8080 to accept connections from other machines")
+	fs.StringVar(&opts.statusListen, "status-listen", "", "another `address` for /metrics and /readyz, which name the shard servers and are not for users; empty for none")
 	fs.Func("shards", "shard servers to search, as `host:port` with \",\" between replicas of a shard and \";\" between shards", func(s string) (err error) {
 		c.Shards, err = cluster.ParseTopology(s)
 		return err
@@ -128,6 +130,25 @@ func run(ctx context.Context, opts *options, log *slog.Logger) (err error) {
 	listener, err := net.Listen("tcp", opts.listen)
 	if err != nil {
 		return err
+	}
+	if opts.statusListen != "" {
+		status := &http.Server{
+			Handler:      httpapi.NewStatus(shards, registry, log),
+			ReadTimeout:  10 * time.Second,
+			WriteTimeout: 10 * time.Second,
+			ErrorLog:     server.ErrorLog,
+		}
+		statusListener, err := net.Listen("tcp", opts.statusListen)
+		if err != nil {
+			return errors.Join(fmt.Errorf("-status-listen: %w", err), listener.Close())
+		}
+		log.Info("serving the status", "url", "http://"+statusListener.Addr().String()+"/metrics")
+		defer status.Close()
+		go func() {
+			if err := status.Serve(statusListener); !errors.Is(err, http.ErrServerClosed) {
+				log.Error("the status is no longer served", "error", err)
+			}
+		}()
 	}
 	log.Info("serving", "url", "http://"+listener.Addr().String(), "shards", len(opts.cluster.Shards))
 	if err := serve(ctx, server, listener, opts.shutdownGrace); err != nil {

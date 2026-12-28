@@ -14,7 +14,7 @@ type Metrics map[string]float64 // by series, such as `name{label="value"}`
 
 // ReadMetrics fetches the metrics of the query server.
 func (c *Cluster) ReadMetrics(ctx context.Context) (Metrics, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/metrics", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+c.statusAddr+"/metrics", nil)
 	if err != nil {
 		return nil, err
 	}
