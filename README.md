@@ -34,6 +34,9 @@ curl 'http://127.0.0.1:8080/api/search?q=kMax%5Cw%2B'
 kill %1 %2   # stops both servers
 ```
 
+If the JSON says `"incomplete": true`, matches may be missing, for example because a shard is down, and `problems` says why. `trawl` then prints a
+warning and exits with status 2, even if it found something.
+
 With Docker, two shards with two replicas each:
 
 ```sh

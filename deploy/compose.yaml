@@ -4,6 +4,9 @@
 #   docker compose -f deploy/compose.yaml up --build --detach
 #   curl 'http://127.0.0.1:8080/api/search?q=kmalloc'
 #
+# "incomplete": true in the answer means that matches may be missing, for example
+# because both replicas of a shard are down; "problems" says why.
+#
 # The index must have been built with --shards 2. To see failover at work:
 #   docker compose -f deploy/compose.yaml kill shard-0-a
 # To stop everything:
