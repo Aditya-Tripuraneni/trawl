@@ -66,7 +66,9 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   second come on top for each shard. A replica that stalls now and then thus costs a search only the usual time twice. If more than 10% of all
   searches stall, there are not enough backups for them. The server then waits longer before it asks another replica, so that the slowest searches get
   the backups, and the others take as long as the stall.
-- **Dead replicas.** A failed request is sent to another replica at once. After repeated failures a replica is left alone for a while.
+- **Dead replicas.** A failed request is sent to another replica at once. After repeated failures a replica is left alone for a while. A
+  replica that hangs gives no errors, because each time a backup answers in its place. It is therefore treated as failed if it has not answered anything
+  for 3 seconds.
 - **Dead shards.** If all replicas of a shard are down, the answer holds what the other shards found and is marked incomplete.
 - **Large and small searches together.** A shard divides each search into parts of about a megabyte. Its threads take turns: about every millisecond,
   or when a slower part ends, they go on with the search that has the fewest parts left, and every fourth time with the oldest one, so that large

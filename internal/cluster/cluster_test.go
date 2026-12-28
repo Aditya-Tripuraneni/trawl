@@ -299,7 +299,7 @@ func TestBackupDelayWithAReplicaThatOftenStalls(t *testing.T) {
 		{"more often than the percentile leaves out", stall, 0.2, 1, 30 * time.Millisecond},
 		{"more often than the budget allows", stall, 0.2, 0.1, noLimit},
 		{"hangs more often than the budget allows", shardtest.Hang, 0.2, 0.1, noLimit},
-		{"always hangs", shardtest.Hang, 1, 0.1, noLimit},
+		{"always hangs", shardtest.Hang, 1, 0.1, 15 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -344,6 +344,38 @@ func TestBackupDelayWithAReplicaThatOftenStalls(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Two replicas that take turns to stand still for a while. Backups hide that, but
+// only as long as neither of them is in cooldown when the other one stops.
+func TestPausesDoNotLeadToACooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const every, pause = 10 * time.Second, 2 * time.Second
+		replica := func(phase time.Duration) shardtest.SearchFunc {
+			begin := time.Now().Add(phase - every)
+			return func(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
+				left := max(pause-time.Since(begin)%every, 0)
+				return shardtest.Delay(left+10*time.Millisecond, shardtest.Answer(answer()))(ctx, req)
+			}
+		}
+		network := shardtest.NewNetwork(t)
+		network.Start("a:1", nil, replica(0))
+		network.Start("b:1", nil, replica(pause+2*time.Second))
+		registry := prometheus.NewRegistry()
+		c := connect(t, network, "a:1,b:1", func(cfg *cluster.Config) { cfg.Metrics = registry })
+		var searches sync.WaitGroup
+		for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			searches.Go(func() {
+				if got, err := c.Search(t.Context(), foo); err != nil || got.Incomplete() {
+					t.Errorf("got %v, %v; want a complete answer", got, err)
+				}
+			})
+			if n := gauge(t, registry, "trawl_replicas_in_cooldown"); n != 0 {
+				t.Fatalf("%v replicas in cooldown", n)
+			}
+		}
+		searches.Wait()
+	})
 }
 
 // A backup to a replica that is known to fail would waste the budget, and its

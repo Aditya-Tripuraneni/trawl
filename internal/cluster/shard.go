@@ -49,6 +49,9 @@ func newShard(index, size int, cfg *Config, m *metrics) *shard {
 	}
 }
 
+// errOutrun is why requests are cancelled when a backup has answered.
+var errOutrun = errors.New("another replica was asked later and answered first")
+
 type reply struct {
 	resp     *trawlv1.SearchResponse
 	err      error
@@ -62,8 +65,8 @@ type reply struct {
 func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
 	var requests sync.WaitGroup
 	defer requests.Wait()
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 
 	var (
 		tried   = make([]bool, len(s.replicas))
@@ -119,6 +122,7 @@ func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 			waiting--
 			if r.err == nil {
 				if r.isBackup {
+					cancel(errOutrun)
 					s.metrics.backupWins.Inc()
 				}
 				if len(failures) == 0 {
@@ -215,6 +219,8 @@ func (s *shard) settle(ctx context.Context, i int, err error, elapsed time.Durat
 	switch {
 	case err == nil, code == codes.InvalidArgument:
 		o = succeeded // refusing a bad query is what a healthy replica does
+	case errors.Is(context.Cause(ctx), errOutrun):
+		o, err = outrun, errOutrun
 	case errors.Is(ctx.Err(), context.Canceled),
 		code == codes.DeadlineExceeded && elapsed < fairChance:
 		o = abandoned

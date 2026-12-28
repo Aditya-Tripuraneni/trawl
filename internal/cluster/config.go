@@ -17,7 +17,9 @@ type Config struct {
 	Shards Topology
 	Backup BackupPolicy
 
-	// After CooldownAfter failures in a row a replica is avoided for Cooldown.
+	// After CooldownAfter failures in a row a replica is avoided for Cooldown. One
+	// that has answered nothing for 3 s, while backups to other replicas did, is
+	// taken to fail.
 	CooldownAfter int
 	Cooldown      time.Duration
 

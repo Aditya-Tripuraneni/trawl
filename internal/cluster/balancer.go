@@ -12,13 +12,28 @@ type outcome int
 const (
 	succeeded outcome = iota
 	failed
-	// abandoned requests ended early for a reason that was not the replica's:
-	// the caller left, or another replica answered first.
+	// outrun requests were still waiting when a backup, sent later, had its
+	// answer. That happens to every replica now and then. But the requests of one
+	// that hangs all end like this, and so nothing else gives it away.
+	outrun
+	// abandoned requests ended early for a reason that was not the replica's, for
+	// example because the caller left.
 	abandoned
 	// refused requests found no room. The replica works, and to avoid it would
 	// only push its share of an overload onto the others.
 	refused
 )
+
+// maxSilence is how long a replica may answer nothing, while others answer in its
+// place, before each further outrun request counts as a failure.
+//
+// It is a time and not a number of requests, because a pause of a fraction of a
+// second is harmless and yet costs a busy replica any number of them. In
+// simulations with two replicas that took turns to stand still for 2 s, a limit
+// of 1 s made things much worse: one was often still in cooldown when the other
+// stopped, and the 95th percentile rose from 20 ms to over a second. With 3 s
+// neither got a cooldown, and one that hung for good always did.
+const maxSilence = 3 * time.Second
 
 // balancer chooses which replica of one shard gets the next request.
 //
@@ -40,6 +55,9 @@ type replicaLoad struct {
 	inFlight  int
 	failures  int // in a row
 	coolUntil time.Time
+	// silentSince is when the first request since the last success was outrun, or
+	// zero if none was.
+	silentSince time.Time
 }
 
 func newBalancer(replicas, maxFailures int, cooldown time.Duration) *balancer {
@@ -113,8 +131,17 @@ func (b *balancer) release(replica int, o outcome) (entered, left bool) {
 	switch o {
 	case succeeded:
 		r.failures = 0
+		r.silentSince = time.Time{}
 	case failed:
 		r.failures++
+	case outrun:
+		now := time.Now()
+		if r.silentSince.IsZero() {
+			r.silentSince = now
+		}
+		if now.Sub(r.silentSince) >= maxSilence {
+			r.failures++
+		}
 	case abandoned, refused:
 		return false, false
 	}

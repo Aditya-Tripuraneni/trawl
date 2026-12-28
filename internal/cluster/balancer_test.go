@@ -85,6 +85,62 @@ func TestBalancerCooldown(t *testing.T) {
 	})
 }
 
+func TestBalancerCooldownOfASilentReplica(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const cooldown = 5 * time.Second
+		b := newBalancer(2, 3, cooldown)
+		onlyFirst := []bool{false, true}
+		request := func(o outcome) (sent bool) {
+			if _, sent = b.acquire(onlyFirst, false); sent {
+				b.release(0, o)
+			}
+			return sent
+		}
+		pause := func() {
+			t.Helper()
+			for range 100 {
+				if !request(outrun) {
+					t.Fatal("cooldown because of a short pause")
+				}
+			}
+		}
+
+		pause()
+		time.Sleep(maxSilence - 1)
+		pause()
+		request(succeeded)
+		time.Sleep(time.Hour) // without traffic, which is no silence
+		pause()
+
+		time.Sleep(maxSilence)
+		for range 3 {
+			request(outrun)
+		}
+		if b.cooling() != 1 {
+			t.Fatal("no cooldown for a replica that has long been silent")
+		}
+
+		// The trial is outrun as well, and must not be followed by another at once.
+		for range 3 {
+			time.Sleep(cooldown)
+			trials := 0
+			for range 100 {
+				if request(outrun) {
+					trials++
+				}
+			}
+			if trials != 1 {
+				t.Errorf("%d trials after a cooldown, want 1", trials)
+			}
+		}
+		time.Sleep(cooldown)
+		request(succeeded)
+		if b.cooling() != 0 {
+			t.Error("still in cooldown after an answer")
+		}
+	})
+}
+
 func TestBalancerCountsOnlyFailuresInARow(t *testing.T) {
 	b := newBalancer(1, 2, time.Minute)
 	for _, o := range []outcome{failed, succeeded, failed, abandoned, succeeded, failed} {
