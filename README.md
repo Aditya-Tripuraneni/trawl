@@ -1,0 +1,81 @@
+# Trawl
+
+Regular-expression search over large codebases. A C++ engine builds and searches the index; Go services read repositories, spread searches over
+shards and replicas, and serve the results.
+
+Trawl returns exactly the lines that a full scan with [RE2](https://github.com/google/re2) would, and keeps doing so when a replica dies.
+
+<!-- RESULTS: filled in from bench/results after the final run -->
+
+## Try it
+
+You need CMake, Ninja, a C++20 compiler, Go, gRPC, RE2, Abseil and GoogleTest. On a Mac:
+
+```sh
+brew install cmake ninja go grpc re2 abseil googletest
+make
+```
+
+Index a repository, then start a shard server and the query server:
+
+```sh
+bin/trawl-ingest --repo trawl=. --shards 1 --out data/index
+bin/trawl-shard --segment data/index/current/shard-000.seg --listen 127.0.0.1:9000 &
+bin/trawl-server --shards 127.0.0.1:9000 --listen 127.0.0.1:8080 &
+```
+
+Search from the command line, or open http://127.0.0.1:8080:
+
+```sh
+bin/trawl 'func \w+Search'
+bin/trawl -i -file '\.cc$' 'posting'
+curl 'http://127.0.0.1:8080/api/search?q=kMax%5Cw%2B'
+```
+
+With Docker, two shards with two replicas each:
+
+```sh
+bin/trawl-ingest --repo trawl=. --shards 2 --out data/index
+TRAWL_INDEX="$PWD/data/index" docker compose -f deploy/compose.yaml up --build
+docker compose -f deploy/compose.yaml kill shard-0-a   # answers stay complete
+```
+
+The first build of the images compiles gRPC, which takes a while. Kubernetes manifests are in [`deploy/k8s`](deploy/k8s).
+
+## How it works
+
+```
+git repositories -> trawl-ingest (Go) -> trawl-index (C++) -> segment files
+                                                                  |
+browser, CLI -> trawl-server (Go) ------ gRPC ------> trawl-shard (C++), N shards x R replicas
+```
+
+- **Index.** Compressed lists say which 32 KiB pieces of text contain each trigram. They live in immutable, checksummed, memory-mapped files.
+- **Planner.** Turns a regular expression into what every match must contain: trigrams for the index, strings and byte sets for SIMD. What it does not
+  understand makes a search slower, never wrong.
+- **Matcher.** Finds candidate lines with NEON or AVX2 and runs RE2 only on those.
+- **Query server.** Asks one replica of each shard, asks a second one if the first is slow, and works around dead ones. An answer that lacks a shard
+  says so.
+
+[`docs/design.md`](docs/design.md) explains the design and what it costs.
+
+## Tests
+
+```sh
+make test         # C++ and Go tests, then a small cluster whose servers are killed under load
+make sanitize     # the C++ tests with address, undefined-behaviour and thread sanitizers
+bench/run.sh      # the comparison with ripgrep and Zoekt
+```
+
+The most important test runs random regular expressions through the engine and through a plain RE2 scan, and compares every line. [`bench/README.md`](bench/README.md)
+describes how the measurements are made and what they do not show.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `engine/` | The C++ engine, index tool and shard server, with tests, fuzzers and benchmarks |
+| `cmd/`, `internal/` | The Go programs: ingester, query server, command line and load generator |
+| `proto/` | The gRPC interface between them |
+| `bench/` | Comparison with other tools, tail latency, failure and stress tests |
+| `deploy/` | Container images, Compose and Kubernetes |
