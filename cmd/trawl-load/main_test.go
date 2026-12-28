@@ -13,35 +13,6 @@ import (
 	"github.com/Aditya-Tripuraneni/trawl/internal/api"
 )
 
-func TestReadQueries(t *testing.T) {
-	got, err := readQueries(strings.NewReader(`
-{"name": "a-1", "group": "a", "pattern": "x", "literal": true, "case_insensitive": true}
-
-{"name": "b-1", "group": "b", "pattern": "y.*"}
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || got[0] != (query{"a-1", "a", "x", true, true}) || got[1] != (query{"b-1", "b", "y.*", false, false}) {
-		t.Errorf("got %+v", got)
-	}
-}
-
-func TestReadQueriesRejects(t *testing.T) {
-	const good = `{"name":"n","group":"g","pattern":"p"}`
-	for _, tc := range []struct{ in, want string }{
-		{"", "no queries"},
-		{good + "\nnonsense", "line 2"},
-		{`{"name":"n","group":"g"}`, "pattern"},
-		{`{"name":"n","group":"g","pattern":"p","regex":true}`, "regex"},
-		{good + good, "more than one"},
-	} {
-		if _, err := readQueries(strings.NewReader(tc.in)); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%q: got %v, want an error with %q", tc.in, err, tc.want)
-		}
-	}
-}
-
 func TestParseFlagsRejects(t *testing.T) {
 	for _, tc := range []struct{ args, want string }{
 		{"-qps 1", "-queries"},

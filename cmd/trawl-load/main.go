@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Aditya-Tripuraneni/trawl/internal/api"
+	"github.com/Aditya-Tripuraneni/trawl/internal/queryfile"
 )
 
 type options struct {
@@ -90,7 +91,7 @@ func parseFlags(args []string) (*options, error) {
 }
 
 func run(ctx context.Context, opts *options, stdout io.Writer) error {
-	queries, err := readQueriesFile(opts.queriesFile)
+	queries, err := queryfile.Load(opts.queriesFile)
 	if err != nil {
 		return err
 	}
@@ -115,6 +116,8 @@ func run(ctx context.Context, opts *options, stdout io.Writer) error {
 	}
 	return nil
 }
+
+type query = queryfile.Query
 
 // searchClient sends queries to the server under test.
 type searchClient struct {

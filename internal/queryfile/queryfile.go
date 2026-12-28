@@ -1,4 +1,6 @@
-package main
+// Package queryfile reads files with one JSON query per line, such as
+// bench/queries.jsonl.
+package queryfile
 
 import (
 	"bufio"
@@ -10,8 +12,8 @@ import (
 	"strings"
 )
 
-// query is one line of the queries file.
-type query struct {
+// Query is one line of the file.
+type Query struct {
 	Name            string `json:"name"`
 	Group           string `json:"group"`
 	Pattern         string `json:"pattern"`
@@ -19,23 +21,24 @@ type query struct {
 	CaseInsensitive bool   `json:"case_insensitive"`
 }
 
-func readQueriesFile(path string) ([]query, error) {
+// Load reads the file at path.
+func Load(path string) ([]Query, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	queries, err := readQueries(f)
+	queries, err := Read(f)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return queries, nil
 }
 
-// readQueries is strict: a misspelled field would otherwise quietly measure
+// Read is strict: a misspelled field would otherwise quietly measure
 // something else than intended.
-func readQueries(r io.Reader) ([]query, error) {
-	var queries []query
+func Read(r io.Reader) ([]Query, error) {
+	var queries []Query
 	lines := bufio.NewScanner(r)
 	for n := 1; lines.Scan(); n++ {
 		if strings.TrimSpace(lines.Text()) == "" {
@@ -43,7 +46,7 @@ func readQueries(r io.Reader) ([]query, error) {
 		}
 		d := json.NewDecoder(strings.NewReader(lines.Text()))
 		d.DisallowUnknownFields()
-		var q query
+		var q Query
 		if err := d.Decode(&q); err != nil {
 			return nil, fmt.Errorf("line %d: %w", n, err)
 		}

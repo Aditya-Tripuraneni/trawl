@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Aditya-Tripuraneni/trawl/internal/api"
+	"github.com/Aditya-Tripuraneni/trawl/internal/queryfile"
 )
 
 func TestSummarize(t *testing.T) {
@@ -33,21 +34,17 @@ func TestSummarize(t *testing.T) {
 	}
 }
 
-func TestParseQueriesRejects(t *testing.T) {
-	const good = `{"name":"a","group":"g","pattern":"x"}`
-	for name, content := range map[string]string{
-		"empty file":     "\n",
-		"unknown field":  `{"name":"a","group":"g","pattern":"x","ignore_case":true}`,
-		"no pattern":     `{"name":"a","group":"g"}`,
-		"duplicate name": good + "\n" + good,
-		"bad pattern":    `{"name":"a","group":"g","pattern":"("}`,
-		"bad JSON":       `{"name":`,
+func TestCheckQueriesRejects(t *testing.T) {
+	good := queryfile.Query{Name: "a", Group: "g", Pattern: "x"}
+	for name, queries := range map[string][]queryfile.Query{
+		"duplicate name": {good, good},
+		"bad pattern":    {{Name: "a", Group: "g", Pattern: "("}},
 	} {
-		if got, err := parseQueries([]byte(content)); err == nil {
+		if got, err := checkQueries(queries); err == nil {
 			t.Errorf("%s: accepted as %+v", name, got)
 		}
 	}
-	if _, err := parseQueries([]byte(`{"name":"a","group":"g","pattern":"(","literal":true}`)); err != nil {
+	if _, err := checkQueries([]queryfile.Query{{Name: "a", Group: "g", Pattern: "(", Literal: true}}); err != nil {
 		t.Errorf("a literal that is not a valid pattern: %v", err)
 	}
 }

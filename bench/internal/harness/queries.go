@@ -1,26 +1,16 @@
 package harness
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 
 	"github.com/Aditya-Tripuraneni/trawl/internal/api"
+	"github.com/Aditya-Tripuraneni/trawl/internal/queryfile"
 )
 
-// Query is one line of queries.jsonl.
-type Query struct {
-	Name            string `json:"name"`
-	Group           string `json:"group"`
-	Pattern         string `json:"pattern"`
-	Literal         bool   `json:"literal"`
-	CaseInsensitive bool   `json:"case_insensitive"`
-}
+// Query is one line of a query file.
+type Query queryfile.Query
 
 // API returns q as the query server takes it.
 func (q Query) API(maxFiles, maxLines int) api.Query {
@@ -42,50 +32,32 @@ func (q Query) Regexp() (*regexp.Regexp, error) {
 	return regexp.Compile(pattern)
 }
 
-// LoadQueries reads a query set and checks that every query is usable.
+// LoadQueries reads a query file and checks that every query is usable.
 func LoadQueries(path string) ([]Query, error) {
-	content, err := os.ReadFile(path)
+	loaded, err := queryfile.Load(path)
 	if err != nil {
 		return nil, err
 	}
-	queries, err := parseQueries(content)
+	queries, err := checkQueries(loaded)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return queries, nil
 }
 
-func parseQueries(content []byte) ([]Query, error) {
+func checkQueries(loaded []queryfile.Query) ([]Query, error) {
 	var queries []Query
 	names := map[string]bool{}
-	scanner := bufio.NewScanner(bytes.NewReader(content))
-	for line := 1; scanner.Scan(); line++ {
-		if len(bytes.TrimSpace(scanner.Bytes())) == 0 {
-			continue
-		}
-		var q Query
-		decoder := json.NewDecoder(bytes.NewReader(scanner.Bytes()))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&q); err != nil {
-			return nil, fmt.Errorf("line %d: %w", line, err)
-		}
-		if q.Name == "" || q.Group == "" || q.Pattern == "" {
-			return nil, fmt.Errorf("line %d: name, group and pattern must be set", line)
-		}
+	for _, l := range loaded {
+		q := Query(l)
 		if names[q.Name] {
-			return nil, fmt.Errorf("line %d: a second query named %q", line, q.Name)
+			return nil, fmt.Errorf("a second query named %q", q.Name)
 		}
 		names[q.Name] = true
 		if _, err := q.Regexp(); err != nil {
-			return nil, fmt.Errorf("line %d: %w", line, err)
+			return nil, fmt.Errorf("query %s: %w", q.Name, err)
 		}
 		queries = append(queries, q)
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, err
-	}
-	if len(queries) == 0 {
-		return nil, errors.New("no queries")
 	}
 	return queries, nil
 }
