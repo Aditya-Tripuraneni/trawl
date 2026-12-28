@@ -96,11 +96,7 @@ spec:
               generation="$(cat /index/CURRENT)"
               file="$(printf 'shard-%03d.seg' "$SHARD")"
               echo "copying $generation/$file"
-              # The server takes the generation's name from the directory.
-              rm -rf /segment/*
-              mkdir "/segment/$generation"
-              cp "/index/$generation/$file" "/segment/$generation/segment.seg"
-              ln -s "$generation" /segment/current
+              cp "/index/$generation/$file" /segment/segment.seg
           env:
             - name: SHARD
               valueFrom:
@@ -124,7 +120,7 @@ spec:
           # By default there is a worker per core of the node, however few of them
           # the container may use. The workers also bound the CPU time taken, so
           # there is no CPU limit, which would stall searches in between.
-          args: [--segment, /segment/current/segment.seg, --listen, "0.0.0.0:9000", --workers, "2"]
+          args: [--segment, /segment/segment.seg, --listen, "0.0.0.0:9000", --workers, "2"]
           ports:
             - {name: grpc, containerPort: 9000}
           lifecycle:

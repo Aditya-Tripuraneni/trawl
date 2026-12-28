@@ -65,6 +65,6 @@ Deleting both `trawl-shard-0-0` and `trawl-shard-0-1` must give answers marked i
 
 - `e2` machines share their cores with other customers, so latencies vary between runs. For numbers worth publishing, use for example
   `MACHINE_TYPE=n2-standard-2` and say so.
-- The images are built for `linux/amd64`. Searches are faster on processors with AVX2. For Arm nodes, build on an Arm machine.
+- The images are built for `linux/amd64`. They use AVX2 where the processor has it and run without it elsewhere. For Arm nodes, build on an Arm machine.
 - A new index: change `repos` in `deploy/k8s/base/kustomization.yaml`, commit, `kubectl -n trawl delete job trawl-ingest`, run `up.sh`,
   and restart the shards as above.
