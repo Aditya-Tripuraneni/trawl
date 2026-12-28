@@ -32,6 +32,9 @@ class Shard {
   }
   ~Shard() { server_->Shutdown(); }
 
+  // As SIGTERM does: ends the calls that take longer than `drain`.
+  void Stop(std::chrono::milliseconds drain) { server_->Shutdown(std::chrono::system_clock::now() + drain); }
+
   v1::ShardService::Stub& stub() { return *stub_; }
   ShardServiceImpl& service() { return service_; }
 
@@ -147,6 +150,42 @@ TEST_F(ShardServiceTest, CancellationFreesTheWorker) {
     EXPECT_EQ(status.error_code(), grpc::StatusCode::DEADLINE_EXCEEDED);
   }
   shard.reset();  // waits for the worker
+  EXPECT_LT(std::chrono::steady_clock::now() - start, 5s);
+}
+
+// Whether a line matches takes RE2 milliseconds here, but before it finds each
+// "a" to highlight, it follows the other branch to the end of the line. For the
+// ten lines that takes some twenty seconds.
+std::vector<Doc> SlowToShow() {
+  std::string text;
+  for (int i = 0; i < 10; ++i) text += std::string(1000, 'a') + "\n";
+  return {{"r", "p", text}};
+}
+constexpr char kSlowToShow[] = "(?:(?:(?:.)?){1000})*Z|a";
+
+TEST_F(ShardServiceTest, CancellationFreesTheWorkerWhileItShowsMatches) {
+  std::optional<Shard> shard(std::in_place, Build("g", SlowToShow()), ShardOptions{.workers = 1});
+  grpc::ClientContext context;
+  context.set_deadline(std::chrono::system_clock::now() + 1s);
+  v1::SearchResponse response;
+  const auto status = shard->stub().Search(&context, Request(kSlowToShow), &response);
+  EXPECT_EQ(status.error_code(), grpc::StatusCode::DEADLINE_EXCEEDED);
+  const auto start = std::chrono::steady_clock::now();
+  shard.reset();  // waits for the worker
+  EXPECT_LT(std::chrono::steady_clock::now() - start, 5s);
+}
+
+TEST_F(ShardServiceTest, ShutsDownInTimeWhileItShowsMatches) {
+  std::optional<Shard> shard(std::in_place, Build("g", SlowToShow()), ShardOptions{.workers = 1});
+  std::thread client([&] {
+    v1::SearchResponse response;
+    EXPECT_FALSE(shard->Search(Request(kSlowToShow), &response).ok());
+  });
+  std::this_thread::sleep_for(1s);
+  const auto start = std::chrono::steady_clock::now();
+  shard->Stop(100ms);
+  client.join();
+  shard.reset();
   EXPECT_LT(std::chrono::steady_clock::now() - start, 5s);
 }
 

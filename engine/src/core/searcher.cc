@@ -21,9 +21,6 @@ namespace {
 
 // How much one thread takes on at a time. Small searches are a single part.
 constexpr size_t kChunksPerPart = 128;
-// How often to ask whether the search was cancelled. The answer may be behind a
-// lock that all threads of a search contend for, unlike the time.
-constexpr size_t kChunksPerCancelCheck = 16;
 
 absl::StatusOr<std::unique_ptr<RE2>> CompileFilter(std::string_view name, const std::string& pattern) {
   if (pattern.empty()) return nullptr;
@@ -141,19 +138,18 @@ class Searcher final : public PreparedSearch {
 
   bool SearchPart(size_t i) override {
     // A filter may leave nothing to search, so the loop below might never ask.
-    if (ShouldStop(0)) return false;
+    if (ShouldStop()) return false;
     Worker worker = TakeWorker();
-    const bool go_on = SearchPart(parts_[i], worker);
+    const bool go_on = SearchChunks(parts_[i], worker);
     const std::lock_guard lock(mutex_);
     idle_workers_.push_back(std::move(worker));
     return go_on;
   }
 
   absl::StatusOr<SearchResult> Finish() override {
+    if (!was_cancelled_) Render(TakeBestHits());
     if (was_cancelled_) return absl::CancelledError("the search was cancelled");
-    result_.incomplete = out_of_time_;
-    std::vector<Hit> best = TakeBestHits();
-    if (auto s = Render(best); !s.ok()) return s;
+    result_.incomplete |= out_of_time_;
     return std::move(result_);
   }
 
@@ -224,8 +220,7 @@ class Searcher final : public PreparedSearch {
   }
 
   // Returns false if the search should stop. What was found until then counts.
-  bool SearchPart(Part& part, Worker& worker) {
-    size_t searched = 0;
+  bool SearchChunks(Part& part, Worker& worker) {
     for (size_t i = part.begin; i < part.end;) {
       const uint32_t id = DocOf(i);
       const DocView doc = segment_.doc(id);
@@ -235,10 +230,9 @@ class Searcher final : public PreparedSearch {
 
       Hit hit{.doc = id, .lines = 0, .score = 0, .first_chunk = begin, .last_chunk = i};
       Ranker ranker(*worker.matcher);
-      bool stopped = false;
       size_t c = begin;
       // Asked before every chunk, since RE2 can need milliseconds for just one.
-      for (; c < i && !(stopped = ShouldStop(++searched)); ++c) {
+      for (; c < i && !ShouldStop(); ++c) {
         const std::string_view text = TextOf(c);
         ++part.chunks_scanned;
         part.bytes_scanned += text.size();
@@ -249,7 +243,7 @@ class Searcher final : public PreparedSearch {
               ranker.See(text.substr(line, end - line));
               return true;
             },
-            [&] { return stopped = ShouldStop(0); });
+            [&] { return ShouldStop(); });
       }
       if (c > begin) ++part.files_scanned;
       if (hit.lines > 0) {
@@ -257,20 +251,22 @@ class Searcher final : public PreparedSearch {
         part.lines_matched += hit.lines;
         part.hits.push_back(hit);
       }
-      if (stopped) return false;
+      if (stopped()) return false;
     }
     return true;
   }
 
-  bool IsLate() const { return options_.stop_at && std::chrono::steady_clock::now() >= *options_.stop_at; }
-
-  // `searched` is how many chunks this thread has searched since it last began a
-  // part.
-  bool ShouldStop(size_t searched) {
-    if (searched % kChunksPerCancelCheck == 0 && cancelled_ && cancelled_()) was_cancelled_ = true;
-    if (IsLate()) out_of_time_ = true;
-    return was_cancelled_ || out_of_time_;
+  // Whether to stop, because nobody waits for the answer any more or because the
+  // time is over. This is the only place that finds out, for searching and for
+  // showing what was found, so whatever can take long has to ask here. Once it
+  // has returned true, something is missing from the answer.
+  bool ShouldStop() {
+    if (stopped()) return true;
+    if (cancelled_ && cancelled_()) was_cancelled_ = true;
+    if (options_.stop_at && std::chrono::steady_clock::now() >= *options_.stop_at) out_of_time_ = true;
+    return stopped();
   }
+  bool stopped() const { return was_cancelled_ || out_of_time_; }
 
   // Adds up the totals and returns the files to show, best first.
   std::vector<Hit> TakeBestHits() {
@@ -298,25 +294,18 @@ class Searcher final : public PreparedSearch {
     return hits;
   }
 
-  absl::Status Render(const std::vector<Hit>& hits) {
+  void Render(const std::vector<Hit>& hits) {
     result_.files.reserve(hits.size());
     size_t rendered = 0;
     for (const Hit& hit : hits) {
-      if (cancelled_ && cancelled_()) return absl::CancelledError("the search was cancelled");
-      // Out of time or space, a file is still worth naming.
-      const bool late = !result_.files.empty() && MustHurry();
-      const bool with_lines = !late && rendered < kMaxRenderedBytes;
+      // Out of time or space, a file is still worth naming, and the first one is
+      // worth a few lines.
+      const bool in_time = !ShouldStop() || result_.files.empty();
+      if (was_cancelled_) return;
+      const bool with_lines = in_time && rendered < kMaxRenderedBytes;
       result_.files.push_back(RenderFile(hit, with_lines ? options_.max_lines_per_file : 0));
       rendered += RenderedBytes(result_.files.back());
     }
-    return absl::OkStatus();
-  }
-
-  // Whether the time is over, in which case something will not be shown.
-  bool MustHurry() {
-    const bool late = IsLate();
-    result_.incomplete |= late;
-    return late;
   }
 
   // Once the time is over, returns no more than the first lines, without ranges,
@@ -330,9 +319,8 @@ class Searcher final : public PreparedSearch {
                   .matching_lines = hit.lines,
                   .score = hit.score,
                   .lines = {}};
-    bool stopped = false;
-    for (size_t i = hit.first_chunk; i < hit.last_chunk && out.lines.size() < max_lines && !stopped; ++i) {
-      if (!out.lines.empty() && MustHurry()) break;
+    for (size_t i = hit.first_chunk; i < hit.last_chunk && out.lines.size() < max_lines; ++i) {
+      if (i > hit.first_chunk && ShouldStop()) break;
       const std::string_view text = TextOf(i);
       uint32_t number = segment_.chunk(chunks_[i]).first_line;
       size_t counted_to = 0;
@@ -342,9 +330,9 @@ class Searcher final : public PreparedSearch {
             number += static_cast<uint32_t>(std::count(text.begin() + counted_to, text.begin() + begin, '\n'));
             counted_to = begin;
             out.lines.push_back(RenderLine(text.substr(begin, end - begin), number));
-            return out.lines.size() < max_lines;
+            return out.lines.size() < max_lines && !was_cancelled_;
           },
-          [&] { return stopped = MustHurry(); });
+          [&] { return ShouldStop(); });
     }
     return out;
   }
@@ -360,7 +348,7 @@ class Searcher final : public PreparedSearch {
     const std::string_view searched = line.substr(0, 2 * kMaxLineBytes);
     for (size_t from = 0; out.ranges.size() < kMaxRangesPerLine;) {
       // Asked every time, since finding one match can take RE2 milliseconds.
-      if (MustHurry()) break;
+      if (ShouldStop()) break;
       const auto r = matcher_->FindInLine(searched, from);
       if (!r || r->begin >= cut) break;
       if (r->begin == r->end) {

@@ -84,30 +84,43 @@ grpc::Status ToGrpc(const absl::Status& status) {
   return {static_cast<grpc::StatusCode>(status.code()), std::string(status.message())};
 }
 
+// A call that is being answered. gRPC says here when nobody waits for the answer
+// any more: the caller has cancelled or gone, its deadline has passed, or the
+// server is shutting down. The context knows that too, but takes a lock to say
+// it, and all threads of a search ask before every chunk.
+class SearchCall final : public grpc::ServerUnaryReactor {
+ public:
+  bool cancelled() const { return cancelled_; }
+
+ private:
+  void OnCancel() override { cancelled_ = true; }
+  void OnDone() override { delete this; }
+
+  std::atomic<bool> cancelled_ = false;
+};
+
 // One search, which answers the caller at the end.
 class SearchJob final : public Job {
  public:
-  // `reactor` is how gRPC learns that the response is complete. The pointers
-  // are valid until then.
+  // The pointers are valid until call->Finish().
   SearchJob(std::shared_ptr<const Segment> segment, std::chrono::milliseconds delay, const v1::SearchRequest& request,
-            const grpc::CallbackServerContext* context, v1::SearchResponse* response, grpc::ServerUnaryReactor* reactor)
+            v1::SearchResponse* response, SearchCall* call)
       : segment_(std::move(segment)),
         delay_(delay),
         options_(ToOptions(request, Clock::now())),
-        context_(context),
         response_(response),
-        reactor_(reactor) {}
+        call_(call) {}
 
   size_t Start() override {
     Delay();
     // The caller may have given up, or found an answer elsewhere, in the
     // meantime.
-    if (context_->IsCancelled()) {
+    if (call_->cancelled()) {
       status_ = grpc::Status::CANCELLED;
       return 0;
     }
     const auto start = Clock::now();
-    auto search = Prepare(*segment_, options_, [this] { return context_->IsCancelled(); });
+    auto search = Prepare(*segment_, options_, [this] { return call_->cancelled(); });
     if (!search.ok()) {
       status_ = ToGrpc(search.status());
       return 0;
@@ -126,18 +139,18 @@ class SearchJob final : public Job {
 
   void Finish() override {
     if (search_) status_ = Answer();
-    reactor_->Finish(status_);
+    call_->Finish(status_);
   }
 
   bool Stopped() const override {
-    return context_->IsCancelled() || (options_.stop_at && Clock::now() >= *options_.stop_at);
+    return call_->cancelled() || (options_.stop_at && Clock::now() >= *options_.stop_at);
   }
 
  private:
   void Delay() const {
     // In small steps, so that a cancelled search frees its thread.
     const auto until = Clock::now() + delay_;
-    while (Clock::now() < until && !context_->IsCancelled()) {
+    while (Clock::now() < until && !call_->cancelled()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
   }
@@ -159,9 +172,8 @@ class SearchJob final : public Job {
   const std::shared_ptr<const Segment> segment_;
   const std::chrono::milliseconds delay_;
   const SearchOptions options_;
-  const grpc::CallbackServerContext* const context_;
   v1::SearchResponse* const response_;
-  grpc::ServerUnaryReactor* const reactor_;
+  SearchCall* const call_;
   std::unique_ptr<PreparedSearch> search_;
   std::atomic<Clock::rep> time_spent_ = 0;  // by all threads together
   grpc::Status status_;
@@ -187,13 +199,13 @@ std::shared_ptr<const Segment> ShardServiceImpl::Current() const {
   return current_;
 }
 
-grpc::ServerUnaryReactor* ShardServiceImpl::Search(grpc::CallbackServerContext* context,
-                                                   const v1::SearchRequest* request, v1::SearchResponse* response) {
-  grpc::ServerUnaryReactor* reactor = context->DefaultReactor();
+grpc::ServerUnaryReactor* ShardServiceImpl::Search(grpc::CallbackServerContext*, const v1::SearchRequest* request,
+                                                   v1::SearchResponse* response) {
+  auto* const call = new SearchCall;  // deletes itself
   const bool accepted =
-      pool_.TrySubmit(std::make_unique<SearchJob>(Current(), PickDelay(), *request, context, response, reactor));
-  if (!accepted) reactor->Finish({grpc::StatusCode::RESOURCE_EXHAUSTED, "too many searches are waiting"});
-  return reactor;
+      pool_.TrySubmit(std::make_unique<SearchJob>(Current(), PickDelay(), *request, response, call));
+  if (!accepted) call->Finish({grpc::StatusCode::RESOURCE_EXHAUSTED, "too many searches are waiting"});
+  return call;
 }
 
 // How long to hold up the next search.

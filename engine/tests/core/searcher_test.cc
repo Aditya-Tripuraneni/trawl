@@ -477,15 +477,16 @@ TEST(Searcher, KeepsTheTimeLimitWithinALongLine) {
   SearchOptions o = Everything("Q.{900}Z");
   EXPECT_GT(Search(*segment, o)->work.regex_calls, 10u);
 
-  // Asked before the part, and then after each piece of the line.
+  // Asked before the part, before its only chunk, and then after each piece of
+  // the line.
   int asked = 0;
-  EXPECT_EQ(Search(*segment, o, [&] { return ++asked == 3; }).status().code(), absl::StatusCode::kCancelled);
-  EXPECT_EQ(asked, 3);
+  EXPECT_EQ(Search(*segment, o, [&] { return ++asked == 4; }).status().code(), absl::StatusCode::kCancelled);
+  EXPECT_EQ(asked, 4);
 
   o.stop_at = std::chrono::steady_clock::now() + std::chrono::seconds(1);
   asked = 0;
   const auto late = Search(*segment, o, [&] {
-    if (++asked == 3) std::this_thread::sleep_until(*o.stop_at);
+    if (++asked == 4) std::this_thread::sleep_until(*o.stop_at);
     return false;
   });
   ASSERT_TRUE(late.ok());
@@ -538,15 +539,33 @@ TEST(Searcher, ShowsAFileFromItsFirstMatchOn) {
   EXPECT_LT(shown - searched, (searched - begun) / 4);
 }
 
+// Finding all matches of a line can take RE2 far longer than finding out that
+// there is one, so a search can be cancelled at any of them.
+TEST(Searcher, NoticesCancellationWhileShowingMatches) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "p", "foo foo foo\nfoo foo foo\n"}, {"r", "q", "foo\n"}});
+  for (const int last : {1, 2, 3, 6, 9}) {
+    bool searched = false;
+    int asked = 0;
+    const auto search = Prepare(*segment, Everything("foo"), [&] { return searched && ++asked == last; });
+    ASSERT_TRUE(search.ok());
+    ASSERT_EQ((*search)->parts(), 1u);
+    ASSERT_TRUE((*search)->SearchPart(0));
+    searched = true;
+    EXPECT_EQ((*search)->Finish().status().code(), absl::StatusCode::kCancelled) << last;
+    EXPECT_EQ(asked, last) << "goes on after it was cancelled";
+  }
+}
+
 TEST(Searcher, KeepsWhatItFoundInAFileBeforeTheTimeRanOut) {
   TempDir dir;
   auto segment = BuildAndOpen(dir, {{"r", "p", "a needle\n" + SlowText(1 << 20)}});
   SearchOptions o = Everything("needle|" + std::string(kSlowPattern));
   o.stop_at = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-  // Lets the time run out after the first chunks of the file.
+  // Lets the time run out after the first chunk of the file.
   int asked = 0;
   const auto r = Search(*segment, o, [&] {
-    if (++asked == 2) std::this_thread::sleep_until(*o.stop_at);
+    if (++asked == 3) std::this_thread::sleep_until(*o.stop_at);
     return false;
   });
   ASSERT_TRUE(r.ok());

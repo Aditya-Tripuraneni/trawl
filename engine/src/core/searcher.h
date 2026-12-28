@@ -106,8 +106,9 @@ class PreparedSearch {
 };
 
 // Returns INVALID_ARGUMENT for a bad pattern. The segment has to outlive the
-// search. `cancelled` is asked often, and by every thread that takes part.
-// Once it returns true, Finish() returns CANCELLED.
+// search. `cancelled` is asked before every chunk and every range, by all threads
+// that take part, so it should take no lock. Once it returns true, it is not
+// asked again, and Finish() returns CANCELLED.
 absl::StatusOr<std::unique_ptr<PreparedSearch>> Prepare(const Segment& segment, const SearchOptions& options,
                                                         std::function<bool()> cancelled = {});
 
