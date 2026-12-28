@@ -120,7 +120,7 @@ func run(ctx context.Context, opts *options, log *slog.Logger) (err error) {
 			MaxLarge:       maxLarge(len(opts.cluster.Shards)),
 		}),
 		ReadTimeout:    10 * time.Second,                 // there are no request bodies to wait for
-		WriteTimeout:   opts.maxTimeout + 15*time.Second, // the search, then sending the answer
+		WriteTimeout:   opts.maxTimeout + 15*time.Second, // more than any search; sending its answer has its own limit
 		IdleTimeout:    2 * time.Minute,
 		MaxHeaderBytes: 64 << 10, // fits the longest pattern and filters, percent-encoded
 		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelWarn),

@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,18 +18,6 @@ import (
 // It is the protocol's own cap.
 const maxLimit = 1000
 
-// ordinaryLines is how many lines a search can ask for, files times lines per
-// file, without counting as large. The page and the command line ask for 500.
-const ordinaryLines = 1000
-
-// largeWait is how long a large search waits for others of its kind to end.
-const largeWait = time.Second
-
-var (
-	errNoRoom         = errors.New("too many searches are running")
-	errNoRoomForLarge = errors.New("too many searches with large answers are running")
-)
-
 func (h *handler) search(w http.ResponseWriter, r *http.Request) {
 	req, timeout, err := h.parseSearch(r.URL.RawQuery)
 	if err != nil {
@@ -43,12 +30,12 @@ func (h *handler) search(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
-	leave, err := h.enter(ctx, req)
+	place, err := h.room.enter(ctx, req)
 	if err != nil {
 		h.searchFailed(w, err)
 		return
 	}
-	defer leave() // once the answer is sent, as it takes up memory until then
+	defer place.leave()
 	start := time.Now()
 	result, err := h.Backend.Search(ctx, req)
 	elapsed := time.Since(start)
@@ -64,39 +51,12 @@ func (h *handler) search(w http.ResponseWriter, r *http.Request) {
 	}
 	h.metrics.searches.WithLabelValues(outcome).Inc()
 	h.metrics.latency.Observe(elapsed.Seconds())
-	h.writeJSON(w, http.StatusOK, toResponse(result, elapsed))
-}
-
-// enter makes sure that there is room for a search. The caller must call leave
-// when the search is over.
-func (h *handler) enter(ctx context.Context, req *trawlv1.SearchRequest) (leave func(), err error) {
-	leaveLarge := func() {}
-	if isLarge(req) {
-		// Waits here first, so that it does not take the place of another search.
-		select {
-		case h.large <- struct{}{}:
-			leaveLarge = func() { <-h.large }
-		case <-time.After(largeWait):
-			return nil, errNoRoomForLarge
-		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return nil, errNoRoomForLarge // it has not even begun
-			}
-			return nil, ctx.Err()
-		}
+	body, ok := h.encode(w, toResponse(result, elapsed))
+	if !ok {
+		return
 	}
-	select {
-	case h.slots <- struct{}{}:
-		return func() { <-h.slots; leaveLarge() }, nil
-	default:
-		leaveLarge()
-		return nil, errNoRoom
-	}
-}
-
-func isLarge(req *trawlv1.SearchRequest) bool {
-	// Zero stands for the protocol's defaults.
-	return cmp.Or(req.MaxFiles, 50)*cmp.Or(req.MaxLinesPerFile, 10) > ordinaryLines
+	place.sending(len(body))
+	h.send(w, http.StatusOK, body)
 }
 
 // searchFailed answers a search that has no result. What the shards cause is

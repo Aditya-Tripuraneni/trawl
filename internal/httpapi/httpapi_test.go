@@ -36,6 +36,24 @@ type site struct {
 // test wants to be down.
 func newSite(t *testing.T, network *shardtest.Network, shards string, options ...func(*httpapi.Config)) *site {
 	t.Helper()
+	c, registry := newCluster(t, network, shards)
+	cfg := httpapi.Config{
+		Backend:        c,
+		Registry:       registry,
+		DefaultTimeout: 10 * time.Second,
+		MaxTimeout:     30 * time.Second,
+		MaxConcurrent:  10,
+		MaxLarge:       2,
+	}
+	for _, option := range options {
+		option(&cfg)
+	}
+	server := httptest.NewTestServer(t, httpapi.New(cfg))
+	return &site{t: t, client: server.Client()}
+}
+
+func newCluster(t *testing.T, network *shardtest.Network, shards string) (*cluster.Cluster, *prometheus.Registry) {
+	t.Helper()
 	topology, err := cluster.ParseTopology(shards)
 	if err != nil {
 		t.Fatal(err)
@@ -50,19 +68,7 @@ func newSite(t *testing.T, network *shardtest.Network, shards string, options ..
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	cfg := httpapi.Config{
-		Backend:        c,
-		Registry:       registry,
-		DefaultTimeout: 10 * time.Second,
-		MaxTimeout:     30 * time.Second,
-		MaxConcurrent:  10,
-		MaxLarge:       2,
-	}
-	for _, option := range options {
-		option(&cfg)
-	}
-	server := httptest.NewTestServer(t, httpapi.New(cfg))
-	return &site{t: t, client: server.Client()}
+	return c, registry
 }
 
 func (s *site) get(path string) (status int, header http.Header, body []byte) {
