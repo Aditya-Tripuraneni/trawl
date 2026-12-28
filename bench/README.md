@@ -116,6 +116,9 @@ experimental. In Zoekt a negated class such as `[^)]` also matches a line break,
   can help. Trawl sends one when a shard takes longer than 95% of its recent searches did, and half of a shard's searches go to the slow replica. If
   more than a tenth of those were held up, that limit would itself become the delay. So `tail` shows what backups do about a replica with hiccups, not
   about one that is slow most of the time.
+- In `tail`, 16 replicas, the query server and the load generator share one machine. Each replica has one thread. With two, the parts of one search
+  could need more cores than there are, and in some runs the load generator then sent 1% of the searches more than 4 ms late. That was the only reason
+  for the choice.
 - The engine looks for the rarest bytes of a pattern first. Which bytes are rare it takes from a fixed table, made from samples of Linux, Go,
   Kubernetes and CPython, which are also searched here. The table affects the speed, never the results.
 - A laptop slows down when it gets hot. The random order spreads that over all three tools, but does not remove it.
