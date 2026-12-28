@@ -3,13 +3,17 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "absl/crc/crc32c.h"
 #include "core/builder.h"
 #include "core/segment.h"
 #include "gtest/gtest.h"
@@ -63,6 +67,20 @@ inline std::string ReadFile(const std::string& path) {
 
 inline void WriteFile(const std::string& path, const std::string& bytes) {
   std::ofstream(path, std::ios::binary) << bytes;
+}
+
+// Corrects the checksums of a segment that was changed, so that it looks as if a
+// buggy builder had written it.
+inline void FixChecksums(std::string* bytes) {
+  SegmentHeader header;
+  std::memcpy(&header, bytes->data(), sizeof(header));
+  const auto checksum = [&](uint64_t offset, uint64_t length) {
+    return static_cast<uint32_t>(absl::ComputeCrc32c(std::string_view(*bytes).substr(offset, length)));
+  };
+  for (SectionEntry& s : header.sections) s.crc = checksum(s.offset, PadTo8(s.length));
+  std::memcpy(bytes->data(), &header, sizeof(header));
+  header.header_crc = checksum(0, offsetof(SegmentHeader, header_crc));
+  std::memcpy(bytes->data(), &header, sizeof(header));
 }
 
 }  // namespace trawl::testing

@@ -7,7 +7,7 @@
 #include <random>
 #include <set>
 
-#include "absl/crc/crc32c.h"
+#include "absl/status/status.h"
 #include "core/trigram.h"
 #include "test_util.h"
 
@@ -189,26 +189,33 @@ TEST(Segment, RejectsEveryByteFlip) {
   }
 }
 
-// Files with correct checksums but wrong chunks, as a buggy builder might write.
+// Opens a segment whose section `id`, seen as records of type T, was changed and
+// given the right checksums, as a buggy builder might write it.
+template <typename T>
+absl::Status OpenChanged(const std::string& good, SectionId id, const std::function<void(T*)>& change) {
+  TempDir dir;
+  std::string bytes = good;
+  SegmentHeader header;
+  std::memcpy(&header, bytes.data(), sizeof(header));
+  change(reinterpret_cast<T*>(bytes.data() + header.sections[id].offset));
+  testing::FixChecksums(&bytes);
+  testing::WriteFile(dir.file("changed.seg"), bytes);
+  return Segment::Open(dir.file("changed.seg")).status();
+}
+
+std::string BuildBytes(const std::vector<Doc>& docs) {
+  TempDir dir;
+  testing::Build(dir.file("a.seg"), docs);
+  return testing::ReadFile(dir.file("a.seg"));
+}
+
 // Text that no chunk covers would be left out of every search without a word.
 TEST(Segment, RefusesChunksThatDoNotCoverTheirFiles) {
-  TempDir dir;
   const std::string line(kChunkBytes / 2, 'x');
-  testing::Build(dir.file("a.seg"), {{"r", "two chunks", line + "\n" + line + "\n"}, {"r", "empty", ""}, {"r", "c", "abc\n"}});
-  const std::string good = testing::ReadFile(dir.file("a.seg"));
+  const std::string good =
+      BuildBytes({{"r", "two chunks", line + "\n" + line + "\n"}, {"r", "empty", ""}, {"r", "c", "abc\n"}});
   const auto open_with = [&](const std::function<void(ChunkRecord*)>& change) {
-    std::string bytes = good;
-    auto* header = reinterpret_cast<SegmentHeader*>(bytes.data());
-    SectionEntry& chunks = header->sections[kChunks];
-    EXPECT_EQ(chunks.length, 4 * sizeof(ChunkRecord));
-    change(reinterpret_cast<ChunkRecord*>(bytes.data() + chunks.offset));
-    const auto checksum = [&](uint64_t offset, uint64_t length) {
-      return static_cast<uint32_t>(absl::ComputeCrc32c(std::string_view(bytes).substr(offset, length)));
-    };
-    chunks.crc = checksum(chunks.offset, PadTo8(chunks.length));
-    header->header_crc = checksum(0, offsetof(SegmentHeader, header_crc));
-    testing::WriteFile(dir.file("changed.seg"), bytes);
-    return Segment::Open(dir.file("changed.seg")).status();
+    return OpenChanged<ChunkRecord>(good, kChunks, change);
   };
   EXPECT_TRUE(open_with([](ChunkRecord*) {}).ok());
   EXPECT_FALSE(open_with([](ChunkRecord* c) { c[0].begin = 1; }).ok()) << "the start of a file is missing";
@@ -219,6 +226,9 @@ TEST(Segment, RefusesChunksThatDoNotCoverTheirFiles) {
   EXPECT_FALSE(open_with([](ChunkRecord* c) { c[3].doc = 3; }).ok()) << "a file that does not exist";
   EXPECT_FALSE(open_with([](ChunkRecord* c) { c[0].first_line = 0; }).ok()) << "lines count from 1";
   EXPECT_FALSE(open_with([](ChunkRecord* c) { c[1].first_line = 1; }).ok()) << "a line number twice";
+  for (const int shift : {-1, 1}) {
+    EXPECT_FALSE(open_with([&](ChunkRecord* c) { c[1].begin = c[0].end += shift; }).ok()) << "a line cut in two";
+  }
 }
 
 TEST(SegmentBuilder, AbandonedBuildLeavesNothingBehind) {
