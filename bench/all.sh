@@ -83,6 +83,13 @@ battery() {
   if ! command -v pmset >/dev/null; then return 0; fi
   pmset -g batt | awk 'match($0, /[0-9]+%/) { print substr($0, RSTART, RLENGTH - 1); exit }'
 }
+# What tells afterwards whether somebody used the computer during a part.
+usage() {
+  uptime | sed 's/.*load/load/'
+  if command -v ioreg >/dev/null; then
+    ioreg -c IOHIDSystem -d 4 | awk '/"HIDIdleTime"/ { printf ", keyboard or mouse last used %d min ago", $NF / 6e10; exit }'
+  fi
+}
 # What uses the processor, if that is more than one core altogether.
 others() {
   ps -A -o %cpu= -o pid= -o comm= | sort -rn | awk '
@@ -160,7 +167,7 @@ for part in "$@"; do
       say "error: the battery is at $charge%; not starting $part"
       exit 1
     fi
-    say "$part: started"
+    say "$part: started; $(usage | tr -d '\n')"
     began=$SECONDS
     status=0
     run_part "$part" || status=$?
@@ -169,7 +176,7 @@ for part in "$@"; do
     say "$part: stopped after $took, because the power went"
   done
   if ((status == 0)); then
-    say "$part: done in $took"
+    say "$part: done in $took; $(usage | tr -d '\n')"
   else
     say "$part: FAILED after $took; the last lines are:"
     tail -5 "$log" | sed 's/^/    /'
