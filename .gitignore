@@ -1,0 +1,5 @@
+build*/
+/bin/
+*.seg
+.DS_Store
+/data/
