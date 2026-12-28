@@ -114,9 +114,8 @@ LineMatcher::LineMatcher(std::shared_ptr<const Plan> plan, std::unique_ptr<RE2> 
   pieces_tell_all_ = !plan_->unbounded && program_size <= half;
   // Only a fixed string after "\A" is left out of the program. What matches then
   // begins with the line, and its first piece has room for both: one half for the
-  // program, and one for the string. That is no longer than the pattern, and
-  // half * half >= program_size * half, which is about kMaxRegexWork / 2.
-  static_assert(kMaxPatternBytes * kMaxPatternBytes < kMaxRegexWork / 4);
+  // program, and one for the string, which is no longer than the pattern.
+  static_assert(kMaxPatternBytes <= kMaxRegexWork / kMaxProgramSize / 2);
   // With more overlap than half, RE2 would read most of the line several times.
   overlap_ = pieces_tell_all_ ? program_size : half;
 

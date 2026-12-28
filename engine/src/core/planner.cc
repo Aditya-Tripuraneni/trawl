@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 
+#include "absl/strings/ascii.h"
 #include "core/affixes.h"
 #include "core/required_literals.h"
 #include "core/required_window.h"
@@ -20,7 +21,7 @@ constexpr size_t kMaxClass = 26;  // characters in a class before it means "any"
 constexpr int kMaxDepth = 32;
 constexpr uint32_t kMaxRune = 0x10FFFF;
 
-bool IsAsciiLetter(uint32_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+bool IsAsciiLetter(uint32_t c) { return c < 0x80 && absl::ascii_isalpha(static_cast<unsigned char>(c)); }
 
 void AppendUtf8(uint32_t c, std::string* out) {
   const auto put = [&](uint32_t byte) { out->push_back(static_cast<char>(byte)); };
@@ -530,10 +531,10 @@ class Parser {
     for (const auto& [name, value] : kNamed) {
       if (Eat(name)) return value;
     }
-    const bool is_word = IsAsciiLetter(static_cast<unsigned char>(c)) || (c >= '0' && c <= '9');
-    if (is_word || static_cast<unsigned char>(c) >= 0x80) return std::nullopt;
+    const auto byte = static_cast<unsigned char>(c);
+    if (absl::ascii_isalnum(byte) || byte >= 0x80) return std::nullopt;
     rest_.remove_prefix(1);
-    return static_cast<unsigned char>(c);
+    return byte;
   }
 
   std::optional<uint32_t> ParseHex() {

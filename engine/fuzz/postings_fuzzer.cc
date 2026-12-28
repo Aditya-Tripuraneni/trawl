@@ -104,7 +104,7 @@ void CheckGarbage(FuzzedDataProvider& input) {
   for (const uint32_t target : seeks) {
     if (target % 3 == 0 && cursor.Valid()) cursor.Next();
     cursor.Seek(target);
-    if (cursor.Valid()) Require(cursor.Id() >= target || target < cursor.Id(), "Seek() stops too early");
+    if (cursor.Valid()) Require(cursor.Id() >= target, "Seek() stops too early");
   }
 }
 

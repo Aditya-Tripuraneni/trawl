@@ -64,9 +64,11 @@ absl::Status Inspect(const std::string& path) {
   const trawl::SegmentIdentity& identity = (*segment)->identity();
   const trawl::SegmentStats s = (*segment)->stats();
   std::printf(
-      "{\"generation\": \"%s\", \"shard\": %u, \"shard_count\": %u, \"files\": %u, \"trigrams\": %u, \"postings\": %llu, \"file_bytes\": %llu, "
+      "{\"generation\": \"%s\", \"shard\": %u, \"shard_count\": %u, \"files\": %u, "
+      "\"trigrams\": %u, \"postings\": %llu, \"file_bytes\": %llu, "
       "\"content_bytes\": %llu, \"index_bytes\": %llu, \"posting_bytes\": %llu}\n",
-      identity.generation.c_str(), identity.shard, identity.shard_count, s.doc_count, s.trigram_count, static_cast<unsigned long long>(s.posting_count),
+      identity.generation.c_str(), identity.shard, identity.shard_count, s.doc_count, s.trigram_count,
+      static_cast<unsigned long long>(s.posting_count),
       static_cast<unsigned long long>(s.file_bytes), static_cast<unsigned long long>(s.content_bytes),
       static_cast<unsigned long long>(s.index_bytes()), static_cast<unsigned long long>(s.posting_bytes));
   return absl::OkStatus();

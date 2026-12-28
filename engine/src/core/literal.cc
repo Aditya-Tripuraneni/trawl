@@ -9,14 +9,13 @@
 #include <tuple>
 #include <utility>
 
+#include "absl/strings/ascii.h"
 #include "core/byte_frequency.h"
 #include "core/simd.h"
 #include "core/trigram.h"
 
 namespace trawl {
 namespace {
-
-bool IsLowerLetter(unsigned char c) { return c >= 'a' && c <= 'z'; }
 
 // One byte of a string to look for. Setting the case bit of the text before
 // comparing folds a letter; for anything else the bit is left alone.
@@ -28,7 +27,7 @@ struct ByteTest {
   ByteTest(std::string_view needle, size_t at, bool ignore_case)
       : offset(at),
         value(static_cast<unsigned char>(needle[at])),
-        case_bit(ignore_case && IsLowerLetter(value) ? 0x20 : 0) {}
+        case_bit(ignore_case && absl::ascii_islower(value) ? 0x20 : 0) {}
 };
 
 #ifdef TRAWL_SIMD
@@ -158,7 +157,7 @@ MultiLiteralFinder::MultiLiteralFinder(std::vector<std::string> needles, bool ig
     const auto bit = static_cast<uint8_t>(1u << bucket);
     for (size_t k = 0; k < kMinLength; ++k) {
       const auto c = static_cast<unsigned char>(needle[k]);
-      for (const unsigned variant : {unsigned{c}, ignore_case && IsLowerLetter(c) ? c & ~0x20u : unsigned{c}}) {
+      for (const unsigned variant : {unsigned{c}, ignore_case && absl::ascii_islower(c) ? c & ~0x20u : unsigned{c}}) {
         for (size_t lane : {0, 16}) {
           low_[k][lane + (variant & 0x0F)] |= bit;
           high_[k][lane + (variant >> 4)] |= bit;
