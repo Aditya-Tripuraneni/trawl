@@ -1,0 +1,136 @@
+// A segment is one immutable, memory-mapped index file covering one shard.
+//
+//   header    magic, version, counts, and {offset, length, CRC32C} per section
+//   contents  the raw bytes of every file, back to back
+//   docs      one DocRecord per file
+//   strings   repository names and paths
+//   keys      sorted trigrams
+//   offsets   where each trigram's posting list starts (one extra at the end)
+//   counts    how many ids each list holds
+//   postings  the encoded lists
+//   exotic    ids of files holding a non-ASCII character that case-folds to an
+//             ASCII letter (see planner.h)
+//
+// Open() checks every checksum and every offset, so a damaged file is refused
+// up front and the read path needs no further validation.
+#pragma once
+
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "absl/status/statusor.h"
+#include "core/postings.h"
+
+namespace trawl {
+
+static_assert(std::endian::native == std::endian::little,
+              "the segment format is little-endian and read in place");
+
+inline constexpr char kSegmentMagic[8] = {'T', 'R', 'A', 'W', 'L', 'S', 'G', '1'};
+inline constexpr uint32_t kSegmentVersion = 1;
+
+enum SectionId : uint32_t {
+  kContents,
+  kDocs,
+  kStrings,
+  kKeys,
+  kOffsets,
+  kCounts,
+  kPostings,
+  kExotic,
+  kSectionCount,
+};
+
+struct SectionEntry {
+  uint64_t offset;
+  uint64_t length;  // without the zero padding up to 8 bytes
+  uint32_t crc;     // covers the padding too
+  uint32_t reserved;
+};
+
+struct SegmentHeader {
+  char magic[8];
+  uint32_t version;
+  uint32_t doc_count;
+  uint32_t trigram_count;
+  uint32_t reserved;
+  uint64_t posting_count;
+  uint64_t file_size;
+  SectionEntry sections[kSectionCount];
+  uint32_t reserved2;
+  uint32_t header_crc;  // covers everything before it
+};
+static_assert(sizeof(SegmentHeader) == 240);
+
+struct DocRecord {
+  uint64_t content_offset;
+  uint32_t content_length;
+  uint32_t repo_offset;
+  uint32_t repo_length;
+  uint32_t path_offset;
+  uint32_t path_length;
+  uint32_t reserved;
+};
+static_assert(sizeof(DocRecord) == 32);
+
+inline constexpr uint64_t PadTo8(uint64_t n) { return (n + 7) & ~uint64_t{7}; }
+
+struct DocView {
+  std::string_view repo;
+  std::string_view path;
+  std::string_view content;
+};
+
+struct SegmentStats {
+  uint64_t file_bytes;
+  uint64_t content_bytes;
+  uint64_t posting_bytes;
+  uint64_t posting_count;
+  uint32_t doc_count;
+  uint32_t trigram_count;
+  // Everything except the file contents themselves.
+  uint64_t index_bytes() const { return file_bytes - content_bytes; }
+};
+
+class Segment {
+ public:
+  static absl::StatusOr<std::shared_ptr<const Segment>> Open(const std::string& path);
+  ~Segment();
+  Segment(const Segment&) = delete;
+  Segment& operator=(const Segment&) = delete;
+
+  uint32_t doc_count() const { return header_->doc_count; }
+  DocView doc(uint32_t id) const;
+
+  // The files containing a trigram, or nullopt if none do.
+  std::optional<PostingCursor> Find(uint32_t trigram) const;
+  // The length of that list, without setting up a cursor.
+  uint32_t Frequency(uint32_t trigram) const;
+
+  std::span<const uint32_t> exotic_docs() const { return exotic_; }
+  SegmentStats stats() const;
+
+ private:
+  Segment(const char* base, size_t size) : base_(base), size_(size) {}
+  absl::Status Validate();
+  template <typename T>
+  std::span<const T> SectionAs(SectionId id) const;
+  std::optional<size_t> IndexOf(uint32_t trigram) const;
+
+  const char* base_;
+  size_t size_;
+  const SegmentHeader* header_ = nullptr;
+  std::span<const DocRecord> docs_;
+  std::span<const uint32_t> keys_;
+  std::span<const uint64_t> offsets_;
+  std::span<const uint32_t> counts_;
+  std::span<const uint32_t> exotic_;
+};
+
+}  // namespace trawl
