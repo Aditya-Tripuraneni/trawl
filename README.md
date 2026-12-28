@@ -53,6 +53,9 @@ The first build of the images compiles gRPC, which takes a while.
 The Kubernetes manifests are in [`deploy/k8s`](deploy/k8s). `bench/rollout/run.sh` starts them in a temporary cluster on your machine, replaces every
 server and the index while searches keep coming, and checks each answer.
 
+Everything here, the measurements too, has run on one laptop, and in Kubernetes only in such a temporary cluster with a single node. Nothing has been
+tried on several machines or in a cloud.
+
 ## How it works
 
 ```
