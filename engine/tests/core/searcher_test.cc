@@ -311,6 +311,10 @@ TEST(Searcher, SharingTheWorkChangesNothing) {
     ASSERT_TRUE(alone.ok() && shared.ok());
     EXPECT_EQ(shared->files_matched, alone->files_matched);
     EXPECT_EQ(shared->lines_matched, alone->lines_matched);
+    EXPECT_EQ(shared->work.chunks_scanned, alone->work.chunks_scanned);
+    EXPECT_EQ(shared->work.bytes_scanned, alone->work.bytes_scanned);
+    EXPECT_EQ(shared->work.regex_calls, alone->work.regex_calls);
+    EXPECT_EQ(shared->work.regex_bytes, alone->work.regex_bytes);
     EXPECT_EQ(shared->files_scanned, alone->files_scanned);
     ASSERT_EQ(shared->files.size(), alone->files.size());
     for (size_t i = 0; i < alone->files.size(); ++i) {
@@ -327,6 +331,54 @@ TEST(Searcher, RefusesPatternsThatNeedTooMuchMemory) {
   TempDir dir;
   auto segment = BuildAndOpen(dir, {{"r", "p", "foo\n"}});
   EXPECT_EQ(Search(*segment, Everything("(\\pL{100}){10}")).status().code(), absl::StatusCode::kInvalidArgument);
+}
+
+// These compile, but searching a single chunk for them could take seconds.
+TEST(Searcher, RefusesPatternsThatAreTooComplex) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "p", "foo\n"}});
+  const std::string complex = "^[\\pL\\pN]{0,100}$";
+  EXPECT_EQ(Search(*segment, Everything(complex)).status().code(), absl::StatusCode::kInvalidArgument);
+  SearchOptions o = Everything("foo");
+  o.path_filter = complex;
+  EXPECT_EQ(Search(*segment, o).status().code(), absl::StatusCode::kInvalidArgument);
+  o.path_filter = "";
+  o.repo_filter = complex;
+  EXPECT_EQ(Search(*segment, o).status().code(), absl::StatusCode::kInvalidArgument);
+}
+
+// RE2 would need seconds for the long line, and cannot be interrupted.
+TEST(Searcher, LeavesOutLinesTooLongForAComplexPattern) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "p", "a needle\n" + std::string(250 << 10, 'a') + "\nneedle\n"}});
+  const auto start = std::chrono::steady_clock::now();
+  const auto r = Search(*segment, Everything("(?:(?:(?:.)?){1000})*Z|needle"));
+  ASSERT_TRUE(r.ok()) << r.status();
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+  EXPECT_EQ(r->lines_matched, 2u);
+  EXPECT_TRUE(r->incomplete);
+
+  const auto simple = Search(*segment, Everything("a{20}|needle"));
+  ASSERT_TRUE(simple.ok()) << simple.status();
+  EXPECT_EQ(simple->lines_matched, 3u);
+  EXPECT_FALSE(simple->incomplete);
+}
+
+TEST(Searcher, CountsItsWork) {
+  TempDir dir;
+  const std::string text = "one foo\ntwo\nthree foo bar\n";
+  auto segment = BuildAndOpen(dir, {{"r", "a", text}, {"r", "b", "nothing\n"}});
+  const auto work = [&](const char* pattern) { return Search(*segment, Everything(pattern))->work; };
+  const SearchWork literal = work("foo");
+  EXPECT_EQ(literal.chunks_scanned, 1u);
+  EXPECT_EQ(literal.bytes_scanned, text.size());
+  EXPECT_EQ(literal.regex_calls, 0u);
+  EXPECT_EQ(literal.regex_bytes, 0u);
+  // Only the two lines that have the literal in them need RE2.
+  const SearchWork regex = work("foo.*bar");
+  EXPECT_EQ(regex.chunks_scanned, 1u);
+  EXPECT_EQ(regex.regex_calls, 2u);
+  EXPECT_EQ(regex.regex_bytes, std::strlen("one foo") + std::strlen("three foo bar"));
 }
 
 TEST(Searcher, ChecksForCancellationWithinALargeFile) {
@@ -604,7 +656,12 @@ TEST(Equivalence, RandomRegexesMatchFullScan) {
       SearchOptions o = Everything(random.Pattern());
       o.ignore_case = random.Chance(25);
       o.literal = random.Chance(5);
-      if (!o.literal && !RE2(o.pattern, RE2::Quiet).ok()) continue;
+      if (!o.literal) {
+        RE2::Options options(RE2::Quiet);
+        options.set_case_sensitive(!o.ignore_case);
+        const RE2 re(o.pattern, options);
+        if (!re.ok() || static_cast<size_t>(re.ProgramSize()) > kMaxProgramSize) continue;
+      }
       ++valid;
       matched += !FullScan(docs, o).empty();
       ExpectSameAsFullScan(*segment, docs, o);

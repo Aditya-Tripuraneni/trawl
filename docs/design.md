@@ -68,6 +68,9 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   searches always get on. One extra thread per shard takes only small searches, so that these need not wait for a part to end; a shard can therefore
   use one CPU more than it has threads for searching. The price is that under overload large searches take longer than in a plain queue, and some of
   them reach their time limit.
+- **Patterns that take RE2 very long.** RE2 needs time in proportion to the text and to the size of the compiled pattern, and cannot be interrupted.
+  Patterns so complex that a single chunk could take seconds are refused. A line too long for a pattern, which only happens with a large pattern and
+  a line of many kilobytes, is left out, and the answer is marked incomplete. So a search ends soon after its time limit, whatever it looks for.
 - **Too much traffic.** Each shard has a fixed number of threads and a bounded queue. When the queue is full, it refuses at once rather than letting
   every search become slow.
 - **New indexes.** The ingester writes a complete new generation, then moves a symbolic link to it. Shards load it on SIGHUP, while searches that

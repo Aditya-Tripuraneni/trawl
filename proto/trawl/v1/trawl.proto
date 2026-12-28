@@ -40,7 +40,8 @@ message SearchResponse {
   // Best first: score descending, then repo and path ascending.
   repeated FileMatch files = 1;
   SearchStats stats = 2;
-  // The time budget ran out, so matches may be missing.
+  // Matches may be missing, because the time budget ran out or because a line
+  // was too long to be searched for so complex a pattern.
   bool incomplete = 3;
   // Identifies the index build that answered.
   string generation = 4;
@@ -72,7 +73,14 @@ message SearchStats {
   uint64 lines_matched = 2;
   uint64 files_scanned = 3;  // files the index could not rule out
   uint64 files_total = 4;
-  uint64 engine_micros = 5;  // time spent searching, without queueing
+  uint64 engine_micros = 5;  // time spent searching, added up over all threads, without queueing
+
+  // What it took to find the matching lines. The same on every machine, so that
+  // a change of the engine that makes searches do more work can be noticed.
+  uint64 chunks_scanned = 6;
+  uint64 bytes_scanned = 7;
+  uint64 regex_calls = 8;
+  uint64 regex_bytes = 9;
 }
 
 message InfoRequest {}

@@ -114,7 +114,8 @@ MadeTextResult CheckOnMadeText(const Plan& plan, const SearchOptions& options, c
     return result;
   }
   std::vector<std::pair<size_t, size_t>> found;
-  (*matcher)->ForEachLine(text, exotic, [&](size_t begin, size_t end) {
+  MatchWork work;
+  (*matcher)->ForEachLine(text, exotic, work, [&](size_t begin, size_t end) {
     found.emplace_back(begin, end);
     return true;
   });

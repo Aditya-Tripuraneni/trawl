@@ -105,7 +105,8 @@ void* Prepare(void* arg) {
 
   const double start = CpuSeconds();
   if (auto matcher = trawl::LineMatcher::Create(options); matcher.ok()) {
-    (*matcher)->ForEachLine("needle in a haystack\nabcabcabc\n", false, [](size_t, size_t) { return true; });
+    trawl::MatchWork work;
+    (*matcher)->ForEachLine("needle in a haystack\nabcabcabc\n", false, work, [](size_t, size_t) { return true; });
   }
   const double seconds = CpuSeconds() - start;
   if (seconds > kMaxSeconds) {

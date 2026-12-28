@@ -48,15 +48,35 @@ struct FileMatch {
   std::vector<LineMatch> lines;
 };
 
+// What it took to find the matching lines, not counting what it took to show
+// them. Always the same for the same search, unless it is stopped.
+struct SearchWork {
+  uint64_t chunks_scanned = 0;
+  uint64_t bytes_scanned = 0;
+  uint64_t regex_calls = 0;
+  uint64_t regex_bytes = 0;  // of those scanned, how many RE2 had to look at
+};
+
 struct SearchResult {
   std::vector<FileMatch> files;  // best first
   uint64_t files_matched = 0;
   uint64_t lines_matched = 0;
   uint64_t files_scanned = 0;
+  SearchWork work;
+  // Something may be missing: time ran out, or a line was too long for so
+  // complex a pattern (see kMaxRegexWork).
   bool incomplete = false;
 };
 
 inline constexpr size_t kMaxPatternBytes = 4096;
+// RE2 cannot be interrupted, and with some patterns it needs a nanosecond or
+// more for each byte of text and each instruction of the compiled pattern. To
+// keep time limits, it is never given more than this many bytes times
+// instructions at once: a tenth of a second, or about a second at worst.
+inline constexpr size_t kMaxRegexWork = size_t{1} << 27;
+// Patterns with more instructions could not even search one chunk, and are
+// refused. Very few are that large, such as "[\\pL\\pN]{100}".
+inline constexpr size_t kMaxProgramSize = kMaxRegexWork / kChunkBytes;
 inline constexpr size_t kMaxLineBytes = 512;
 inline constexpr size_t kMaxRangesPerLine = 64;
 // Once this much has been collected for the caller, the remaining files come

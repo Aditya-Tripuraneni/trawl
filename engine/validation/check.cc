@@ -168,6 +168,7 @@ Outcome Check(const Corpus& corpus, const Query& query, std::chrono::millisecond
   if (query.pattern.empty() || query.pattern.size() > kMaxPatternBytes) return stop_with(kTooLong);
   const RE2 re(query.pattern, ReferenceOptions(query));
   if (!re.ok()) return stop_with(kRejected);
+  if (static_cast<size_t>(re.ProgramSize()) > kMaxProgramSize) return stop_with(kTooLong);
 
   const auto scan_deadline = Clock::now() + budget;
   std::vector<const Line*> want;

@@ -194,7 +194,8 @@ type SearchResponse struct {
 	// Best first: score descending, then repo and path ascending.
 	Files []*FileMatch `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
 	Stats *SearchStats `protobuf:"bytes,2,opt,name=stats,proto3" json:"stats,omitempty"`
-	// The time budget ran out, so matches may be missing.
+	// Matches may be missing, because the time budget ran out or because a line
+	// was too long to be searched for so complex a pattern.
 	Incomplete bool `protobuf:"varint,3,opt,name=incomplete,proto3" json:"incomplete,omitempty"`
 	// Identifies the index build that answered.
 	Generation    string `protobuf:"bytes,4,opt,name=generation,proto3" json:"generation,omitempty"`
@@ -458,12 +459,18 @@ func (x *Range) GetEnd() uint32 {
 }
 
 type SearchStats struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	FilesMatched  uint64                 `protobuf:"varint,1,opt,name=files_matched,json=filesMatched,proto3" json:"files_matched,omitempty"`
-	LinesMatched  uint64                 `protobuf:"varint,2,opt,name=lines_matched,json=linesMatched,proto3" json:"lines_matched,omitempty"`
-	FilesScanned  uint64                 `protobuf:"varint,3,opt,name=files_scanned,json=filesScanned,proto3" json:"files_scanned,omitempty"` // files the index could not rule out
-	FilesTotal    uint64                 `protobuf:"varint,4,opt,name=files_total,json=filesTotal,proto3" json:"files_total,omitempty"`
-	EngineMicros  uint64                 `protobuf:"varint,5,opt,name=engine_micros,json=engineMicros,proto3" json:"engine_micros,omitempty"` // time spent searching, without queueing
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	FilesMatched uint64                 `protobuf:"varint,1,opt,name=files_matched,json=filesMatched,proto3" json:"files_matched,omitempty"`
+	LinesMatched uint64                 `protobuf:"varint,2,opt,name=lines_matched,json=linesMatched,proto3" json:"lines_matched,omitempty"`
+	FilesScanned uint64                 `protobuf:"varint,3,opt,name=files_scanned,json=filesScanned,proto3" json:"files_scanned,omitempty"` // files the index could not rule out
+	FilesTotal   uint64                 `protobuf:"varint,4,opt,name=files_total,json=filesTotal,proto3" json:"files_total,omitempty"`
+	EngineMicros uint64                 `protobuf:"varint,5,opt,name=engine_micros,json=engineMicros,proto3" json:"engine_micros,omitempty"` // time spent searching, added up over all threads, without queueing
+	// What it took to find the matching lines. The same on every machine, so that
+	// a change of the engine that makes searches do more work can be noticed.
+	ChunksScanned uint64 `protobuf:"varint,6,opt,name=chunks_scanned,json=chunksScanned,proto3" json:"chunks_scanned,omitempty"`
+	BytesScanned  uint64 `protobuf:"varint,7,opt,name=bytes_scanned,json=bytesScanned,proto3" json:"bytes_scanned,omitempty"`
+	RegexCalls    uint64 `protobuf:"varint,8,opt,name=regex_calls,json=regexCalls,proto3" json:"regex_calls,omitempty"`
+	RegexBytes    uint64 `protobuf:"varint,9,opt,name=regex_bytes,json=regexBytes,proto3" json:"regex_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -529,6 +536,34 @@ func (x *SearchStats) GetFilesTotal() uint64 {
 func (x *SearchStats) GetEngineMicros() uint64 {
 	if x != nil {
 		return x.EngineMicros
+	}
+	return 0
+}
+
+func (x *SearchStats) GetChunksScanned() uint64 {
+	if x != nil {
+		return x.ChunksScanned
+	}
+	return 0
+}
+
+func (x *SearchStats) GetBytesScanned() uint64 {
+	if x != nil {
+		return x.BytesScanned
+	}
+	return 0
+}
+
+func (x *SearchStats) GetRegexCalls() uint64 {
+	if x != nil {
+		return x.RegexCalls
+	}
+	return 0
+}
+
+func (x *SearchStats) GetRegexBytes() uint64 {
+	if x != nil {
+		return x.RegexBytes
 	}
 	return 0
 }
@@ -688,14 +723,20 @@ const file_trawl_v1_trawl_proto_rawDesc = "" +
 	"\ttruncated\x18\x04 \x01(\bR\ttruncated\"/\n" +
 	"\x05Range\x12\x14\n" +
 	"\x05begin\x18\x01 \x01(\rR\x05begin\x12\x10\n" +
-	"\x03end\x18\x02 \x01(\rR\x03end\"\xc2\x01\n" +
+	"\x03end\x18\x02 \x01(\rR\x03end\"\xd0\x02\n" +
 	"\vSearchStats\x12#\n" +
 	"\rfiles_matched\x18\x01 \x01(\x04R\ffilesMatched\x12#\n" +
 	"\rlines_matched\x18\x02 \x01(\x04R\flinesMatched\x12#\n" +
 	"\rfiles_scanned\x18\x03 \x01(\x04R\ffilesScanned\x12\x1f\n" +
 	"\vfiles_total\x18\x04 \x01(\x04R\n" +
 	"filesTotal\x12#\n" +
-	"\rengine_micros\x18\x05 \x01(\x04R\fengineMicros\"\r\n" +
+	"\rengine_micros\x18\x05 \x01(\x04R\fengineMicros\x12%\n" +
+	"\x0echunks_scanned\x18\x06 \x01(\x04R\rchunksScanned\x12#\n" +
+	"\rbytes_scanned\x18\a \x01(\x04R\fbytesScanned\x12\x1f\n" +
+	"\vregex_calls\x18\b \x01(\x04R\n" +
+	"regexCalls\x12\x1f\n" +
+	"\vregex_bytes\x18\t \x01(\x04R\n" +
+	"regexBytes\"\r\n" +
 	"\vInfoRequest\"\xa6\x01\n" +
 	"\fInfoResponse\x12\x1e\n" +
 	"\n" +

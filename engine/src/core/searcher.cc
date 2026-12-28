@@ -32,6 +32,9 @@ absl::StatusOr<std::unique_ptr<RE2>> CompileFilter(std::string_view name, const 
   }
   auto re = std::make_unique<RE2>(pattern, RE2::Quiet);
   if (!re->ok()) return absl::InvalidArgumentError(absl::StrCat("bad ", name, " filter: ", re->error()));
+  if (static_cast<size_t>(re->ProgramSize()) > kMaxProgramSize) {
+    return absl::InvalidArgumentError(absl::StrCat("the ", name, " filter is too complex"));
+  }
   return re;
 }
 
@@ -159,8 +162,8 @@ class Searcher final : public PreparedSearch {
 
   absl::StatusOr<SearchResult> Finish() override {
     if (was_cancelled_) return absl::CancelledError("the search was cancelled");
-    std::vector<Hit> best = TakeBestHits();
     result_.incomplete = out_of_time_;
+    std::vector<Hit> best = TakeBestHits();
     if (auto s = Render(best); !s.ok()) return s;
     return std::move(result_);
   }
@@ -172,7 +175,10 @@ class Searcher final : public PreparedSearch {
     size_t end;
     std::vector<Hit> hits;
     uint64_t files_scanned = 0;
+    uint64_t chunks_scanned = 0;
+    uint64_t bytes_scanned = 0;
     uint64_t lines_matched = 0;
+    MatchWork work = {};
   };
 
   // The chunks the index could not rule out, including those whose case
@@ -245,7 +251,9 @@ class Searcher final : public PreparedSearch {
       // Asked before every chunk, since RE2 can need milliseconds for just one.
       for (; c < hit.last_chunk && !(stopped = ShouldStop(++searched)); ++c) {
         const std::string_view text = TextOf(c);
-        worker.matcher->ForEachLine(text, IsExotic(c), [&](size_t begin, size_t end) {
+        ++part.chunks_scanned;
+        part.bytes_scanned += text.size();
+        worker.matcher->ForEachLine(text, IsExotic(c), part.work, [&](size_t begin, size_t end) {
           ++hit.lines;
           ranker.See(text.substr(begin, end - begin));
           return true;
@@ -279,6 +287,11 @@ class Searcher final : public PreparedSearch {
       result_.files_scanned += part.files_scanned;
       result_.files_matched += part.hits.size();
       result_.lines_matched += part.lines_matched;
+      result_.work.chunks_scanned += part.chunks_scanned;
+      result_.work.bytes_scanned += part.bytes_scanned;
+      result_.work.regex_calls += part.work.regex_calls;
+      result_.work.regex_bytes += part.work.regex_bytes;
+      result_.incomplete |= part.work.skipped_lines;
       hits.insert(hits.end(), part.hits.begin(), part.hits.end());
     }
     const auto better = [&](const Hit& a, const Hit& b) {
@@ -310,6 +323,7 @@ class Searcher final : public PreparedSearch {
 
   FileMatch RenderFile(const Hit& hit, uint32_t max_lines) const {
     const LineMatcher& matcher = *matcher_;
+    MatchWork work;  // the same again, so it does not count
     const DocView doc = segment_.doc(hit.doc);
     FileMatch out{.doc = hit.doc,
                   .repo = std::string(doc.repo),
@@ -321,7 +335,7 @@ class Searcher final : public PreparedSearch {
       const std::string_view text = TextOf(i);
       uint32_t number = segment_.chunk(chunks_[i]).first_line;
       size_t counted_to = 0;
-      matcher.ForEachLine(text, IsExotic(i), [&](size_t begin, size_t end) {
+      matcher.ForEachLine(text, IsExotic(i), work, [&](size_t begin, size_t end) {
         number += static_cast<uint32_t>(std::count(text.begin() + counted_to, text.begin() + begin, '\n'));
         counted_to = begin;
         out.lines.push_back(RenderLine(text.substr(begin, end - begin), number, matcher));

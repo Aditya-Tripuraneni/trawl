@@ -65,6 +65,10 @@ void FillResponse(SearchResult result, uint64_t files_total, v1::SearchResponse*
   stats->set_files_matched(result.files_matched);
   stats->set_lines_matched(result.lines_matched);
   stats->set_files_scanned(result.files_scanned);
+  stats->set_chunks_scanned(result.work.chunks_scanned);
+  stats->set_bytes_scanned(result.work.bytes_scanned);
+  stats->set_regex_calls(result.work.regex_calls);
+  stats->set_regex_bytes(result.work.regex_bytes);
   stats->set_files_total(files_total);
   response->set_incomplete(result.incomplete);
 }

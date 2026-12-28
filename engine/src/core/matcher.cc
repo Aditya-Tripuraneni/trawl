@@ -50,6 +50,9 @@ absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOpt
   re2_options.set_never_nl(true);
   auto regex = std::make_unique<RE2>(options.pattern, re2_options);
   if (!regex->ok()) return absl::InvalidArgumentError(absl::StrCat("bad pattern: ", regex->error()));
+  if (static_cast<size_t>(regex->ProgramSize()) > kMaxProgramSize) {
+    return absl::InvalidArgumentError("the pattern is too complex");
+  }
 
   Plan plan = MakePlan(options.pattern, {.literal = options.literal, .ignore_case = options.ignore_case});
   if (!options.literal && !plan.line_by_line) {
@@ -70,7 +73,9 @@ std::unique_ptr<LineMatcher> LineMatcher::Clone() const {
 }
 
 LineMatcher::LineMatcher(std::shared_ptr<const Plan> plan, std::unique_ptr<RE2> regex)
-    : plan_(std::move(plan)), regex_(std::move(regex)) {
+    : plan_(std::move(plan)),
+      regex_(std::move(regex)),
+      max_regex_bytes_(kMaxRegexWork / static_cast<size_t>(std::max(1, regex_->ProgramSize()))) {
   ChooseStrategy();
   const RequiredLiterals& literals = plan_->literals;
   if (strategy_ == Strategy::kWindow || strategy_ == Strategy::kWindowFirst) {
@@ -90,7 +95,7 @@ void LineMatcher::ChooseStrategy() {
     strategy_ = Strategy::kLiteral;
     return;
   }
-  strategy_ = RegexOnly();
+  strategy_ = plan_->line_by_line ? Strategy::kLineByLine : Strategy::kWholeText;
   double lowest = plan_->line_by_line ? kLineByLineNs : kWholeTextNs;
   const auto consider = [&](Strategy strategy, double cost) {
     if (cost >= lowest) return;
@@ -116,12 +121,13 @@ bool LineMatcher::NeedsConfirming(Strategy strategy) {
   return strategy == Strategy::kLiteralFirst || strategy == Strategy::kWindowFirst || strategy == Strategy::kLineByLine;
 }
 
-LineMatcher::Strategy LineMatcher::StrategyFor(bool exotic) const {
+LineMatcher::Strategy LineMatcher::StrategyFor(std::string_view text, bool exotic) const {
   // The finders fold only ASCII letters, which is not enough here.
-  return exotic && plan_->folds_case ? RegexOnly() : strategy_;
+  const bool regex_only = strategy_ == Strategy::kWholeText || (exotic && plan_->folds_case);
+  return regex_only ? RegexOnly(text) : strategy_;
 }
 
-size_t LineMatcher::FindCandidate(Strategy strategy, std::string_view text, size_t from) const {
+size_t LineMatcher::FindCandidate(Strategy strategy, std::string_view text, size_t from, MatchWork& work) const {
   switch (strategy) {
     case Strategy::kLiteral:
       return FindWholeLiteral(text, from);
@@ -132,8 +138,11 @@ size_t LineMatcher::FindCandidate(Strategy strategy, std::string_view text, size
       return window_->Find(text, from);
     case Strategy::kWholeText: {
       absl::string_view match;
-      if (!regex_->Match(text, from, text.size(), RE2::UNANCHORED, &match, 1)) return npos;
-      return static_cast<size_t>(match.data() - text.data());
+      const bool found = regex_->Match(text, from, text.size(), RE2::UNANCHORED, &match, 1);
+      ++work.regex_calls;
+      work.regex_bytes +=
+          static_cast<size_t>((found ? match.data() + match.size() : text.data() + text.size()) - text.data()) - from;
+      return found ? static_cast<size_t>(match.data() - text.data()) : npos;
     }
     case Strategy::kLineByLine:
       return from;
@@ -177,7 +186,8 @@ std::optional<ByteRange> LineMatcher::FindInLine(std::string_view line, size_t f
     return ByteRange{static_cast<uint32_t>(at), static_cast<uint32_t>(at + one_literal_->size())};
   }
   absl::string_view match;
-  if (from > line.size() || !regex_->Match(line, from, line.size(), RE2::UNANCHORED, &match, 1)) return std::nullopt;
+  if (from > line.size() || line.size() > max_regex_bytes_) return std::nullopt;
+  if (!regex_->Match(line, from, line.size(), RE2::UNANCHORED, &match, 1)) return std::nullopt;
   const auto begin = static_cast<uint32_t>(match.data() - line.data());
   return ByteRange{begin, begin + static_cast<uint32_t>(match.size())};
 }
