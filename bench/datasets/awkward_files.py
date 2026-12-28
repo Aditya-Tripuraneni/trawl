@@ -2,20 +2,25 @@
 """Writes documents that are awkward to search, for trawl-index to read.
 
 Chosen to sit on the edges of what the engine does: how it splits lines and
-chunks (32 KiB), its 16 and 32 byte vector loops, its trigrams, case folding
-outside ASCII, and bytes that are not UTF-8.
+chunks, its 16 and 32 byte vector loops, its trigrams, case folding outside
+ASCII, bytes that are not UTF-8, and lines so long that it has to search them in
+pieces.
 
 usage: python3 -I awkward_files.py > awkward.docs
 """
 
 import pathlib
+import random
+import re
 import sys
 
 sys.dont_write_bytecode = True  # keeps __pycache__ out of the repository
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import docstream  # noqa: E402
 
-CHUNK = 32 << 10  # kChunkBytes in engine/src/core/segment.h
+SEGMENT_H = pathlib.Path(__file__).resolve().parents[2] / "engine" / "src" / "core" / "segment.h"
+# Read from the engine, or these files would miss the edges once it changes.
+CHUNK = int(re.search(r"kChunkBytes = (\d+) << 10;", SEGMENT_H.read_text())[1]) << 10
 KELVIN = "\u212a"  # folds to k
 LONG_S = "\u017f"  # folds to s
 
@@ -84,6 +89,11 @@ def files():
     yield "line-over-chunk", b"head\n" + b"z" * 20000 + b" needle " + b"z" * 20000 + b" needle\ntail needle\n"
     yield "line-over-chunk-alone", b"q" * (CHUNK + 1)
     yield "long-line", b"ab " * 2000 + b"needle" + "\u00e9".encode() * 300
+    # As in minified code. Without a line of this size, no pattern of ordinary
+    # complexity needs more than one piece.
+    words = random.Random(1).choices(["var", "a", "b1", "function", "return", "null", "0", "1e3", "'x'", "\"y z\"", "=",
+                                      "==", "(", ")", "{", "}", ";", ",", "+", "caf\u00e9", "\u4e2d\u6587"], k=90000)
+    yield "very-long-line", b"short\n" + "".join(words).encode() + b" needle" + "ma\u017f\u212a\nshort\n".encode()
 
 
 def main():
