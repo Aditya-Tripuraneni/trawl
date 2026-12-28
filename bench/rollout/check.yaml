@@ -28,9 +28,6 @@ spec:
             - --duration=ROLLOUT_SECONDSs
             - --first=ROLLOUT_FIRST
             - --last=ROLLOUT_LAST
-            # Until the shards keep the previous index, an update can leave none
-            # that every shard has.
-            - --allow-mixed
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

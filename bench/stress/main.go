@@ -58,7 +58,7 @@ func main() {
 	flag.IntVar(&opts.replicas, "replicas", 2, "replicas of each shard")
 	flag.IntVar(&opts.workers, "workers", 2, "threads of each shard process")
 	flag.IntVar(&opts.clients, "clients", 2000, "clients in the overload; twice as many in the crowd")
-	flag.BoolVar(&opts.mixed, "allow-mixed", false, "accept answers from two generations if they say so")
+	flag.BoolVar(&opts.mixed, "allow-mixed", harness.AllowMixed, "accept answers from two generations if they say so")
 	flag.BoolVar(&opts.keepLogs, "keep-logs", false, "keep the servers' logs even if everything is right")
 	flag.Parse()
 	harness.Main("stress", func(ctx context.Context) error { return run(ctx, opts) })

@@ -83,7 +83,7 @@ func check(ctx context.Context, args []string) error {
 	duration := flags.Duration("duration", 2*time.Minute, "how long to send them")
 	first := flags.String("first", "", "the generation that must answer at the start")
 	last := flags.String("last", "", "the generation that must answer at the end")
-	allowMixed := flags.Bool("allow-mixed", false, "accept answers from several generations if they say so")
+	allowMixed := flags.Bool("allow-mixed", harness.AllowMixed, "accept answers from several generations if they say so")
 	flags.Parse(args)
 
 	content, err := os.ReadFile(*truthFile)
