@@ -155,6 +155,10 @@ function showAnswer(answer) {
     ` in ${plural(stats.files_matched, "file", "files")}, ${time}. `,
     files.length < stats.files_matched ? `Showing the best ${number.format(files.length)} files. ` : "",
     `The index narrowed ${plural(stats.files_total, "file", "files")} down to ${number.format(stats.files_scanned)}.`);
+  // An incomplete answer has files without lines for lack of time instead.
+  if (!answer.incomplete && files.some((file) => file.lines.length === 0)) {
+    $("message").append(element("p", "message", "The answer has reached its size limit, so use a narrower pattern or a file path."));
+  }
   results.append(...files.map(fileElement));
   more.hidden = files.length >= stats.files_matched || files.length >= MOST_FILES;
 }

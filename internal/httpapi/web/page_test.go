@@ -69,6 +69,42 @@ func TestIncompleteAnswers(t *testing.T) {
 	}
 }
 
+// A shard that has sent enough lines names the other files without theirs.
+func TestAnswersAtTheirSizeLimit(t *testing.T) {
+	browser := findBrowser(t)
+	stats := &trawlv1.SearchStats{FilesTotal: 7, FilesScanned: 2, FilesMatched: 2, LinesMatched: 25}
+	line := []*trawlv1.LineMatch{{LineNumber: 3, Text: []byte("int x;")}}
+	files := func(second []*trawlv1.LineMatch) []*trawlv1.FileMatch {
+		return []*trawlv1.FileMatch{
+			{Repo: "r", Path: []byte("a.c"), MatchingLines: 1, Lines: line},
+			{Repo: "r", Path: []byte("b.c"), MatchingLines: 24, Lines: second},
+		}
+	}
+	const hint = "The answer has reached its size limit, so use a narrower pattern or a file path."
+	for _, tc := range []struct {
+		name          string
+		result        cluster.Result
+		want, wantNot []string
+	}{
+		{"a file without its lines", cluster.Result{Stats: stats, Files: files(nil)},
+			[]string{hint, "24 more matching lines not shown"}, nil},
+		{"more lines than were asked for", cluster.Result{Stats: stats, Files: files(line)},
+			[]string{"23 more matching lines not shown"}, []string{"size limit"}},
+		// Here they are missing for lack of time, which the page says already.
+		{"incomplete", cluster.Result{Stats: stats, Files: files(nil), Problems: []cluster.Problem{{Shard: 0, Err: cluster.ErrPartial}}},
+			[]string{"Some matches may be missing", "24 more matching lines not shown"}, []string{"size limit"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(httpapi.New(httpapi.Config{
+				Backend: &backend{result: tc.result}, Registry: prometheus.NewRegistry(),
+				DefaultTimeout: time.Minute, MaxTimeout: time.Minute, MaxConcurrent: 1,
+			}))
+			defer server.Close()
+			checkPage(t, visibleText(t, browser, server.URL+"/?q=x"), tc.want, tc.wantNot)
+		})
+	}
+}
+
 // backendFunc answers each search by its own number, from 0.
 type backendFunc struct {
 	httpapi.Backend
