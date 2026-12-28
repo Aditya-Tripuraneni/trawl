@@ -16,8 +16,8 @@ builds the index and then sends load. Nothing is reachable from the internet.
 
 ## Cost
 
-While it is up, the nodes and their disks cost **roughly 0.30 USD per hour, or 7 USD per day**, at list prices for `us-central1` as I remember
-them; check the [price calculator](https://cloud.google.com/products/calculator) before you start. GKE's management fee for one zonal
+While it is up, the nodes and their disks cost **roughly 0.30 USD per hour, or 7 USD per day**, in `us-central1`. That is an estimate, not a
+quote: check the [price calculator](https://cloud.google.com/products/calculator) before you start. GKE's management fee for one zonal
 cluster is covered by its free tier. The bucket and the images cost cents. Cloud Build's default machine has free minutes every month, and the
 first build uses about an hour of them because it compiles gRPC.
 
