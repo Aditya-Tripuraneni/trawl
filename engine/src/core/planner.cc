@@ -2,25 +2,20 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iterator>
-#include <limits>
 #include <optional>
-#include <set>
+#include <string>
 #include <utility>
 
+#include "core/affixes.h"
+#include "core/required_literals.h"
+#include "core/required_window.h"
 #include "core/trigram.h"
 
 namespace trawl {
 namespace {
 
-using StringSet = std::set<std::string>;
-
-constexpr size_t kMaxExact = 64;     // strings tracked exactly
-constexpr size_t kMaxEdges = 64;     // prefixes or suffixes tracked
-constexpr size_t kMaxClass = 26;     // characters in a class before it means "any"
-constexpr size_t kMaxLiterals = 32;  // strings to look for at once
-constexpr int kMaxCopies = 3;        // copies of x analysed in x{n}
-constexpr int kMaxDepth = 200;       // nested groups before giving up
+constexpr size_t kMaxClass = 26;  // characters in a class before it means "any"
+constexpr int kMaxDepth = 200;    // nested groups before giving up
 constexpr uint32_t kMaxRune = 0x10FFFF;
 
 bool IsAsciiLetter(uint32_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
@@ -44,272 +39,154 @@ void AppendUtf8(uint32_t c, std::string* out) {
   }
 }
 
-StringSet Cross(const StringSet& a, const StringSet& b) {
-  StringSet out;
-  for (const std::string& x : a) {
-    for (const std::string& y : b) out.insert(x + y);
-  }
-  return out;
-}
-
-TrigramQuery AnyOf(const StringSet& strings) {
-  TrigramQuery q = TrigramQuery::None();
-  for (const std::string& s : strings) q = TrigramQuery::Or(std::move(q), TrigramQuery::ForString(s));
-  return q;
-}
-
-// What is known about the strings one part of the pattern can match.
-//
-// Either `exact` holds all of them, or each of them starts with something in
-// `prefixes`, ends with something in `suffixes`, and satisfies `query`. An
-// empty string in either set means nothing is known about that end.
-struct Strings {
-  std::optional<StringSet> exact;
-  StringSet prefixes;
-  StringSet suffixes;
-  TrigramQuery query;
-
-  static Strings Exactly(StringSet s) { return {.exact = std::move(s), .prefixes = {}, .suffixes = {}, .query = {}}; }
-  static Strings Unknown() { return {.exact = {}, .prefixes = {""}, .suffixes = {""}, .query = {}}; }
-
-  // Trades the exact set for prefixes and suffixes.
-  void Open() {
-    if (!exact) return;
-    query = TrigramQuery::And(std::move(query), AnyOf(*exact));
-    prefixes = suffixes = *std::exchange(exact, std::nullopt);
-  }
-
-  // Bounds the sets, first moving what they imply into the query.
-  void Shrink() {
-    if (exact) {
-      const auto shortest = std::min_element(exact->begin(), exact->end(),
-                                             [](const auto& a, const auto& b) { return a.size() < b.size(); });
-      const bool long_enough = shortest != exact->end() && shortest->size() > 3;
-      if (exact->size() <= kMaxExact && !long_enough) return;
-      Open();
-    }
-    ShrinkEdges(&prefixes, [](const std::string& s, size_t n) { return s.substr(0, n); });
-    ShrinkEdges(&suffixes, [](const std::string& s, size_t n) { return s.substr(s.size() - std::min(n, s.size())); });
-  }
-
- private:
-  template <typename Cut>
-  void ShrinkEdges(StringSet* edges, Cut cut) {
-    query = TrigramQuery::And(std::move(query), AnyOf(*edges));
-    // Two bytes are enough to complete a trigram with whatever comes next.
-    for (size_t keep = 2;; --keep) {
-      StringSet shorter;
-      for (const std::string& s : *edges) shorter.insert(cut(s, keep));
-      *edges = std::move(shorter);
-      if (edges->size() <= kMaxEdges || keep == 0) break;
-    }
-    if (edges->contains("")) *edges = {""};
-  }
-};
-
-Strings Concat(Strings a, Strings b) {
-  Strings out;
-  if (a.exact && b.exact) {
-    out.exact = Cross(*a.exact, *b.exact);
-    out.query = TrigramQuery::And(std::move(a.query), std::move(b.query));
-    out.Shrink();
-    return out;
-  }
-  const bool a_exact = a.exact.has_value();
-  const bool b_exact = b.exact.has_value();
-  a.Open();
-  b.Open();
-  const StringSet joint = Cross(a.suffixes, b.prefixes);
-  out.query = TrigramQuery::And(TrigramQuery::And(std::move(a.query), std::move(b.query)), AnyOf(joint));
-  out.prefixes = a_exact ? Cross(a.prefixes, b.prefixes) : std::move(a.prefixes);
-  out.suffixes = b_exact ? Cross(a.suffixes, b.suffixes) : std::move(b.suffixes);
-  out.Shrink();
-  return out;
-}
-
-Strings Alternate(Strings a, Strings b) {
-  if (a.exact && b.exact) {
-    a.exact->merge(*b.exact);
-    // Both queries hold for their own strings, so only their OR holds here.
-    a.query = TrigramQuery::Or(std::move(a.query), std::move(b.query));
-  } else {
-    a.Open();
-    b.Open();
-    a.prefixes.merge(b.prefixes);
-    a.suffixes.merge(b.suffixes);
-    a.query = TrigramQuery::Or(std::move(a.query), std::move(b.query));
-  }
-  a.Shrink();
-  return a;
-}
-
-// Requires both of two edges. False if this code cannot express that.
-bool Combine(Edge a, Edge* b) {
-  if (*b == Edge::kNone || a == *b) {
-    *b = a;
-    return true;
-  }
-  return a == Edge::kNone;
-}
-
-// A run of literal characters.
-struct Run {
-  std::string text;
-  Edge before = Edge::kNone;
-  Edge after = Edge::kNone;
-  bool folded = false;  // holds a letter that matches either case
-  bool cased = false;   // holds a letter that matches one case
-  bool pure = true;     // nothing is required beyond the text and its edges
-
-  static Run ZeroWidth(Edge before, Edge after, bool pure) {
-    return {.text = "", .before = before, .after = after, .folded = false, .cased = false, .pure = pure};
-  }
-
-  void Append(const Run& next) {
-    pure &= next.pure;
-    if (text.empty()) {
-      // Whatever held at this empty run holds where the next one starts.
-      const Edge start = before;
-      const Edge end = after;
-      *this = {.text = next.text,
-               .before = next.before,
-               .after = next.after,
-               .folded = next.folded,
-               .cased = next.cased,
-               .pure = pure};
-      pure &= Combine(start, &before);
-      if (next.text.empty()) {
-        pure &= Combine(end, &after);
-      } else {
-        pure &= end == Edge::kNone;
-      }
-      return;
-    }
-    if (next.text.empty()) {
-      // A word boundary is the same seen from either side, but no line starts
-      // after some text.
-      pure &= next.before != Edge::kLineEdge && Combine(next.before, &after) && Combine(next.after, &after);
-      return;
-    }
-    pure &= after == Edge::kNone && next.before == Edge::kNone;
-    text += next.text;
-    after = next.after;
-    folded |= next.folded;
-    cased |= next.cased;
-  }
-
-  RequiredLiterals ToLiterals(bool whole) const {
-    if (text.empty()) return {};
-    RequiredLiterals out{.any_of = {text},
-                         .ignore_case = folded,
-                         .is_whole = whole && pure && !(folded && cased),
-                         .before = Edge::kNone,
-                         .after = Edge::kNone};
-    if (out.is_whole) {
-      out.before = before;
-      out.after = after;
-    }
-    if (folded) FoldAscii(&out.any_of[0]);
-    return out;
-  }
-
-  static void FoldAscii(std::string* s) {
-    for (char& c : *s) c = static_cast<char>(trawl::FoldAscii(static_cast<unsigned char>(c)));
-  }
-};
-
-// Longer strings are rarer, and fewer strings are quicker to look for.
-bool IsBetter(const RequiredLiterals& a, const RequiredLiterals& b) {
-  if (a.empty() || b.empty()) return !a.empty();
-  if (a.ShortestLength() != b.ShortestLength()) return a.ShortestLength() > b.ShortestLength();
-  return a.any_of.size() < b.any_of.size();
-}
-
-void KeepBetter(RequiredLiterals candidate, RequiredLiterals* best) {
-  if (IsBetter(candidate, *best)) *best = std::move(candidate);
-}
-
-// What matches of either `a` or `b` contain.
-RequiredLiterals Union(RequiredLiterals a, RequiredLiterals b) {
-  if (a.empty() || b.empty() || a.any_of.size() + b.any_of.size() > kMaxLiterals) return {};
-  a.is_whole = false;
-  a.before = a.after = Edge::kNone;
-  a.any_of.insert(a.any_of.end(), std::make_move_iterator(b.any_of.begin()), std::make_move_iterator(b.any_of.end()));
-  if (a.ignore_case || b.ignore_case) {
-    a.ignore_case = true;
-    for (std::string& s : a.any_of) Run::FoldAscii(&s);
-  }
-  // Where "abc" is looked for, looking for "xabcy" as well adds nothing.
-  std::sort(a.any_of.begin(), a.any_of.end(),
-            [](const auto& x, const auto& y) { return x.size() != y.size() ? x.size() < y.size() : x < y; });
-  std::vector<std::string> kept;
-  for (std::string& s : a.any_of) {
-    const bool covered =
-        std::any_of(kept.begin(), kept.end(), [&](const auto& k) { return s.find(k) != std::string::npos; });
-    if (!covered) kept.push_back(std::move(s));
-  }
-  a.any_of = std::move(kept);
-  return a;
-}
-
+// What is known about one part of the pattern.
 struct Node {
-  Strings strings;
-  std::optional<Run> run;  // set if this part matches exactly one string
-  RequiredLiterals best;   // otherwise, the best that is known
+  Affixes affixes;
+  LiteralFacts literals;
+  WindowFacts window;
 
-  static Node Unknown() { return {.strings = Strings::Unknown(), .run = {}, .best = {}}; }
-  static Node ZeroWidth(Run run) { return {.strings = Strings::Exactly({""}), .run = std::move(run), .best = {}}; }
-  static Node Empty() { return ZeroWidth(Run::ZeroWidth(Edge::kNone, Edge::kNone, true)); }
-
-  RequiredLiterals Best() const { return run ? run->ToLiterals(/*whole=*/false) : best; }
+  static Node Unknown() {
+    return {.affixes = Affixes::Unknown(), .literals = LiteralFacts::Unknown(), .window = WindowFacts::Unknown()};
+  }
+  // Matches the empty string, but only where `run` allows it.
+  static Node Assertion(LiteralRun run) {
+    return {.affixes = Affixes::Exactly({""}),
+            .literals = LiteralFacts::Exactly(std::move(run)),
+            .window = WindowFacts::Assertion()};
+  }
+  static Node Empty() {
+    Node node = Assertion(LiteralRun::ZeroWidth(Edge::kNone, Edge::kNone, true));
+    node.window = WindowFacts::Empty();
+    return node;
+  }
+  // One character, of which every byte is in `set`. `exact` says that all
+  // ASCII characters in the set match.
+  static Node OneOf(const ByteSet& set, bool exact) {
+    Node node = Unknown();
+    node.window = set.has_non_ascii() ? WindowFacts::Character(set) : WindowFacts::Byte(set, exact);
+    return node;
+  }
 };
 
-// Joins parts in sequence, stitching neighbouring literals together.
+Node Alternate(Node a, Node b) {
+  return {.affixes = Alternate(std::move(a.affixes), std::move(b.affixes)),
+          .literals = Alternate(a.literals, b.literals),
+          .window = Alternate(a.window, b.window)};
+}
+
+// `max_is_one` tells "x?" from "x*".
+Node Repeat(Node node, int min, bool more, bool max_is_one) {
+  if (min == 0) {
+    if (!more) return Node::Empty();  // x{0}
+    Node out = Node::Unknown();
+    if (max_is_one) out.affixes = Alternate(std::move(node.affixes), Affixes::Exactly({""}));
+    out.window = Alternate(node.window, WindowFacts::Empty());
+    return out;
+  }
+  if (min == 1 && !more) return node;
+  return {.affixes = Repeat(node.affixes, min, more),
+          .literals = Repeat(node.literals),
+          .window = Repeat(node.window, min, more)};
+}
+
+// Joins parts in sequence.
 class Sequence {
  public:
   void Append(Node node) {
-    strings_ = Concat(std::move(strings_), std::move(node.strings));
-    if (node.run) {
-      run_.Append(*node.run);
-      return;
-    }
-    KeepBetter(run_.ToLiterals(false), &best_);
-    KeepBetter(std::move(node.best), &best_);
-    run_ = {};
-    single_run_ = false;
+    affixes_ = Concat(std::move(affixes_), std::move(node.affixes));
+    literals_.Append(std::move(node.literals));
+    window_ = Concat(window_, node.window);
   }
 
   Node Finish() && {
-    if (single_run_) return {.strings = std::move(strings_), .run = std::move(run_), .best = {}};
-    KeepBetter(run_.ToLiterals(false), &best_);
-    return {.strings = std::move(strings_), .run = {}, .best = std::move(best_)};
+    return {.affixes = std::move(affixes_), .literals = std::move(literals_).Finish(), .window = std::move(window_)};
   }
 
  private:
-  Strings strings_ = Strings::Exactly({""});
-  Run run_;
-  bool single_run_ = true;
-  RequiredLiterals best_;
+  Affixes affixes_ = Affixes::Exactly({""});
+  LiteralSequence literals_;
+  WindowFacts window_ = WindowFacts::Empty();
 };
 
-Node Repeat(Node node, int min, bool unbounded_or_more) {
-  if (min == 0) {
-    if (!unbounded_or_more) return Node::Empty();  // x{0}
-    return Node::Unknown();
+// The ASCII members of a POSIX class such as "alpha".
+std::optional<ByteSet> PosixClass(std::string_view name) {
+  static constexpr std::pair<std::string_view, std::string_view> kClasses[] = {
+      // Pairs of first and last characters.
+      {"alnum", "09AZaz"},
+      {"alpha", "AZaz"},
+      {"ascii", {"\0\x7F", 2}},
+      {"blank", "\t\t  "},
+      {"cntrl", {"\0\x1F\x7F\x7F", 4}},
+      {"digit", "09"},
+      {"graph", "!~"},
+      {"lower", "az"},
+      {"print", " ~"},
+      {"punct", "!/:@[`{~"},
+      {"space", "\t\r  "},
+      {"upper", "AZ"},
+      {"word", "09AZaz__"},
+      {"xdigit", "09AFaf"},
+  };
+  for (const auto& [known, ranges] : kClasses) {
+    if (name != known) continue;
+    ByteSet set;
+    for (size_t i = 0; i < ranges.size(); i += 2) {
+      set.AddRange(static_cast<unsigned char>(ranges[i]), static_cast<unsigned char>(ranges[i + 1]));
+    }
+    return set;
   }
-  Strings strings = node.strings;
-  // Copies bring nothing new to the query except where they touch.
-  Strings copy = node.strings;
-  copy.query = TrigramQuery::All();
-  for (int i = 1; i < std::min(min, kMaxCopies); ++i) strings = Concat(std::move(strings), copy);
-  if (unbounded_or_more || min > kMaxCopies) {
-    // Longer matches start and end with these strings and contain them.
-    strings.Open();
-    strings.Shrink();
-  }
-  if (min == 1 && !unbounded_or_more) return node;
-  return {.strings = std::move(strings), .run = {}, .best = node.Best()};
+  return std::nullopt;
 }
+
+// Collects what stands between "[" and "]".
+class ClassMembers {
+ public:
+  void AddUnknown() { known_ = few_ = false; }
+
+  void AddSet(const ByteSet& set) {
+    set_.Merge(set);
+    few_ = false;
+  }
+
+  void AddRange(uint32_t low, uint32_t high, bool ignore_case) {
+    // What the variants of letters outside ASCII are is not known here; some
+    // are ASCII letters.
+    if (ignore_case && high >= 0x80) return AddUnknown();
+    if (low < 0x80) {
+      ByteSet range;
+      range.AddRange(static_cast<unsigned char>(low), static_cast<unsigned char>(std::min(high, 0x7Fu)));
+      if (ignore_case) range.FoldCase();
+      set_.Merge(range);
+    }
+    if (high >= 0x80) set_.AddNonAscii();
+    few_ &= high - low < 2 * kMaxClass;
+    for (uint32_t c = low; few_ && c <= high; ++c) {
+      std::string s;
+      AppendUtf8(c, &s);
+      if (c < 0x80) s[0] = static_cast<char>(FoldAscii(static_cast<unsigned char>(c)));
+      strings_.insert(std::move(s));
+      few_ = c != '\n' && strings_.size() <= kMaxClass;
+    }
+  }
+
+  Node ToNode(bool negated) && {
+    ByteSet set = known_ ? set_ : ByteSet::Any();
+    if (negated && known_) {
+      set.Invert();
+      set.AddNonAscii();
+    }
+    set.Remove('\n');  // which never matches
+    Node node = Node::OneOf(set, /*exact=*/known_);
+    if (few_ && !negated) node.affixes = Affixes::Exactly(std::move(strings_));
+    return node;
+  }
+
+ private:
+  ByteSet set_;
+  bool known_ = true;  // set_ holds all members, and no more ASCII characters than that
+  bool few_ = true;    // strings_ holds all members
+  StringSet strings_;
+};
 
 // Follows RE2's syntax. The pattern is known to be valid, so this only has to
 // be right about valid patterns; whatever it does not know sets `failed_`.
@@ -369,28 +246,29 @@ class Parser {
     // A newline never matches; saying "unknown" is safe and simpler. Other
     // letters have case variants this code does not know.
     if (c == '\n' || (ignore_case && c >= 0x80)) return Node::Unknown();
-    Run run;
+    LiteralRun run;
     AppendUtf8(c, &run.text);
     run.folded = ignore_case && IsAsciiLetter(c);
     run.cased = !ignore_case && IsAsciiLetter(c);
     std::string folded = run.text;
     if (c < 0x80) folded[0] = static_cast<char>(FoldAscii(static_cast<unsigned char>(c)));
-    return {.strings = Strings::Exactly({std::move(folded)}), .run = std::move(run), .best = {}};
+    WindowFacts window = WindowFacts::Empty();
+    for (const char byte : run.text) {
+      ByteSet set = ByteSet::Of(static_cast<unsigned char>(byte));
+      if (ignore_case) set.FoldCase();
+      window = Concat(window, WindowFacts::Byte(set, /*exact=*/c < 0x80));
+    }
+    return {.affixes = Affixes::Exactly({std::move(folded)}),
+            .literals = LiteralFacts::Exactly(std::move(run)),
+            .window = std::move(window)};
   }
 
   Node ParseAlternation(bool ignore_case, int depth) {
     if (depth > kMaxDepth) return Fail();
     // "(?i)" holds to the end of the group, across "|".
-    Node first = ParseSequence(&ignore_case, depth);
-    if (!rest_.starts_with('|')) return first;
-    Strings strings = std::move(first.strings);
-    RequiredLiterals best = first.Best();
-    while (!failed_ && Eat("|")) {
-      Node next = ParseSequence(&ignore_case, depth);
-      best = Union(std::move(best), next.Best());
-      strings = Alternate(std::move(strings), std::move(next.strings));
-    }
-    return {.strings = std::move(strings), .run = {}, .best = std::move(best)};
+    Node node = ParseSequence(&ignore_case, depth);
+    while (!failed_ && Eat("|")) node = Alternate(std::move(node), ParseSequence(&ignore_case, depth));
+    return node;
   }
 
   Node ParseSequence(bool* ignore_case, int depth) {
@@ -410,13 +288,7 @@ class Parser {
       bool more = false;
       if (EatRepetition(&min, &more)) {
         if (!last) return Fail();
-        if (min == 0 && more && max_is_one_) {
-          Node optional = Node::Unknown();
-          optional.strings = Alternate(std::move(last->strings), Strings::Exactly({""}));
-          last = std::move(optional);
-        } else {
-          last = Repeat(*std::move(last), min, more);
-        }
+        last = Repeat(*std::move(last), min, more, max_is_one_);
         continue;
       }
       if (rest_.starts_with("(?") && !rest_.starts_with("(?P<") && !rest_.starts_with("(?<")) {
@@ -529,38 +401,47 @@ class Parser {
   }
 
   Node ParseAtom(bool ignore_case) {
-    if (Eat(".")) return Node::Unknown();
-    if (Eat("^")) return Node::ZeroWidth(Run::ZeroWidth(Edge::kLineEdge, Edge::kNone, true));
-    if (Eat("$")) return Node::ZeroWidth(Run::ZeroWidth(Edge::kNone, Edge::kLineEdge, true));
+    if (Eat(".")) return Node::OneOf(ByteSet::Any(), /*exact=*/false);
+    if (Eat("^")) return Node::Assertion(LiteralRun::ZeroWidth(Edge::kLineEdge, Edge::kNone, true));
+    if (Eat("$")) return Node::Assertion(LiteralRun::ZeroWidth(Edge::kNone, Edge::kLineEdge, true));
     if (Eat("[")) return ParseClass(ignore_case);
     if (!rest_.starts_with('\\')) return Character(NextRune(), ignore_case);
-    if (Eat("\\b")) return Node::ZeroWidth(Run::ZeroWidth(Edge::kWordBoundary, Edge::kNone, true));
-    if (Eat("\\B")) return Node::ZeroWidth(Run::ZeroWidth(Edge::kNone, Edge::kNone, false));
+    if (Eat("\\b")) return Node::Assertion(LiteralRun::ZeroWidth(Edge::kWordBoundary, Edge::kNone, true));
+    if (Eat("\\B")) return Node::Assertion(LiteralRun::ZeroWidth(Edge::kNone, Edge::kNone, false));
     if (Eat("\\A") || Eat("\\z")) {
       line_by_line_ = true;
-      return Node::ZeroWidth(Run::ZeroWidth(Edge::kNone, Edge::kNone, false));
+      return Node::Assertion(LiteralRun::ZeroWidth(Edge::kNone, Edge::kNone, false));
     }
     if (Eat("\\C")) {  // any byte, even a newline
       line_by_line_ = true;
       return Node::Unknown();
     }
-    if (EatNamedClass()) return Node::Unknown();
+    ClassMembers named;
+    if (EatNamedClass(ignore_case, &named)) return std::move(named).ToNode(/*negated=*/false);
     const auto c = ParseEscape();
     return c ? Character(*c, ignore_case) : Fail();
   }
 
-  // \d, \pL, \p{Greek} and so on.
-  bool EatNamedClass() {
+  // Reads \d, \pL, \p{Greek} and so on, and adds them to `members`.
+  bool EatNamedClass(bool ignore_case, ClassMembers* members) {
     if (rest_.size() < 2 || rest_[0] != '\\') return false;
-    switch (rest_[1]) {
+    const char kind = rest_[1];
+    switch (kind) {
       case 'd':
       case 'D':
       case 's':
       case 'S':
       case 'w':
-      case 'W':
+      case 'W': {
         rest_.remove_prefix(2);
+        // The names of the POSIX classes that hold the same ASCII characters,
+        // except that \s leaves out the vertical tab.
+        const char lower = static_cast<char>(kind | 0x20);
+        ByteSet set = *PosixClass(lower == 'd' ? "digit" : lower == 's' ? "space" : "word");
+        if (lower == 's') set.Remove('\v');
+        AddNamed(set, /*negated=*/kind != lower, ignore_case, members);
         return true;
+      }
       case 'p':
       case 'P':
         rest_.remove_prefix(2);
@@ -574,10 +455,41 @@ class Parser {
         } else {
           NextRune();
         }
+        members->AddUnknown();
         return true;
       default:
         return false;
     }
+  }
+
+  // Reads "[:alpha:]" or "[:^alpha:]" within a class.
+  bool EatPosixClass(bool ignore_case, ClassMembers* members) {
+    if (!rest_.starts_with("[:")) return false;
+    const size_t close = rest_.find(":]", 2);
+    if (close == std::string_view::npos) return false;
+    std::string_view name = rest_.substr(2, close - 2);
+    rest_.remove_prefix(close + 2);
+    const bool negated = name.starts_with('^');
+    if (negated) name.remove_prefix(1);
+    if (const auto set = PosixClass(name)) {
+      AddNamed(*set, negated, ignore_case, members);
+    } else {
+      members->AddUnknown();
+    }
+    return true;
+  }
+
+  void AddNamed(ByteSet set, bool negated, bool ignore_case, ClassMembers* members) {
+    if (ignore_case) {
+      // Some letters outside ASCII are variants of "k" and "s".
+      folds_case_ = true;
+      set.FoldCase();
+    }
+    if (negated) {
+      set.Invert();
+      set.AddNonAscii();
+    }
+    members->AddSet(set);
   }
 
   static int HexDigit(char c) {
@@ -629,21 +541,10 @@ class Parser {
   Node ParseClass(bool ignore_case) {
     if (ignore_case) folds_case_ = true;
     const bool negated = Eat("^");
-    bool too_many = negated;
-    StringSet members;
+    ClassMembers members;
     for (bool first = true; first || !rest_.starts_with(']'); first = false) {
       if (failed_ || rest_.empty()) return Fail();
-      if (rest_.starts_with("[:")) {
-        if (const size_t close = rest_.find(":]", 2); close != std::string_view::npos) {
-          rest_.remove_prefix(close + 2);
-          too_many = true;
-          continue;
-        }
-      }
-      if (EatNamedClass()) {
-        too_many = true;
-        continue;
-      }
+      if (EatPosixClass(ignore_case, &members) || EatNamedClass(ignore_case, &members)) continue;
       const auto low = ParseClassCharacter();
       auto high = low;
       if (rest_.size() >= 2 && rest_[0] == '-' && rest_[1] != ']') {
@@ -651,24 +552,10 @@ class Parser {
         high = ParseClassCharacter();
       }
       if (!low || !high || *high < *low) return Fail();
-      if (*high - *low >= 2 * kMaxClass) {
-        too_many = true;
-        continue;
-      }
-      for (uint32_t c = *low; c <= *high; ++c) {
-        if (c == '\n' || (ignore_case && c >= 0x80)) {
-          too_many = true;
-          break;
-        }
-        std::string s;
-        AppendUtf8(c, &s);
-        if (c < 0x80) s[0] = static_cast<char>(FoldAscii(static_cast<unsigned char>(c)));
-        members.insert(std::move(s));
-      }
+      members.AddRange(*low, *high, ignore_case);
     }
     rest_.remove_prefix(1);
-    if (too_many || members.size() > kMaxClass) return Node::Unknown();
-    return {.strings = Strings::Exactly(std::move(members)), .run = {}, .best = {}};
+    return std::move(members).ToNode(negated);
   }
 
   std::optional<uint32_t> ParseClassCharacter() {
@@ -688,12 +575,6 @@ class Parser {
 
 }  // namespace
 
-size_t RequiredLiterals::ShortestLength() const {
-  size_t shortest = std::numeric_limits<size_t>::max();
-  for (const std::string& s : any_of) shortest = std::min(shortest, s.size());
-  return any_of.empty() ? 0 : shortest;
-}
-
 Plan MakePlan(std::string_view pattern, const PlanOptions& options) {
   Parser parser(pattern, options.ignore_case);
   std::optional<Node> node;
@@ -703,14 +584,15 @@ Plan MakePlan(std::string_view pattern, const PlanOptions& options) {
   } else {
     node = parser.Parse();
   }
-  if (!node) return {.query = TrigramQuery::All(), .literals = {}, .folds_case = true, .line_by_line = true};
+  if (!node)
+    return {.query = TrigramQuery::All(), .literals = {}, .window = {}, .folds_case = true, .line_by_line = true};
 
-  RequiredLiterals literals = node->run ? node->run->ToLiterals(/*whole=*/true) : std::move(node->best);
-  node->strings.Open();
-  node->strings.Shrink();
+  node->affixes.Open();
+  node->affixes.Shrink();
   return {
-      .query = std::move(node->strings.query),
-      .literals = std::move(literals),
+      .query = std::move(node->affixes.query),
+      .literals = node->literals.run ? node->literals.run->ToLiterals(/*whole=*/true) : std::move(node->literals.best),
+      .window = std::move(node->window.best),
       .folds_case = parser.folds_case(),
       .line_by_line = parser.line_by_line(),
   };

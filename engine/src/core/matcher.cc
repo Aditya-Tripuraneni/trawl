@@ -1,11 +1,43 @@
 #include "core/matcher.h"
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 
 namespace trawl {
+namespace {
+
+// Rough costs, in nanoseconds, from engine/bench/search_bench.cc. First those
+// of going through a byte of text.
+constexpr double kLiteralNs = 0.05;
+constexpr double kManyLiteralsNs = 0.15;
+constexpr double kWindowNs = 0.15;
+constexpr double kWholeTextNs = 1.2;
+constexpr double kLineByLineNs = 5;
+// Then those of each place found: running RE2 on its line, or just going on
+// with the next line.
+constexpr double kConfirmNs = 150;
+constexpr double kNextLineNs = 10;
+
+// An estimate of how many bytes in source code start one of the literals.
+double Frequency(const RequiredLiterals& literals) {
+  double sum = 0;
+  for (const std::string& s : literals.any_of) {
+    double f = 1;
+    for (const char c : s) {
+      ByteSet set = ByteSet::Of(static_cast<unsigned char>(c));
+      if (literals.ignore_case) set.FoldCase();
+      f *= set.Frequency();
+    }
+    sum += f;
+  }
+  return sum;
+}
+
+}  // namespace
 
 absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOptions& options) {
   if (options.pattern.empty()) return absl::InvalidArgumentError("the pattern is empty");
@@ -33,27 +65,54 @@ absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOpt
 }
 
 LineMatcher::LineMatcher(Plan plan, std::unique_ptr<RE2> regex) : plan_(std::move(plan)), regex_(std::move(regex)) {
+  ChooseStrategy();
   const RequiredLiterals& literals = plan_.literals;
-  if (literals.is_whole) {
-    one_literal_.emplace(literals.any_of[0], literals.ignore_case);
-    strategy_ = Strategy::kLiteral;
-  } else if (literals.any_of.size() == 1 && literals.ShortestLength() >= 2) {
-    // A single character is on so many lines that starting RE2 for each takes
-    // longer than running it over everything.
-    one_literal_.emplace(literals.any_of[0], literals.ignore_case);
-    strategy_ = Strategy::kLiteralFirst;
-  } else if (literals.ShortestLength() >= MultiLiteralFinder::kMinLength) {
-    many_literals_.emplace(literals.any_of, literals.ignore_case);
-    strategy_ = Strategy::kLiteralFirst;
-  } else {
-    strategy_ = plan_.line_by_line ? Strategy::kLineByLine : Strategy::kWholeText;
+  if (strategy_ == Strategy::kWindow || strategy_ == Strategy::kWindowFirst) {
+    window_.emplace(plan_.window.window);
+  } else if (strategy_ == Strategy::kLiteral || strategy_ == Strategy::kLiteralFirst) {
+    if (literals.any_of.size() == 1) {
+      one_literal_.emplace(literals.any_of[0], literals.ignore_case);
+    } else {
+      many_literals_.emplace(literals.any_of, literals.ignore_case);
+    }
   }
 }
 
+void LineMatcher::ChooseStrategy() {
+  const RequiredLiterals& literals = plan_.literals;
+  if (literals.is_whole) {
+    strategy_ = Strategy::kLiteral;
+    return;
+  }
+  strategy_ = RegexOnly();
+  double lowest = plan_.line_by_line ? kLineByLineNs : kWholeTextNs;
+  const auto consider = [&](Strategy strategy, double cost) {
+    if (cost >= lowest) return;
+    lowest = cost;
+    strategy_ = strategy;
+  };
+  if (literals.any_of.size() == 1) {
+    consider(Strategy::kLiteralFirst, kLiteralNs + Frequency(literals) * kConfirmNs);
+  } else if (literals.ShortestLength() >= MultiLiteralFinder::kMinLength) {
+    consider(Strategy::kLiteralFirst, kManyLiteralsNs + Frequency(literals) * kConfirmNs);
+  }
+  if (!plan_.window.window.empty()) {
+    const double frequency = std::exp2(-plan_.window.rarity / 16.0);
+    if (plan_.window.is_match) {
+      consider(Strategy::kWindow, kWindowNs + frequency * kNextLineNs);
+    } else {
+      consider(Strategy::kWindowFirst, kWindowNs + frequency * kConfirmNs);
+    }
+  }
+}
+
+bool LineMatcher::NeedsConfirming(Strategy strategy) {
+  return strategy == Strategy::kLiteralFirst || strategy == Strategy::kWindowFirst || strategy == Strategy::kLineByLine;
+}
+
 LineMatcher::Strategy LineMatcher::StrategyFor(bool exotic) const {
-  // The literal finders fold only ASCII letters, which is not enough here.
-  if (exotic && plan_.folds_case) return plan_.line_by_line ? Strategy::kLineByLine : Strategy::kWholeText;
-  return strategy_;
+  // The finders fold only ASCII letters, which is not enough here.
+  return exotic && plan_.folds_case ? RegexOnly() : strategy_;
 }
 
 size_t LineMatcher::FindCandidate(Strategy strategy, std::string_view text, size_t from) const {
@@ -62,6 +121,9 @@ size_t LineMatcher::FindCandidate(Strategy strategy, std::string_view text, size
       return FindWholeLiteral(text, from);
     case Strategy::kLiteralFirst:
       return one_literal_ ? one_literal_->Find(text, from) : many_literals_->Find(text, from);
+    case Strategy::kWindow:
+    case Strategy::kWindowFirst:
+      return window_->Find(text, from);
     case Strategy::kWholeText: {
       absl::string_view match;
       if (!regex_->Match(text, from, text.size(), RE2::UNANCHORED, &match, 1)) return npos;

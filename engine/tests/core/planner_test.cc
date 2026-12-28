@@ -8,6 +8,8 @@
 namespace trawl {
 namespace {
 
+using namespace std::string_literals;
+
 std::string Query(std::string_view pattern, PlanOptions options = {}) {
   return MakePlan(pattern, options).query.ToString();
 }
@@ -104,6 +106,75 @@ TEST(Planner, RequiredLiteral) {
   EXPECT_EQ(literal("a\\nb"), "a") << "matches nothing, but must not claim otherwise";
 }
 
+// Writes a window as one class per byte, such as "[0-9]-". A "!" at the end
+// says that whatever fits is a match.
+std::string WindowOf(std::string_view pattern, PlanOptions options = {}) {
+  const RequiredWindow w = MakePlan(pattern, options).window;
+  std::string out;
+  for (const ByteSet& set : w.window) {
+    std::string members;
+    for (unsigned c = 0; c < 0x80; ++c) {
+      const auto has = [&](unsigned b) { return b < 0x80 && set.Contains(static_cast<unsigned char>(b)); };
+      if (!has(c)) continue;
+      const unsigned first = c;
+      while (has(c + 1)) ++c;
+      members += static_cast<char>(first);
+      if (c > first + 1) members += '-';
+      if (c > first) members += static_cast<char>(c);
+    }
+    if (set == ByteSet::Any()) {
+      out += '.';
+    } else if (set.has_non_ascii()) {
+      out += "[" + members + "+]";
+    } else {
+      out += members.size() == 1 ? members : "[" + members + "]";
+    }
+  }
+  return out + (w.is_match ? "!" : "");
+}
+
+TEST(Planner, RequiredWindow) {
+  EXPECT_EQ(WindowOf("[A-C]{3}_\\d"), "[A-C][A-C][A-C]_[0-9]!");
+  EXPECT_EQ(WindowOf("[A-C]{2,}"), "[A-C][A-C]!");
+  EXPECT_EQ(WindowOf("[A-C]+_[0-9]+"), "[A-C]_[0-9]!") << "one of each is enough for a match";
+  EXPECT_EQ(WindowOf("x*ab.*"), "ab!");
+  EXPECT_EQ(WindowOf("[A-C]+-x+-[0-9]+"), "[A-C]-x") << "the middle can be longer, so finding it is not enough";
+  EXPECT_EQ(WindowOf("\\bx[ab]"), "x[ab]") << "a boundary is checked by the regex";
+  EXPECT_EQ(WindowOf("x$"), "x");
+  EXPECT_EQ(WindowOf("a|b"), "[ab]!");
+  EXPECT_EQ(WindowOf("ab|ac"), "a[bc]!");
+  EXPECT_EQ(WindowOf("ab|cd"), "[ac][bd]") << "ad would fit too";
+  EXPECT_EQ(WindowOf("1ab|b"), "b");
+  EXPECT_EQ(WindowOf("(ab)?"), "") << "nothing is required";
+  EXPECT_EQ(WindowOf("x{0}y"), "y!");
+  EXPECT_EQ(WindowOf("(a?b?){2}c"), "c!");
+  EXPECT_EQ(WindowOf("aB", {.ignore_case = true}), "[Aa][Bb]!");
+  EXPECT_EQ(WindowOf("a.b", {.literal = true}), "a.b!") << "here the dot is a dot";
+}
+
+TEST(Planner, RequiredWindowOfClasses) {
+  EXPECT_EQ(WindowOf("[[:upper:]x]"), "[A-Zx]!");
+  EXPECT_EQ(WindowOf("(?i)[[:upper:]]"), "[A-Za-z]!");
+  EXPECT_EQ(WindowOf("\\w"), "[0-9A-Z_a-z]!");
+  EXPECT_EQ(WindowOf("[^\\x00-\\x60\\x63-\\x7f]"), "[ab+]") << "or a character outside ASCII";
+  EXPECT_EQ(WindowOf("[^\\W\\d_A-Z]x"), "[a-z+]x");
+  EXPECT_EQ(WindowOf("x[^a]"), "x[\0-\t\v-`b-\x7F+]"s);
+  EXPECT_EQ(WindowOf("x\\pL"), "x.");
+  EXPECT_EQ(WindowOf("x[^\\pL]"), "x.") << "what is not known cannot be negated";
+  EXPECT_EQ(WindowOf("(?i)x[\xE2\x84\xAA]"), "[Xx].") << "the Kelvin sign also matches k";
+  EXPECT_EQ(WindowOf("\xC3\xA9"), "[+][+]");
+  EXPECT_EQ(WindowOf("x.y"), "x.");
+}
+
+TEST(Planner, LongWindowsAreCut) {
+  EXPECT_EQ(MakePlan("[ab]{64}", {}).window.window.size(), 64u);
+  EXPECT_TRUE(MakePlan("[ab]{64}", {}).window.is_match);
+  EXPECT_EQ(MakePlan("[ab]{65}", {}).window.window.size(), 64u);
+  EXPECT_FALSE(MakePlan("[ab]{65}", {}).window.is_match);
+  EXPECT_FALSE(MakePlan("([ab]{9}){9}", {}).window.is_match);
+  EXPECT_FALSE(MakePlan("([ab]+c){3}", {}).window.is_match);
+}
+
 TEST(Planner, LineByLineWhenTextEdgesMatter) {
   EXPECT_FALSE(MakePlan("^abc$", {}).line_by_line);
   EXPECT_TRUE(MakePlan("\\Aabc", {}).line_by_line);
@@ -122,10 +193,13 @@ TEST(Planner, HugePatternsStaySmallAndFast) {
   for (int i = 0; i < 20; ++i) repeats = "(" + repeats + "){3}";
   std::string alternatives = "abc0";
   for (int i = 1; i < 3000; ++i) alternatives += "|x" + std::to_string(i) + "yz";
+  std::string words;
+  while (words.size() < 4000) words += "\\w";
+  std::string literal(4000, 'x');
   std::string classes;
   for (int i = 0; i < 500; ++i) classes += "[abc][def]";
-  for (const std::string& pattern :
-       {std::string("(a|b|c){0,20}"), std::string("(abc|bcd|cde){20}"), nested, repeats, alternatives, classes}) {
+  for (const std::string& pattern : {std::string("(a|b|c){0,20}"), std::string("(abc|bcd|cde){20}"), nested, repeats,
+                                     alternatives, classes, words, literal, "(" + words.substr(0, 1000) + "){1,2}"}) {
     const auto start = std::chrono::steady_clock::now();
     const Plan plan = MakePlan(pattern, {});
     const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;

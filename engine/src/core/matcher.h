@@ -5,13 +5,18 @@
 //
 //   kLiteral        The pattern is a fixed string, perhaps with word or line
 //                   boundaries. Look for it; no regex engine needed.
+//   kWindow         The pattern is a run of bytes from certain sets, or a line
+//                   has a match exactly if it has such a run. Look for that.
 //   kLiteralFirst   Every match contains one of a few strings. Look for those,
 //                   then run RE2 on just the lines that have one.
+//   kWindowFirst    The same with a run of bytes from certain sets.
 //   kWholeText      Run RE2 over all of the text at once.
 //   kLineByLine     Run RE2 on every line separately. Needed when the pattern
 //                   can tell a line from a text.
 //
-// All of them give the answer that the last one defines.
+// All of them give the answer that the last one defines. Which one is quickest
+// is estimated from how common the bytes involved are in source code. If that
+// turns out wrong for some text, the search of it goes on with kWholeText.
 #pragma once
 
 #include <cstdint>
@@ -23,6 +28,7 @@
 #include "core/literal.h"
 #include "core/planner.h"
 #include "core/searcher.h"
+#include "core/window.h"
 #include "re2/re2.h"
 
 namespace trawl {
@@ -47,11 +53,16 @@ class LineMatcher {
   const Plan& plan() const { return plan_; }
 
  private:
-  enum class Strategy { kLiteral, kLiteralFirst, kWholeText, kLineByLine };
+  enum class Strategy { kLiteral, kWindow, kLiteralFirst, kWindowFirst, kWholeText, kLineByLine };
 
   LineMatcher(Plan plan, std::unique_ptr<RE2> regex);
 
+  void ChooseStrategy();
   Strategy StrategyFor(bool exotic) const;
+  // Runs RE2 over everything, which is always right.
+  Strategy RegexOnly() const { return plan_.line_by_line ? Strategy::kLineByLine : Strategy::kWholeText; }
+  // Whether what FindCandidate() finds still has to be checked.
+  static bool NeedsConfirming(Strategy strategy);
   // A place in the next line that may match, or npos if there is none.
   size_t FindCandidate(Strategy strategy, std::string_view text, size_t from) const;
   size_t FindWholeLiteral(std::string_view text, size_t from) const;
@@ -60,10 +71,17 @@ class LineMatcher {
 
   static constexpr size_t npos = std::string_view::npos;
 
+  // In the time that RE2 takes to turn down one line on its own, it gets
+  // through about this much text in one go.
+  static constexpr size_t kBytesPerMiss = 128;
+  // Misses are not counted against a strategy before this much text.
+  static constexpr size_t kPatienceBytes = 2048;
+
   Plan plan_;
   std::unique_ptr<RE2> regex_;
   std::optional<LiteralFinder> one_literal_;
   std::optional<MultiLiteralFinder> many_literals_;
+  std::optional<WindowFinder> window_;
   Strategy strategy_;
 };
 
@@ -73,8 +91,8 @@ void LineMatcher::ForEachLine(std::string_view text, bool exotic, Visit visit) c
   // A final newline ends the last line rather than starting another.
   if (text.ends_with('\n')) text.remove_suffix(1);
 
-  const Strategy strategy = StrategyFor(exotic);
-  const bool confirm = strategy == Strategy::kLiteralFirst || strategy == Strategy::kLineByLine;
+  Strategy strategy = StrategyFor(exotic);
+  size_t misses = 0;
   for (size_t line = 0; line <= text.size();) {
     const size_t at = FindCandidate(strategy, text, line);
     if (at == npos) return;
@@ -82,8 +100,10 @@ void LineMatcher::ForEachLine(std::string_view text, bool exotic, Visit visit) c
     while (begin > line && text[begin - 1] != '\n') --begin;
     size_t end = text.find('\n', at);
     if (end == npos) end = text.size();
-    if (!confirm || Matches(text.substr(begin, end - begin))) {
+    if (!NeedsConfirming(strategy) || Matches(text.substr(begin, end - begin))) {
       if (!visit(begin, end)) return;
+    } else if (++misses * kBytesPerMiss > end + kPatienceBytes) {
+      strategy = RegexOnly();
     }
     line = end + 1;
   }
