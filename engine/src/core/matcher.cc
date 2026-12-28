@@ -48,7 +48,6 @@ absl::StatusOr<std::unique_ptr<LineMatcher>> LineMatcher::Create(const SearchOpt
   re2_options.set_case_sensitive(!options.ignore_case);
   re2_options.set_literal(options.literal);
   re2_options.set_never_nl(true);
-  re2_options.set_never_capture(true);
   auto regex = std::make_unique<RE2>(options.pattern, re2_options);
   if (!regex->ok()) return absl::InvalidArgumentError(absl::StrCat("bad pattern: ", regex->error()));
 

@@ -343,6 +343,20 @@ TEST(Searcher, ChecksForCancellationWithinALargeFile) {
   EXPECT_EQ(r.status().code(), absl::StatusCode::kCancelled);
 }
 
+// RE2 simplifies patterns further if told that groups do not matter, and these
+// then behave differently.
+TEST(Searcher, GroupsKeepTheirMeaning) {
+  TempDir dir;
+  const std::vector<Doc> docs = {{"r", "p", "\xE0\x80\xAF\n"}, {"r", "q", "{}\n"}};
+  auto segment = BuildAndOpen(dir, docs);
+  SearchOptions o = Everything("([A-Z])|[^A-Z]");
+  o.ignore_case = true;
+  ExpectSameAsFullScan(*segment, docs, o);
+  const auto r = Search(*segment, Everything("{((s?.?)*?)*"));
+  ASSERT_TRUE(r.ok());
+  EXPECT_EQ(r->files.at(0).lines.at(0).ranges, (std::vector<ByteRange>{{0, 1}}));
+}
+
 TEST(Searcher, HighlightsMatchesThatCrossTheCut) {
   TempDir dir;
   const std::string start(kMaxLineBytes - 2, '.');
