@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Proves that updates go unnoticed: in a temporary Kubernetes cluster on this
+# machine, replaces all servers, evicts them all as draining their nodes would,
+# and replaces the index, while searches keep coming.
+# Every answer must be there, be complete, and have the totals that a plain scan
+# of the files finds.
+#
+# usage: bench/rollout/run.sh
+#
+#   QPS=50 SECONDS_PER_STEP=130    the load during each of the three steps
+#   JOBS=N                         compilers to run at once for the images
+#
+# Needs Docker, kubectl, Go and git, and downloads kind and its node image. The
+# cluster and everything in it is deleted at the end. Your own kubectl
+# configuration is not touched.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$root"
+qps="${QPS:-50}"
+seconds="${SECONDS_PER_STEP:-130}"
+cluster=trawl-rollout
+kind_version=v0.33.0
+url=https://github.com/BurntSushi/ripgrep.git
+old=15.1.0
+new=16.0.0
+
+work="$(mktemp -d)"
+export KUBECONFIG="$work/kubeconfig"
+created=
+cleanup() {
+  local status=$?
+  trap - EXIT
+  if [[ -n "$created" ]]; then
+    if ((status != 0)); then
+      echo "--- state of the cluster at the failure" >&2
+      kubectl -n trawl get pods >&2 || true
+      kubectl -n trawl logs --selector=app.kubernetes.io/part-of=trawl --all-containers --prefix --tail=8 >&2 || true
+    fi
+    "$kind" delete cluster --name "$cluster" || true
+  fi
+  docker image rm trawl-rollout >/dev/null 2>&1 || true
+  rm -rf -- "$work"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+mkdir -p data/tools
+GOBIN="$root/data/tools" go install "sigs.k8s.io/kind@$kind_version"
+kind="$root/data/tools/kind"
+if [[ " $("$kind" get clusters --quiet | tr '\n' ' ') " == *" $cluster "* ]]; then
+  echo "error: there is already a kind cluster named $cluster; if it is left over, delete it with" >&2
+  echo "  $kind delete cluster --name $cluster" >&2
+  exit 1
+fi
+
+echo "building the images"
+for target in shard ingest server; do
+  docker build --quiet ${JOBS:+--build-arg "JOBS=$JOBS"} -f deploy/docker/Dockerfile --target "$target" -t "trawl-$target" .
+done
+mkdir "$work/image"
+CGO_ENABLED=0 GOOS=linux GOARCH="$(docker version --format '{{.Server.Arch}}')" go build -o "$work/image/rollout" ./bench/rollout
+printf 'FROM scratch\nCOPY rollout /rollout\nENTRYPOINT ["/rollout"]\n' >"$work/image/Dockerfile"
+docker build --quiet -t trawl-rollout "$work/image"
+
+echo "working out the right answers"
+go build -o "$work/rollout" ./bench/rollout
+ingest() { docker run --rm --user "$(id -u):$(id -g)" --volume "$work:/work" trawl-ingest "$@"; }
+generation_of() { # the id is the same wherever this version is indexed
+  git init --quiet --bare "$work/$1.git"
+  git -C "$work/$1.git" fetch --quiet --depth 1 "$url" "refs/tags/$1:refs/tags/$1"
+  ingest --repo "ripgrep=/work/$1.git@$1" --shards 2 --out "/work/index-$1" 2>>"$work/ingest.log"
+  ingest --repo "ripgrep=/work/$1.git@$1" --export "/work/files-$1" 2>>"$work/ingest.log"
+  readlink "$work/index-$1/current"
+}
+old_generation="$(generation_of "$old")"
+new_generation="$(generation_of "$new")"
+echo "ripgrep $old is generation $old_generation, $new is $new_generation"
+"$work/rollout" truth "$old_generation=$work/files-$old" "$new_generation=$work/files-$new" >"$work/truth.json"
+
+k() { kubectl --namespace trawl "$@"; }
+publish() { # indexes a version in the cluster; the shards do not load it yet
+  k delete job trawl-ingest --ignore-not-found
+  kubectl kustomize bench/rollout | sed "s/ROLLOUT_VERSION/$1/" | kubectl apply --filename - >/dev/null
+  k wait --for=condition=complete --timeout=10m job/trawl-ingest
+}
+updated() {
+  k rollout status --timeout=5m statefulset/trawl-shard-0
+  k rollout status --timeout=5m statefulset/trawl-shard-1
+  k rollout status --timeout=5m deployment/trawl-server
+} >/dev/null
+
+echo "starting the cluster"
+created=yes
+"$kind" create cluster --name "$cluster" --wait 120s --quiet
+"$kind" load docker-image --name "$cluster" --quiet trawl-shard trawl-ingest trawl-server trawl-rollout
+publish "$old"
+k create configmap rollout-truth --from-file="$work/truth.json"
+updated
+
+# step NAME FIRST_GENERATION LAST_GENERATION UPDATE: runs UPDATE under load
+step() {
+  local name="$1" began
+  echo "== $name"
+  sed -e "s/ROLLOUT_JOB/$name/" -e "s/ROLLOUT_QPS/$qps/" -e "s/ROLLOUT_SECONDS/$seconds/" \
+    -e "s/ROLLOUT_FIRST/$2/" -e "s/ROLLOUT_LAST/$3/" bench/rollout/check.yaml | kubectl apply --filename - >/dev/null
+  k wait --for=condition=ready --timeout=60s pod --selector="job-name=$name" >/dev/null
+  until [[ "$(k logs "job/$name")" == *sending* ]]; do sleep 0.2; done
+  began=$SECONDS
+  "$4"
+  updated
+  echo "the update took $((SECONDS - began)) s"
+  if [[ "$(k get job "$name" --output 'jsonpath={.status.active}')" != 1 ]]; then
+    k logs "job/$name"
+    echo "error: the searches ended before the update did, or failed; see above, or raise SECONDS_PER_STEP" >&2
+    exit 1
+  fi
+  until [[ "$(k get job "$name" --output 'jsonpath={.status.conditions[*].type}')" =~ (Complete|Failed) ]]; do sleep 1; done
+  k logs "job/$name"
+  [[ "$(k get job "$name" --output 'jsonpath={.status.succeeded}')" == 1 ]] || exit 1
+}
+
+restart_everything() {
+  k rollout restart statefulset/trawl-shard-0 statefulset/trawl-shard-1 deployment/trawl-server >/dev/null
+}
+# Evicts one pod as kubectl drain does: again and again until the disruption
+# budget allows it. The cluster has a single node, which cannot itself be drained.
+evict() {
+  local deadline=$((SECONDS + 120))
+  until kubectl create --raw "/api/v1/namespaces/trawl/pods/$1/eviction" --filename - >/dev/null 2>>"$work/evict.log" \
+    <<<"{\"apiVersion\": \"policy/v1\", \"kind\": \"Eviction\", \"metadata\": {\"name\": \"$1\", \"namespace\": \"trawl\"}}"; do
+    if ((SECONDS > deadline)); then
+      echo "error: cannot evict $1: $(tail -1 "$work/evict.log")" >&2
+      return 1
+    fi
+    sleep 0.5
+  done
+}
+evict_everything() {
+  local pod evictions=()
+  # All at the same time, so that only the disruption budgets keep order.
+  for pod in $(k get pods --selector='app.kubernetes.io/name in (trawl-shard, trawl-server)' --output name); do
+    evict "${pod#pod/}" &
+    evictions+=($!)
+  done
+  for pod in "${evictions[@]}"; do wait "$pod"; done
+  echo "$(grep -c "disruption budget" "$work/evict.log" || true) evictions had to wait for a disruption budget"
+  # The last ones still answer for a few seconds before they are replaced.
+  sleep 15
+}
+update_index() {
+  publish "$new" >/dev/null
+  k rollout restart statefulset/trawl-shard-0 statefulset/trawl-shard-1 >/dev/null
+}
+# The first restart comes right after the start on purpose: that is when it once
+# took both replicas of every shard away at the same time.
+step restart "$old_generation" "$old_generation" restart_everything
+step evictions "$old_generation" "$old_generation" evict_everything
+step index-update "$old_generation" "$new_generation" update_index
+echo PASSED
+echo "Docker still has the images trawl-shard, trawl-ingest and trawl-server, kindest/node, and the build cache."
+echo "To delete the images: docker image rm trawl-shard trawl-ingest trawl-server \$(docker image ls --quiet kindest/node)"

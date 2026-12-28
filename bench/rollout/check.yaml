@@ -1,0 +1,41 @@
+# Sends the searches from inside the cluster, through the Service, as any client
+# there would. run.sh fills in the upper-case words.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ROLLOUT_JOB
+  namespace: trawl
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: trawl-rollout
+          imagePullPolicy: Never
+          args:
+            - check
+            - --truth=/truth/truth.json
+            - --qps=ROLLOUT_QPS
+            - --duration=ROLLOUT_SECONDSs
+            - --first=ROLLOUT_FIRST
+            - --last=ROLLOUT_LAST
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: truth, mountPath: /truth, readOnly: true}
+      volumes:
+        - name: truth
+          configMap:
+            name: rollout-truth

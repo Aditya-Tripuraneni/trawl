@@ -1,0 +1,178 @@
+// Command rollout checks that nobody searching notices an update. run.sh runs
+// it in a Kubernetes cluster while it replaces the servers, and then the index.
+//
+//	rollout truth GENERATION=DIR...   scans exported files for the right answers
+//	rollout check                     sends searches and compares the answers
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"maps"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Aditya-Tripuraneni/trawl/bench/internal/harness"
+	"github.com/Aditya-Tripuraneni/trawl/internal/api"
+)
+
+func main() {
+	harness.Main("rollout", func(ctx context.Context) error {
+		if len(os.Args) > 1 {
+			switch args := os.Args[2:]; os.Args[1] {
+			case "truth":
+				return writeTruth(args)
+			case "check":
+				return check(ctx, args)
+			}
+		}
+		return errors.New("usage: rollout truth|check [options]; see run.sh")
+	})
+}
+
+func writeTruth(args []string) error {
+	flags := flag.NewFlagSet("truth", flag.ExitOnError)
+	shards := flags.Int("shards", 2, "shards of the index")
+	flags.Parse(args)
+	if flags.NArg() == 0 || *shards < 1 {
+		return errors.New("usage: rollout truth [--shards N] GENERATION=DIR...")
+	}
+	t := truth{Queries: queries(), Generations: map[string][][]totals{}}
+	for _, arg := range flags.Args() {
+		generation, dir, ok := strings.Cut(arg, "=")
+		if !ok {
+			return fmt.Errorf("%q is not GENERATION=DIR", arg)
+		}
+		if err := t.scanTree(generation, dir, *shards); err != nil {
+			return err
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(t)
+}
+
+type tally struct {
+	mu         sync.Mutex
+	sent       int
+	failed     int
+	incomplete int
+	wrong      int
+	examples   []string
+	answeredBy map[string]int // by generations
+}
+
+func check(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("check", flag.ExitOnError)
+	url := flags.String("url", "http://trawl-server", "the query server")
+	truthFile := flags.String("truth", "", "output of rollout truth")
+	qps := flags.Float64("qps", 50, "searches to send per second")
+	duration := flags.Duration("duration", 2*time.Minute, "how long to send them")
+	first := flags.String("first", "", "the generation that must answer at the start")
+	last := flags.String("last", "", "the generation that must answer at the end")
+	flags.Parse(args)
+
+	content, err := os.ReadFile(*truthFile)
+	if err != nil {
+		return err
+	}
+	var t truth
+	if err := json.Unmarshal(content, &t); err != nil {
+		return fmt.Errorf("%s: %w", *truthFile, err)
+	}
+	client, err := api.NewClient(*url, http.DefaultClient)
+	if err != nil {
+		return err
+	}
+	result := &tally{answeredBy: map[string]int{}}
+	if err := t.onlyFrom(ctx, client, result, *first); err != nil {
+		return fmt.Errorf("at the start: %w", err)
+	}
+	fmt.Println("sending")
+
+	var searches sync.WaitGroup
+	begin := time.Now()
+	for i := 0; ; i++ {
+		// On a fixed schedule, so that a slow answer does not reduce the load.
+		due := begin.Add(time.Duration(float64(i) / *qps * float64(time.Second)))
+		if due.Sub(begin) >= *duration {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Until(due)):
+		}
+		searches.Go(func() { t.search(ctx, client, result, i%len(t.Queries)) })
+	}
+	searches.Wait()
+	err = t.onlyFrom(ctx, client, result, *last)
+
+	fmt.Printf("%d searches in %v: %d failed, %d incomplete, %d with wrong totals\n", result.sent,
+		time.Since(begin).Round(time.Second), result.failed, result.incomplete, result.wrong)
+	for _, g := range slices.Sorted(maps.Keys(result.answeredBy)) {
+		fmt.Printf("%7d answered from generation %s\n", result.answeredBy[g], g)
+	}
+	for _, e := range result.examples {
+		fmt.Println("  ", e)
+	}
+	if err != nil {
+		return fmt.Errorf("at the end: %w", err)
+	}
+	if bad := result.failed + result.incomplete + result.wrong; bad > 0 {
+		return fmt.Errorf("%d of %d searches went wrong", bad, result.sent)
+	}
+	return nil
+}
+
+// onlyFrom sends every query once and expects answers from one generation.
+func (t *truth) onlyFrom(ctx context.Context, client *api.Client, result *tally, generation string) error {
+	for i, q := range t.Queries {
+		if got := t.search(ctx, client, result, i); got != generation {
+			return fmt.Errorf("query %q was answered from generation %q, not %q", q.Name, got, generation)
+		}
+	}
+	return nil
+}
+
+// search sends one search, judges the answer, and returns the generations it
+// names.
+func (t *truth) search(ctx context.Context, client *api.Client, result *tally, query int) string {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	sent := time.Now()
+	resp, err := client.Search(ctx, t.Queries[query].API(5, 1))
+
+	result.mu.Lock()
+	defer result.mu.Unlock()
+	result.sent++
+	bad := func(count *int, format string, args ...any) {
+		*count++
+		if len(result.examples) < 10 {
+			result.examples = append(result.examples, fmt.Sprintf("%s query %q: ", sent.UTC().Format("15:04:05.000"),
+				t.Queries[query].Name)+fmt.Sprintf(format, args...))
+		}
+	}
+	if err != nil {
+		bad(&result.failed, "%v", err)
+		return ""
+	}
+	generations := strings.Join(resp.Generations, " and ")
+	result.answeredBy[generations]++
+	if resp.Incomplete {
+		bad(&result.incomplete, "incomplete: %+v", resp.Problems)
+		return generations
+	}
+	got := totals{resp.Stats.FilesMatched, resp.Stats.LinesMatched}
+	if ok, err := t.allowed(query, resp.Generations, got); err != nil {
+		bad(&result.wrong, "%v", err)
+	} else if !ok {
+		bad(&result.wrong, "%+v is not what %s has", got, generations)
+	}
+	return generations
+}

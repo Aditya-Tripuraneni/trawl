@@ -46,14 +46,15 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: trawl-shard
-  # Replicas start together, but an update still replaces one at a time and
-  # waits until it is ready, so the shard always has a replica answering.
+  # Replicas start together, but an update replaces one at a time and waits until
+  # it is ready, so the shard always has a replica answering.
+  #
+  # Do not set minReadySeconds here. With Parallel, an update deletes at once all
+  # replicas that do not count as available, and for that long after their start
+  # healthy ones would not. The preStop hook below serves the purpose instead.
   podManagementPolicy: Parallel
   updateStrategy:
     type: RollingUpdate
-  # Longer than the query server's cooldown (5s), so that it uses the new
-  # replica again before the other one goes away.
-  minReadySeconds: 10
   template:
     metadata:
       labels:
@@ -95,7 +96,11 @@ spec:
               generation="$(cat /index/CURRENT)"
               file="$(printf 'shard-%03d.seg' "$SHARD")"
               echo "copying $generation/$file"
-              cp "/index/$generation/$file" /segment/segment.seg
+              # The server takes the generation's name from the directory.
+              rm -rf /segment/*
+              mkdir "/segment/$generation"
+              cp "/index/$generation/$file" "/segment/$generation/segment.seg"
+              ln -s "$generation" /segment/current
           env:
             - name: SHARD
               valueFrom:
@@ -119,9 +124,16 @@ spec:
           # By default there is a worker per core of the node, however few of them
           # the container may use. The workers also bound the CPU time taken, so
           # there is no CPU limit, which would stall searches in between.
-          args: [--segment, /segment/segment.seg, --listen, "0.0.0.0:9000", --workers, "2"]
+          args: [--segment, /segment/current/segment.seg, --listen, "0.0.0.0:9000", --workers, "2"]
           ports:
             - {name: grpc, containerPort: 9000}
+          lifecycle:
+            preStop:
+              # Goes on answering for a while, because the other replica may have
+              # been replaced just before: the query server takes up to 5s, its
+              # cooldown, to use that one again. bench/rollout/run.sh tests this
+              # with updates and with evictions, which is how a node is drained.
+              sleep: {seconds: 10}
           startupProbe: # opening a segment reads all of it to verify checksums
             grpc: {port: 9000}
             periodSeconds: 2

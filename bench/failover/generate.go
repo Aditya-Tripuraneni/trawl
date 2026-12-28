@@ -101,7 +101,7 @@ func sourceTree(random *rand.Rand) map[string]string {
 	return files
 }
 
-// scan counts the matching lines the slow and obvious way.
+// scan returns the right totals for a query.
 func scan(files map[string]string, q harness.Query) (totals, error) {
 	re, err := q.Regexp()
 	if err != nil {
@@ -109,13 +109,7 @@ func scan(files map[string]string, q harness.Query) (totals, error) {
 	}
 	var t totals
 	for _, content := range files {
-		matching := uint64(0)
-		for line := range strings.Lines(content) {
-			if re.MatchString(strings.TrimSuffix(line, "\n")) {
-				matching++
-			}
-		}
-		if matching > 0 {
+		if matching := harness.MatchingLines(re, content); matching > 0 {
 			t.Files++
 			t.Lines += matching
 		}
