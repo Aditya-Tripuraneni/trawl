@@ -17,6 +17,10 @@ const (
 	// backupBurst is how many backups may be saved up, so that a server with
 	// little traffic can still afford one when it needs it.
 	backupBurst = 10
+	// backupsPerSecond is how many backups are allowed on top, whatever the
+	// traffic. Otherwise searches that are waiting for the budget when traffic
+	// stops would wait until their deadline, because only new ones add to it.
+	backupsPerSecond = 2
 )
 
 // delayTracker works out how long to wait for a replica before asking another.
@@ -61,28 +65,37 @@ func (d *delayTracker) observe(latency time.Duration) {
 	d.delay = min(max(d.sorted[rank-1], d.policy.MinDelay), d.policy.MaxDelay)
 }
 
-// budget is a token bucket that each search fills a little and each backup
-// takes one token from.
+// budget is a token bucket that each search and each second fill a little, and
+// that each backup takes one token from.
 type budget struct {
 	perSearch float64
 
-	mu     sync.Mutex
-	tokens float64
+	mu      sync.Mutex
+	tokens  float64
+	updated time.Time
 }
 
 func newBudget(perSearch float64) *budget {
-	return &budget{perSearch: perSearch, tokens: backupBurst}
+	return &budget{perSearch: perSearch, tokens: backupBurst, updated: time.Now()}
 }
 
 func (b *budget) earn() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.tokens = min(b.tokens+b.perSearch, backupBurst)
+	b.add(b.perSearch)
+}
+
+func (b *budget) add(tokens float64) {
+	now := time.Now()
+	tokens += now.Sub(b.updated).Seconds() * backupsPerSecond
+	b.updated = now
+	b.tokens = min(b.tokens+tokens, backupBurst)
 }
 
 func (b *budget) spend() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.add(0)
 	if b.tokens < 1 {
 		return false
 	}

@@ -279,6 +279,73 @@ func TestBackupDelayIsLearntFromPastSearches(t *testing.T) {
 	})
 }
 
+// A replica that stalls on many of its searches. The backups must not make the
+// delay before the next backup longer, and no search may be left waiting because
+// the others used up the budget. A healthy search takes 10 to 12 ms.
+func TestBackupDelayWithAReplicaThatOftenStalls(t *testing.T) {
+	usual := func(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
+		return shardtest.Delay(10*time.Millisecond+rand.N(2*time.Millisecond), shardtest.Answer(answer()))(ctx, req)
+	}
+	stall := shardtest.Delay(200*time.Millisecond, usual)
+	const noLimit = 10 * time.Second // the deadline: only that every search gets its answer
+	for _, tc := range []struct {
+		name   string
+		stall  shardtest.SearchFunc
+		share  float64 // of the searches on one of the two replicas
+		budget float64
+		p95    time.Duration // the highest allowed
+	}{
+		{"within the default budget", stall, 0.05, 0.1, 15 * time.Millisecond},
+		{"more often than the percentile leaves out", stall, 0.2, 1, 30 * time.Millisecond},
+		{"more often than the budget allows", stall, 0.2, 0.1, noLimit},
+		{"hangs more often than the budget allows", shardtest.Hang, 0.2, 0.1, noLimit},
+		{"always hangs", shardtest.Hang, 1, 0.1, noLimit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				network := shardtest.NewNetwork(t)
+				network.Start("a:1", nil, usual)
+				b := network.Start("b:1", nil, usual)
+				c := connect(t, network, "a:1,b:1", func(cfg *cluster.Config) { cfg.Backup.Budget = tc.budget })
+
+				load := func(d time.Duration) (p95 time.Duration) {
+					var mu sync.Mutex
+					var took []time.Duration
+					var searches sync.WaitGroup
+					for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+						searches.Go(func() {
+							ctx, cancel := context.WithTimeout(t.Context(), noLimit)
+							defer cancel()
+							start := time.Now()
+							if got, err := c.Search(ctx, foo); err != nil || got.Incomplete() {
+								t.Errorf("got %v, %v; want a complete answer", got, err)
+							}
+							mu.Lock()
+							defer mu.Unlock()
+							took = append(took, time.Since(start))
+						})
+					}
+					searches.Wait()
+					slices.Sort(took)
+					return took[len(took)*95/100]
+				}
+
+				load(20 * time.Second) // to learn the usual delay
+				b.SetSearch(func(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
+					if rand.Float64() < tc.share {
+						return tc.stall(ctx, req)
+					}
+					return usual(ctx, req)
+				})
+				load(time.Minute) // long enough for the delay to run away
+				if p95 := load(30 * time.Second); p95 > tc.p95 {
+					t.Errorf("the 95th percentile is %v, want at most %v", p95, tc.p95)
+				}
+			})
+		})
+	}
+}
+
 // A backup to a replica that is known to fail would waste the budget, and its
 // failure would extend the replica's cooldown.
 func TestNoBackupToACoolingReplica(t *testing.T) {
@@ -319,9 +386,10 @@ func TestBackupsCanBeSwitchedOff(t *testing.T) {
 func TestBackupsStayWithinBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := shardtest.NewNetwork(t)
-		slow := shardtest.Delay(100*time.Millisecond, shardtest.Answer(answer()))
+		slow := shardtest.Delay(10*time.Millisecond, shardtest.Answer(answer()))
 		a, b := network.Start("a:1", nil, slow), network.Start("b:1", nil, slow)
 		c := connect(t, network, "a:1,b:1", backupAfter(time.Millisecond, 0.1))
+		start := time.Now()
 
 		// Every search is slow enough to want a backup.
 		const searches = 500
@@ -331,8 +399,8 @@ func TestBackupsStayWithinBudget(t *testing.T) {
 			}
 		}
 		backups := a.Calls() + b.Calls() - searches
-		if backups < searches/10 || backups > searches/10+10 {
-			t.Errorf("sent %d backups for %d searches, want a tenth plus a small burst", backups, searches)
+		if most := searches/10 + 10 + 2*int(time.Since(start).Seconds()+1); backups < searches/10 || backups > most {
+			t.Errorf("sent %d backups for %d searches, want a tenth, plus a burst and two a second: at most %d", backups, searches, most)
 		}
 	})
 }

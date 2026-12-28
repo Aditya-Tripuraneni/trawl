@@ -33,9 +33,10 @@ type Config struct {
 // second replica. The technique is the "hedged request" of Dean and Barroso,
 // "The Tail at Scale" (2013).
 type BackupPolicy struct {
-	// Budget caps backups as a fraction of searches, from 0 to 1. Without a
-	// cap, a cluster that is slow because it is overloaded would be sent up to
-	// twice the work. Asking another replica after one had no room counts as a
+	// Budget caps backups as a fraction of searches, from 0 to 1. On top of that,
+	// each shard may get two a second and a burst of ten. Without a cap, a
+	// cluster that is slow because it is overloaded would be sent up to twice the
+	// work. Asking another replica after one had no room counts as a
 	// backup too. 0 switches both off.
 	Budget float64
 	// Percentile, between 0 and 1, sets how long to wait for the first replica:

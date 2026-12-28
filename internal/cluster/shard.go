@@ -82,11 +82,13 @@ func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 	start := time.Now()
 	first, _ := s.balancer.acquire(tried, true) // always finds one: none has been tried
 	send(first, false)
+	delay := s.delay.current()
+	postponed := false // whether a backup was due but not in the budget
 	var backupTimer *time.Timer
 	var backupDue <-chan time.Time // nil, so never ready, when backups are off
 	if s.backups {
 		s.budget.earn()
-		backupTimer = time.NewTimer(s.delay.current())
+		backupTimer = time.NewTimer(delay)
 		defer backupTimer.Stop()
 		backupDue = backupTimer.C
 	}
@@ -107,10 +109,11 @@ func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 			if ok {
 				s.metrics.overBudget.Inc()
 				s.balancer.release(i, abandoned)
+				postponed = true
 			}
 			// Keep asking. If the first replica hangs, giving up on a backup because
 			// there was no budget for it just now would mean waiting for the deadline.
-			backupTimer.Reset(s.delay.current())
+			backupTimer.Reset(delay)
 
 		case r := <-replies:
 			waiting--
@@ -119,10 +122,7 @@ func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 					s.metrics.backupWins.Inc()
 				}
 				if len(failures) == 0 {
-					// When a backup won, this is less than the first replica would have
-					// taken, but still more than the delay. So it falls on the right side
-					// of the percentile, which is all that the percentile depends on.
-					s.delay.observe(time.Since(start))
+					s.delay.observe(firstTook(time.Since(start), delay, r.isBackup, postponed))
 				}
 				return r.resp, nil
 			}
@@ -135,7 +135,7 @@ func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 					s.metrics.failovers.Inc()
 					send(i, false)
 					if backupDue != nil {
-						backupTimer.Reset(s.delay.current())
+						backupTimer.Reset(delay)
 					}
 				}
 			}
@@ -144,6 +144,25 @@ func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 			}
 		}
 	}
+}
+
+// firstTook returns what a search says about how long the first replica takes,
+// for the percentile that the backup delay is based on.
+//
+// If a backup won, all that is known is that the first replica needs longer than
+// the delay, so the delay is what counts. The time until the backup answered
+// would be the delay plus a whole search. If more searches than the percentile
+// leaves out ended that way, the delay would become that sum, the next backups
+// would answer later still, and so on up to MaxDelay.
+//
+// It is different if the backup had to wait for the budget. Then more searches
+// want a backup than may have one, and the delay has to grow until only the
+// slowest ask.
+func firstTook(elapsed, delay time.Duration, backupWon, postponed bool) time.Duration {
+	if backupWon && !postponed {
+		return delay
+	}
+	return elapsed
 }
 
 // acquireNext picks the replica to ask after one has failed with err. If that

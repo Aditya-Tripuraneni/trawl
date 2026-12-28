@@ -61,8 +61,11 @@ without it.
 
 Files are assigned to shards by a hash of their name. The query server sends a search to one replica of every shard and merges the best results.
 
-- **Slow replicas.** If a replica takes longer than usual, the server asks another one as well and uses the first answer. A budget limits these backup
-  requests to a small share of traffic, so that they cannot add to an overload.
+- **Slow replicas.** If a replica takes longer than usual, the server asks another one as well and uses the first answer. "Usual" is the 95th percentile
+  of recent searches. A budget limits these backup requests to 10% of traffic, so that they cannot add much to an overload; a burst of ten and two per
+  second come on top for each shard. A replica that stalls now and then thus costs a search only the usual time twice. If more than 10% of all
+  searches stall, there are not enough backups for them. The server then waits longer before it asks another replica, so that the slowest searches get
+  the backups, and the others take as long as the stall.
 - **Dead replicas.** A failed request is sent to another replica at once. After repeated failures a replica is left alone for a while.
 - **Dead shards.** If all replicas of a shard are down, the answer holds what the other shards found and is marked incomplete.
 - **Large and small searches together.** A shard divides each search into parts of about a megabyte. Its threads take turns: about every millisecond,

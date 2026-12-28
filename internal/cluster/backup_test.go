@@ -3,6 +3,7 @@ package cluster
 import (
 	"math/rand/v2"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -59,6 +60,25 @@ func TestBudgetLimitsBackupsToAFraction(t *testing.T) {
 	if spent < want-1 || spent > want {
 		t.Errorf("spent %d, want about %d", spent, want)
 	}
+}
+
+func TestBudgetGrowsWithTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBudget(0.1)
+		for b.spend() { // uses up the burst
+		}
+		spent := 0
+		const seconds = 10
+		for range seconds * 1000 {
+			time.Sleep(time.Millisecond)
+			if b.spend() {
+				spent++
+			}
+		}
+		if want := seconds * backupsPerSecond; spent < want-1 || spent > want {
+			t.Errorf("spent %d in %d s without a search, want about %d", spent, seconds, want)
+		}
+	})
 }
 
 func TestBudgetDoesNotSaveUpForever(t *testing.T) {
