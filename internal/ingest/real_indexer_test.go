@@ -1,22 +1,29 @@
 package ingest
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	trawlv1 "github.com/Aditya-Tripuraneni/trawl/gen/trawl/v1"
 	"github.com/Aditya-Tripuraneni/trawl/internal/gitsrc/gittest"
 )
 
-// realIndexer finds the C++ builder in the places where the Makefile puts it.
-func realIndexer(t *testing.T) string {
+// realProgram finds a C++ program in the places where the Makefile puts it.
+func realProgram(t *testing.T, name string) string {
 	t.Helper()
 	for _, dir := range []string{"bin", "build"} {
-		file, err := filepath.Abs(filepath.Join("..", "..", dir, "trawl-index"))
+		file, err := filepath.Abs(filepath.Join("..", "..", dir, name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -24,12 +31,12 @@ func realIndexer(t *testing.T) string {
 			return file
 		}
 	}
-	t.Skip("trawl-index is not built; run `make engine` first")
+	t.Skipf("%s is not built; run `make engine` first", name)
 	return ""
 }
 
 func TestBuildWithRealIndexer(t *testing.T) {
-	indexer := realIndexer(t)
+	indexer := realProgram(t, "trawl-index")
 	files := map[string]string{
 		"main.c":           "int main(void) { return 0; }\n",
 		"no newline":       "last line without an end",
@@ -95,4 +102,102 @@ func TestBuildWithRealIndexer(t *testing.T) {
 			t.Errorf("shard %d contains a binary file", i)
 		}
 	}
+}
+
+// realShard is a running trawl-shard.
+type realShard struct {
+	t      *testing.T
+	cmd    *exec.Cmd
+	log    *bufio.Scanner
+	client trawlv1.ShardServiceClient
+}
+
+func startShard(t *testing.T, args ...string) *realShard {
+	t.Helper()
+	cmd := exec.Command(realProgram(t, "trawl-shard"), append(args, "--listen", "127.0.0.1:0")...)
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	s := &realShard{t: t, cmd: cmd, log: bufio.NewScanner(stderr)}
+	t.Cleanup(s.stop)
+	_, rest, _ := strings.Cut(s.waitFor("serving "), "(port ")
+	port, _, _ := strings.Cut(rest, ")")
+	conn, err := grpc.NewClient("127.0.0.1:"+port, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	s.client = trawlv1.NewShardServiceClient(conn)
+	return s
+}
+
+// waitFor returns the next line of the log that contains the text.
+func (s *realShard) waitFor(text string) string {
+	s.t.Helper()
+	for s.log.Scan() {
+		s.t.Log(s.log.Text())
+		if strings.Contains(s.log.Text(), text) {
+			return s.log.Text()
+		}
+	}
+	s.t.Fatalf("the shard ended without saying %q", text)
+	return ""
+}
+
+func (s *realShard) reload(want string) {
+	s.t.Helper()
+	if err := s.cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		s.t.Fatal(err)
+	}
+	s.waitFor(want)
+}
+
+func (s *realShard) stop() {
+	s.cmd.Process.Kill()
+	s.cmd.Wait()
+}
+
+func (s *realShard) check(generations ...string) {
+	s.t.Helper()
+	info, err := s.client.Info(s.t.Context(), &trawlv1.InfoRequest{})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if !slices.Equal(info.Generations, generations) {
+		s.t.Errorf("the shard offers %q, want %q", info.Generations, generations)
+	}
+}
+
+// What Build leaves behind has to be what a shard needs to go along with it.
+func TestShardOffersTheCurrentAndThePreviousIndex(t *testing.T) {
+	opts := BuildOptions{Out: t.TempDir(), Shards: 1, Indexer: realProgram(t, "trawl-index")}
+	repo := gittest.New(t)
+	build := func(content string) string {
+		repo.Write("file", content)
+		repo.CommitAll()
+		corpus := mustOpenCorpus(t, testLimit, Source{Name: "r", Dir: repo.Dir, Rev: "HEAD"})
+		return mustBuild(t, corpus, opts).Manifest.Generation
+	}
+	args := []string{
+		"--segment", filepath.Join(opts.Out, "current", "shard-000.seg"),
+		"--previous", filepath.Join(opts.Out, "previous", "shard-000.seg"),
+	}
+
+	first := build("one")
+	shard := startShard(t, args...)
+	shard.check(first)
+	second := build("two")
+	shard.reload("switched to")
+	shard.check(second, first)
+	startShard(t, args...).check(second, first)
+
+	opts.Shards = 2
+	split := build("two")
+	shard.reload("keeping the old segment")
+	shard.check(second, first)
+	startShard(t, args...).check(split)
 }

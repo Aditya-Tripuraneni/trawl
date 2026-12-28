@@ -79,7 +79,7 @@ func TestParseOptions(t *testing.T) {
 	if !slices.Equal(got.sources, sources) {
 		t.Errorf("sources are %+v, want %+v", got.sources, sources)
 	}
-	if got.shards != 4 || got.maxFileBytes != 8<<20 || got.force || got.indexer != "" || got.export != "" {
+	if got.shards != 4 || got.maxFileBytes != 8<<20 || got.force || got.deleteOld || got.indexer != "" || got.export != "" {
 		t.Errorf("unexpected defaults: %+v", got)
 	}
 

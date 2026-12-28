@@ -47,11 +47,16 @@ func mustBuild(t *testing.T, corpus *Corpus, opts BuildOptions) *Result {
 // checkCurrent checks that OUT/current names a generation.
 func checkCurrent(t *testing.T, out, generation string) {
 	t.Helper()
-	target, err := os.Readlink(filepath.Join(out, "current"))
+	checkLink(t, filepath.Join(out, "current"), generation)
+}
+
+func checkLink(t *testing.T, link, want string) {
+	t.Helper()
+	target, err := os.Readlink(link)
 	if err != nil {
 		t.Error(err)
-	} else if target != generation {
-		t.Errorf("current points at %q, want %q", target, generation)
+	} else if target != want {
+		t.Errorf("%s points at %q, want %q", filepath.Base(link), target, want)
 	}
 }
 
@@ -269,7 +274,62 @@ func TestBuildReusesGeneration(t *testing.T) {
 		t.Errorf("manifest is %+v, want %+v", again.Manifest, first.Manifest)
 	}
 	checkCurrent(t, opts.Out, first.Manifest.Generation)
-	checkEntries(t, opts.Out, "current", first.Manifest.Generation, other.Manifest.Generation)
+	checkEntries(t, opts.Out, "current", "previous", first.Manifest.Generation, other.Manifest.Generation)
+}
+
+// Servers that start while others still have the generation before need that one,
+// too, so that all can answer from the same.
+func TestBuildNamesThePreviousGeneration(t *testing.T) {
+	repo := sampleRepo(t)
+	corpus := mustOpenCorpus(t, testLimit, Source{Name: "sample", Dir: repo.Dir, Rev: "HEAD"})
+	opts := BuildOptions{Out: t.TempDir(), Indexer: useFakeIndexer(t, "ok")}
+	build := func(shards int) string {
+		opts.Shards = shards
+		return mustBuild(t, corpus, opts).Manifest.Generation
+	}
+	check := func(when, current, previous string) {
+		t.Helper()
+		t.Log(when)
+		checkLink(t, filepath.Join(opts.Out, "current"), current)
+		checkLink(t, filepath.Join(opts.Out, "previous"), previous)
+	}
+
+	a := build(1)
+	checkEntries(t, opts.Out, "current", a)
+	b := build(2)
+	check("a second index", b, a)
+	build(2)
+	check("the same again", b, a)
+	c := build(3)
+	check("a third", c, b)
+	build(2)
+	check("back to the second", b, c)
+	checkEntries(t, opts.Out, "current", "previous", a, b, c)
+}
+
+func TestBuildDeletesOldGenerations(t *testing.T) {
+	repo := sampleRepo(t)
+	corpus := mustOpenCorpus(t, testLimit, Source{Name: "sample", Dir: repo.Dir, Rev: "HEAD"})
+	opts := BuildOptions{Out: t.TempDir(), Indexer: useFakeIndexer(t, "ok"), DeleteOld: true}
+	others := []string{"lost+found", "deadbeef", "0123456789ABCDEF"}
+	for _, name := range others {
+		if err := os.Mkdir(filepath.Join(opts.Out, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var results []*Result
+	for shards := 1; shards <= 4; shards++ {
+		opts.Shards = shards
+		results = append(results, mustBuild(t, corpus, opts))
+	}
+	generation := func(i int) string { return results[i].Manifest.Generation }
+	checkEntries(t, opts.Out, append(others, "current", "previous", generation(2), generation(3))...)
+	if got, want := results[3].Deleted, []string{generation(1)}; !slices.Equal(got, want) {
+		t.Errorf("says it deleted %q, want %q", got, want)
+	}
+	if len(results[1].Deleted) != 0 {
+		t.Errorf("deleted %q when there were only two", results[1].Deleted)
+	}
 }
 
 func TestBuildReplacesGeneration(t *testing.T) {

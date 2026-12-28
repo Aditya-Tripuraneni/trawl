@@ -43,13 +43,21 @@ services:
   shard-0-a:
     <<: *shard
     # By default every shard would start a worker for each core, and there are four.
-    command: &shard-0 [--segment, /index/current/shard-000.seg, --listen, "0.0.0.0:9000", --workers, "2"]
+    command: &shard-0
+      - --segment=/index/current/shard-000.seg
+      - --previous=/index/previous/shard-000.seg
+      - --listen=0.0.0.0:9000
+      - --workers=2
   shard-0-b:
     <<: *shard
     command: *shard-0
   shard-1-a:
     <<: *shard
-    command: &shard-1 [--segment, /index/current/shard-001.seg, --listen, "0.0.0.0:9000", --workers, "2"]
+    command: &shard-1
+      - --segment=/index/current/shard-001.seg
+      - --previous=/index/previous/shard-001.seg
+      - --listen=0.0.0.0:9000
+      - --workers=2
   shard-1-b:
     <<: *shard
     command: *shard-1

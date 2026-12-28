@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -57,6 +58,11 @@ func (c *Corpus) generation(shards int) string {
 		fmt.Fprintf(h, "repo %q %s\n", r.Name, r.Commit)
 	}
 	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// isGeneration reports whether a name could be one that Corpus.generation returns.
+func isGeneration(name string) bool {
+	return len(name) == 16 && strings.Trim(name, "0123456789abcdef") == ""
 }
 
 // readGeneration returns the manifest of a finished generation, after making

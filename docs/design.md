@@ -98,6 +98,10 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   are under way finish on the old one. In Kubernetes each shard server copies its segment when it starts, so a new index needs a rolling restart.
 - **Two generations at once.** While shards change over, an answer can combine an old and a new one. If a line has moved to a file in another shard,
   such an answer can have it twice or not at all. It is therefore marked incomplete, and names the shards that differ from the others.
+- **The index before.** A shard server also keeps the previous generation, and searches it when a request names it. The query server does not use that
+  yet. A segment of another shard or shard count is refused, and the shard server goes on with what it has. The second segment needs its own disk
+  space, which is only freed when the server lets go of it, and as much address space. It takes no memory that the system cannot take back, but a
+  server that starts checks both files, so it starts later.
 
 ## How it is tested
 
@@ -111,8 +115,8 @@ Files are assigned to shards by a hash of their name. The query server sends a s
 ## What it does not do
 
 - It does not update an index in place. A change means a new generation.
-- It never deletes an old generation. Once every shard has loaded the new one, this deletes the others in `data/index`:
-  `keep="$(readlink data/index/current)" && find data/index -mindepth 1 -maxdepth 1 -type d ! -name "$keep" -exec rm -r {} +`
+- It keeps no history of indexes. `trawl-ingest --delete-old` deletes all generations but the current and the previous one, and in Kubernetes every new
+  index does that. Going back further means indexing that commit again.
 - It searches one commit per repository, not the history.
 - It has no users, no encryption and no limits per client. A server that strangers can reach needs a proxy in front of it that adds what is missing.
   Its metrics name the shard hosts, so they are on another address (`--status-listen`), which should not be reachable from outside.

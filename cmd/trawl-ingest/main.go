@@ -88,7 +88,7 @@ func buildIndex(ctx context.Context, corpus *ingest.Corpus, opts *options, log *
 	}
 	start := time.Now()
 	result, err := ingest.Build(ctx, corpus, ingest.BuildOptions{
-		Out: opts.out, Shards: opts.shards, Indexer: indexer, Force: opts.force,
+		Out: opts.out, Shards: opts.shards, Indexer: indexer, Force: opts.force, DeleteOld: opts.deleteOld,
 	})
 	if err != nil {
 		return err
@@ -100,6 +100,9 @@ func buildIndex(ctx context.Context, corpus *ingest.Corpus, opts *options, log *
 	files, bytes := result.Manifest.Totals()
 	log.Info(message, "dir", result.Dir, "shards", opts.shards, "files", files, "bytes", bytes,
 		skipped(result.Manifest.Skipped), "seconds", secondsSince(start))
+	for _, generation := range result.Deleted {
+		log.Info("old index deleted", "generation", generation)
+	}
 	return nil
 }
 

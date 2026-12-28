@@ -19,8 +19,8 @@ Builds a search index from the files of one or more local git repositories.
 Files are read from a commit, never from the working tree. Binary files, files
 with a line of more than 256 KiB, symbolic links and submodules are left out.
 
-The index goes to DIR/<generation>, where the name depends only on the input,
-and the link DIR/current then points at it.
+The index goes to DIR/<generation>, where the name depends only on the input.
+The link DIR/current then points at it, and DIR/previous at the one before.
 
   --repo NAME=PATH[@REV]  A repository to index. NAME is what search results
                           call it. PATH is its top directory, or a bare
@@ -33,6 +33,8 @@ and the link DIR/current then points at it.
   --indexer PATH          The trawl-index program. By default the one next to
                           trawl-ingest, or else the first one in PATH.
   --force                 Build the index even if it already exists.
+  --delete-old            Afterwards delete all indexes in DIR but the current
+                          and the previous one.
   --export DIR            Write the files that would be indexed to
                           DIR/NAME/<path>, to compare with other search tools.
                           DIR must be empty or not exist. A file whose name is
@@ -48,6 +50,7 @@ type options struct {
 	maxFileBytes int64
 	indexer      string
 	force        bool
+	deleteOld    bool
 	export       string
 }
 
@@ -66,6 +69,7 @@ func parseOptions(args []string) (*options, error) {
 	flags.Int64Var(&opts.maxFileBytes, "max-file-bytes", 8<<20, "")
 	flags.StringVar(&opts.indexer, "indexer", "", "")
 	flags.BoolVar(&opts.force, "force", false, "")
+	flags.BoolVar(&opts.deleteOld, "delete-old", false, "")
 	flags.StringVar(&opts.export, "export", "", "")
 	if err := flags.Parse(args); err != nil {
 		return nil, err
