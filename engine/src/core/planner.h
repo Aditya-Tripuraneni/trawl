@@ -30,6 +30,9 @@ struct Plan {
   // The pattern tells the start or end of the text apart from those of a line,
   // or can match a newline, so each line has to be matched on its own.
   bool line_by_line = false;
+  // Something in the pattern may be repeated without limit, so that no length
+  // is the longest that a match can have.
+  bool unbounded = false;
 };
 
 struct PlanOptions {

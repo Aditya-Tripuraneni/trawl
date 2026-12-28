@@ -17,6 +17,13 @@
 // All of them give the answer that the last one defines. Which one is quickest
 // is estimated from how common the bytes involved are in source code. If that
 // turns out wrong for some text, the search of it goes on with kWholeText.
+//
+// With a large pattern, RE2 may be given only a few kilobytes at once; see
+// kMaxRegexWork. It gets a longer line in pieces. A match in a piece is one in
+// the line, since RE2 is told what surrounds the piece. To miss none, the pieces
+// overlap by the length of the longest match. If that is over half a piece, or
+// there is no longest one, they overlap by half. Then a line in which no piece has
+// a match may still have a longer one, and is left out.
 #pragma once
 
 #include <cstdint>
@@ -24,6 +31,7 @@
 #include <optional>
 #include <string_view>
 
+#include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "core/literal.h"
 #include "core/planner.h"
@@ -46,7 +54,7 @@ inline bool IsWordByte(char c) {
 struct MatchWork {
   uint64_t regex_calls = 0;
   uint64_t regex_bytes = 0;
-  // Whether it left out a line that is too long for RE2; see kMaxRegexWork.
+  // Whether it left out a line that may have a match; see the top of this file.
   bool skipped_lines = false;
 };
 
@@ -62,12 +70,15 @@ class LineMatcher {
   // Calls `visit(begin, end)` with the bounds of each matching line, without
   // its newline, in order, until it returns false. `text` must consist of
   // whole lines. `exotic` says that it is in Segment::exotic_chunks(). Adds what
-  // it does to `work`.
+  // it does to `work`. Each piece of a long line can take RE2 as long as a whole
+  // chunk, so `stop` is asked between them, and ends the search by returning true.
   template <typename Visit>
-  void ForEachLine(std::string_view text, bool exotic, MatchWork& work, Visit visit) const;
+  void ForEachLine(
+      std::string_view text, bool exotic, MatchWork& work, Visit visit,
+      absl::FunctionRef<bool()> stop = [] { return false; }) const;
 
   // The first match within a single line, at or after `from`. Finds nothing in
-  // a line that is too long for RE2.
+  // a line that RE2 may not be given at once, even if ForEachLine() finds it.
   std::optional<ByteRange> FindInLine(std::string_view line, size_t from = 0) const;
 
   const Plan& plan() const { return *plan_; }
@@ -86,7 +97,8 @@ class LineMatcher {
   size_t FindCandidate(Strategy strategy, std::string_view text, size_t from, MatchWork& work) const;
   size_t FindWholeLiteral(std::string_view text, size_t from) const;
   bool EdgesHold(std::string_view text, size_t begin, size_t end) const;
-  bool Matches(std::string_view line) const;
+  // Whether RE2 finds a match in `line`, or nothing if `stop` returned true.
+  std::optional<bool> Matches(std::string_view line, absl::FunctionRef<bool()> stop, MatchWork& work) const;
 
   static constexpr size_t npos = std::string_view::npos;
 
@@ -99,6 +111,8 @@ class LineMatcher {
   std::shared_ptr<const Plan> plan_;
   std::unique_ptr<RE2> regex_;
   size_t max_regex_bytes_;  // how much text RE2 may be given at once
+  size_t overlap_;          // of the pieces of a longer line
+  bool pieces_tell_all_;    // no match is too long for that
   Strategy strategy_;
   std::optional<LiteralFinder> one_literal_;
   std::optional<MultiLiteralFinder> many_literals_;
@@ -106,7 +120,8 @@ class LineMatcher {
 };
 
 template <typename Visit>
-void LineMatcher::ForEachLine(std::string_view text, bool exotic, MatchWork& work, Visit visit) const {
+void LineMatcher::ForEachLine(std::string_view text, bool exotic, MatchWork& work, Visit visit,
+                              absl::FunctionRef<bool()> stop) const {
   if (text.empty()) return;
   // A final newline ends the last line rather than starting another.
   if (text.ends_with('\n')) text.remove_suffix(1);
@@ -122,14 +137,9 @@ void LineMatcher::ForEachLine(std::string_view text, bool exotic, MatchWork& wor
     if (end == npos) end = text.size();
     bool matches = true;
     if (NeedsConfirming(strategy)) {
-      if (end - begin > max_regex_bytes_) {
-        work.skipped_lines = true;
-        matches = false;
-      } else {
-        ++work.regex_calls;
-        work.regex_bytes += end - begin;
-        matches = Matches(text.substr(begin, end - begin));
-      }
+      const std::optional<bool> answer = Matches(text.substr(begin, end - begin), stop, work);
+      if (!answer) return;
+      matches = *answer;
     }
     if (matches) {
       if (!visit(begin, end)) return;

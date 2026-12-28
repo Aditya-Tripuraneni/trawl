@@ -184,6 +184,21 @@ TEST(Planner, LineByLineWhenTextEdgesMatter) {
   EXPECT_FALSE(MakePlan("\\Aabc", {.literal = true}).line_by_line);
 }
 
+TEST(Planner, UnboundedWhenSomethingRepeatsWithoutLimit) {
+  for (const char* pattern : {"a*", "xa+?", "a{3,}", "a{0,}", "(a|b*)c", "(?:x(y[a-z]+){2}){0,3}", "[a]*", "\\d+",
+                              "\\Qa\\E+", "\\Qab\\E|c*", "(?i)k+", "x{2}(?:y|\\pL{2,})"}) {
+    EXPECT_TRUE(MakePlan(pattern, {}).unbounded) << pattern;
+  }
+  for (const char* pattern : {"abc", "a?", "^.{200}", "a{3}", "a{3,7}?", "(a|b?){9}c", "[*+]", "\\*\\+", "\\Qa*b+\\E",
+                              "a{,3}", "a{3,x}", "a{02,}", "[a{3,}]", "\\{3,}", "\\x2a\\x{2b}", "[]*]", "[^]+]",
+                              "[[:alpha:]*]"}) {
+    EXPECT_FALSE(MakePlan(pattern, {}).unbounded) << pattern;
+  }
+  EXPECT_FALSE(MakePlan("a*b+", {.literal = true}).unbounded);
+  // Too deep for the planner, which then may not claim anything.
+  EXPECT_TRUE(MakePlan(std::string(100, '(') + "a" + std::string(100, ')'), {}).unbounded);
+}
+
 TEST(Planner, HugePatternsStaySmallAndFast) {
   std::string nested;
   for (int i = 0; i < 1000; ++i) nested += '(';

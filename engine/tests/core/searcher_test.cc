@@ -364,18 +364,35 @@ TEST(Searcher, RefusesPatternsThatAreTooComplex) {
   EXPECT_EQ(Search(*segment, o).status().code(), absl::StatusCode::kInvalidArgument);
 }
 
-// RE2 would need seconds for the long line, and cannot be interrupted.
+// What "Q.{900}Z" and the like do not match, but the index cannot rule out. RE2
+// gets a line of this length in many pieces.
+std::string LongLine() { return std::string(256 << 10, 'x') + "ZQ" + std::string(100, 'x'); }
+
+TEST(Searcher, FindsLongLinesWithLargePatterns) {
+  TempDir dir;
+  const std::string matching = LongLine() + "Q" + std::string(900, 'y') + "Z";
+  const std::vector<Doc> docs = {{"r", "a", "short\n" + LongLine() + "\n" + matching + "\nshort\n"},
+                                 {"r", "b", matching},
+                                 {"r", "c", "short\n"}};
+  auto segment = BuildAndOpen(dir, docs);
+  for (const char* pattern : {"^.{200}", "^.{200}$", ".{1000}", "Q.{900}Z", "Q.{900}Z$", "^Q.{900}Z", "yZ|Q.{900}Q"}) {
+    const SearchOptions o = Everything(pattern);
+    ExpectSameAsFullScan(*segment, docs, o);
+    EXPECT_FALSE(Search(*segment, o)->incomplete) << pattern;
+  }
+}
+
+// RE2 would need too long to search the line as a whole, and as a match can have
+// any length, searching it in pieces does not tell whether there is one.
 TEST(Searcher, LeavesOutLinesTooLongForAComplexPattern) {
   TempDir dir;
-  auto segment = BuildAndOpen(dir, {{"r", "p", "a needle\n" + std::string(250 << 10, 'a') + "needl\nneedle\n"}});
-  const auto start = std::chrono::steady_clock::now();
-  const auto r = Search(*segment, Everything("(?:(?:(?:.)?){1000})*Z|needle"));
+  auto segment = BuildAndOpen(dir, {{"r", "p", "a needle\n" + LongLine() + "\nneedle\n"}});
+  const auto r = Search(*segment, Everything("Q.{900}y*Z|needle"));
   ASSERT_TRUE(r.ok()) << r.status();
-  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
   EXPECT_EQ(r->lines_matched, 2u);
   EXPECT_TRUE(r->incomplete);
 
-  const auto simple = Search(*segment, Everything("a{20}|needle"));
+  const auto simple = Search(*segment, Everything("x{20}y*|needle"));
   ASSERT_TRUE(simple.ok()) << simple.status();
   EXPECT_EQ(simple->lines_matched, 3u);
   EXPECT_FALSE(simple->incomplete);
@@ -432,6 +449,51 @@ TEST(Searcher, KeepsTheTimeLimitWithinALargeFile) {
   ASSERT_TRUE(r.ok());
   EXPECT_TRUE(r->incomplete);
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(700));
+}
+
+TEST(Searcher, KeepsTheTimeLimitWithinALongLine) {
+  TempDir dir;
+  auto segment = BuildAndOpen(dir, {{"r", "p", LongLine() + "\n"}});
+  SearchOptions o = Everything("Q.{900}Z");
+  EXPECT_GT(Search(*segment, o)->work.regex_calls, 10u);
+
+  // Asked before the part, and then after each piece of the line.
+  int asked = 0;
+  EXPECT_EQ(Search(*segment, o, [&] { return ++asked == 3; }).status().code(), absl::StatusCode::kCancelled);
+  EXPECT_EQ(asked, 3);
+
+  o.stop_at = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  asked = 0;
+  const auto late = Search(*segment, o, [&] {
+    if (++asked == 3) std::this_thread::sleep_until(*o.stop_at);
+    return false;
+  });
+  ASSERT_TRUE(late.ok());
+  EXPECT_TRUE(late->incomplete);
+  EXPECT_EQ(late->work.regex_calls, 2u);
+}
+
+TEST(Searcher, KeepsTheTimeLimitWhileShowingALongLine) {
+  TempDir dir;
+  const std::string match = "Q" + std::string(900, 'y') + "Z";
+  auto segment = BuildAndOpen(dir, {{"r", "p", LongLine() + match + "\n" + match + "\n"}});
+  SearchOptions o = Everything("Q.{900}Z");
+  o.stop_at = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  bool searched = false;
+  const auto search = Prepare(*segment, o, [&] {
+    if (searched) std::this_thread::sleep_until(*o.stop_at);
+    return false;
+  });
+  ASSERT_TRUE(search.ok());
+  ASSERT_EQ((*search)->parts(), 1u);
+  ASSERT_TRUE((*search)->SearchPart(0));
+  searched = true;
+  const auto r = (*search)->Finish();
+  ASSERT_TRUE(r.ok());
+  EXPECT_EQ(r->lines_matched, 2u);
+  ASSERT_EQ(r->files.size(), 1u) << "a file is still worth naming";
+  EXPECT_TRUE(r->files[0].lines.empty()) << "finding the first line again takes too long";
+  EXPECT_TRUE(r->incomplete);
 }
 
 TEST(Searcher, KeepsWhatItFoundInAFileBeforeTheTimeRanOut) {

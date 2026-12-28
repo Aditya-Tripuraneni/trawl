@@ -231,11 +231,14 @@ class Searcher final : public PreparedSearch {
         const std::string_view text = TextOf(c);
         ++part.chunks_scanned;
         part.bytes_scanned += text.size();
-        worker.matcher->ForEachLine(text, IsExotic(c), part.work, [&](size_t begin, size_t end) {
-          ++hit.lines;
-          ranker.See(text.substr(begin, end - begin));
-          return true;
-        });
+        worker.matcher->ForEachLine(
+            text, IsExotic(c), part.work,
+            [&](size_t begin, size_t end) {
+              ++hit.lines;
+              ranker.See(text.substr(begin, end - begin));
+              return true;
+            },
+            [&] { return stopped = ShouldStop(0); });
       }
       if (c > hit.first_chunk) ++part.files_scanned;
       if (hit.lines > 0) {
@@ -290,8 +293,7 @@ class Searcher final : public PreparedSearch {
     for (const Hit& hit : hits) {
       if (cancelled_ && cancelled_()) return absl::CancelledError("the search was cancelled");
       // Out of time or space, a file is still worth naming.
-      const bool late = !result_.files.empty() && IsLate();
-      result_.incomplete |= late;
+      const bool late = !result_.files.empty() && MustHurry();
       const bool with_lines = !late && rendered < kMaxRenderedBytes;
       result_.files.push_back(RenderFile(hit, with_lines ? options_.max_lines_per_file : 0));
       rendered += RenderedBytes(result_.files.back());
@@ -299,7 +301,15 @@ class Searcher final : public PreparedSearch {
     return absl::OkStatus();
   }
 
-  // Once the time is over, returns no more than the first lines, without ranges.
+  // Whether the time is over, in which case something will not be shown.
+  bool MustHurry() {
+    const bool late = IsLate();
+    result_.incomplete |= late;
+    return late;
+  }
+
+  // Once the time is over, returns no more than the first lines, without ranges,
+  // or none if RE2 needs several calls to find the first one again.
   FileMatch RenderFile(const Hit& hit, uint32_t max_lines) {
     MatchWork work;  // the same again, so it does not count
     const DocView doc = segment_.doc(hit.doc);
@@ -309,20 +319,21 @@ class Searcher final : public PreparedSearch {
                   .matching_lines = hit.lines,
                   .score = hit.score,
                   .lines = {}};
-    for (size_t i = hit.first_chunk; i < hit.last_chunk && out.lines.size() < max_lines; ++i) {
-      if (!out.lines.empty() && IsLate()) {
-        result_.incomplete = true;
-        break;
-      }
+    bool stopped = false;
+    for (size_t i = hit.first_chunk; i < hit.last_chunk && out.lines.size() < max_lines && !stopped; ++i) {
+      if (!out.lines.empty() && MustHurry()) break;
       const std::string_view text = TextOf(i);
       uint32_t number = segment_.chunk(chunks_[i]).first_line;
       size_t counted_to = 0;
-      matcher_->ForEachLine(text, IsExotic(i), work, [&](size_t begin, size_t end) {
-        number += static_cast<uint32_t>(std::count(text.begin() + counted_to, text.begin() + begin, '\n'));
-        counted_to = begin;
-        out.lines.push_back(RenderLine(text.substr(begin, end - begin), number));
-        return out.lines.size() < max_lines;
-      });
+      matcher_->ForEachLine(
+          text, IsExotic(i), work,
+          [&](size_t begin, size_t end) {
+            number += static_cast<uint32_t>(std::count(text.begin() + counted_to, text.begin() + begin, '\n'));
+            counted_to = begin;
+            out.lines.push_back(RenderLine(text.substr(begin, end - begin), number));
+            return out.lines.size() < max_lines;
+          },
+          [&] { return stopped = MustHurry(); });
     }
     return out;
   }
@@ -338,10 +349,7 @@ class Searcher final : public PreparedSearch {
     const std::string_view searched = line.substr(0, 2 * kMaxLineBytes);
     for (size_t from = 0; out.ranges.size() < kMaxRangesPerLine;) {
       // Asked every time, since finding one match can take RE2 milliseconds.
-      if (IsLate()) {
-        result_.incomplete = true;
-        break;
-      }
+      if (MustHurry()) break;
       const auto r = matcher_->FindInLine(searched, from);
       if (!r || r->begin >= cut) break;
       if (r->begin == r->end) {

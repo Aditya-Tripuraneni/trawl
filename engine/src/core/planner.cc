@@ -233,6 +233,7 @@ class Parser {
   bool failed() const { return failed_; }
   bool folds_case() const { return folds_case_; }
   bool line_by_line() const { return line_by_line_; }
+  bool unbounded() const { return unbounded_; }
 
  private:
   bool Eat(std::string_view token) {
@@ -310,6 +311,7 @@ class Parser {
       if (Eat("\\E")) continue;
       if (const auto times = EatRepetition()) {
         if (!last) return Fail();
+        if (!times->max) unbounded_ = true;
         last = Repeat(*std::move(last), *times);
         continue;
       }
@@ -581,6 +583,7 @@ class Parser {
   bool failed_ = false;
   bool folds_case_ = false;
   bool line_by_line_ = false;
+  bool unbounded_ = false;
 };
 
 }  // namespace
@@ -594,8 +597,14 @@ Plan MakePlan(std::string_view pattern, const PlanOptions& options) {
   } else {
     node = parser.Parse();
   }
-  if (!node)
-    return {.query = TrigramQuery::All(), .literals = {}, .window = {}, .folds_case = true, .line_by_line = true};
+  if (!node) {
+    return {.query = TrigramQuery::All(),
+            .literals = {},
+            .window = {},
+            .folds_case = true,
+            .line_by_line = true,
+            .unbounded = true};
+  }
 
   node->affixes.Open();
   node->affixes.Shrink();
@@ -605,6 +614,7 @@ Plan MakePlan(std::string_view pattern, const PlanOptions& options) {
       .window = std::move(node->window.best),
       .folds_case = parser.folds_case(),
       .line_by_line = parser.line_by_line(),
+      .unbounded = parser.unbounded(),
   };
 }
 

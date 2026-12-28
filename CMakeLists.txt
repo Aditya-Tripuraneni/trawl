@@ -28,7 +28,7 @@ file(GLOB TRAWL_CORE_SOURCES CONFIGURE_DEPENDS engine/src/core/*.cc)
 add_library(trawl_core STATIC ${TRAWL_CORE_SOURCES})
 target_include_directories(trawl_core PUBLIC engine/src)
 target_link_libraries(trawl_core
-  PUBLIC re2::re2 absl::crc32c absl::flat_hash_map absl::status absl::statusor absl::strings
+  PUBLIC re2::re2 absl::crc32c absl::flat_hash_map absl::function_ref absl::status absl::statusor absl::strings
   PRIVATE absl::cleanup Threads::Threads trawl_warnings)
 
 find_package(Protobuf CONFIG REQUIRED)

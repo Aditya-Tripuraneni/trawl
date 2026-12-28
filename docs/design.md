@@ -71,9 +71,11 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   use one CPU more than it has threads for searching. The price is that under overload large searches take longer than in a plain queue, and can
   reach their time limit.
 - **Patterns that take RE2 very long.** RE2 needs time in proportion to the text and to the size of the compiled pattern, and cannot be interrupted.
-  Patterns and filters so complex that a single chunk could take about a second are refused. A line too long for a pattern, which only happens with a
-  large pattern and a line of many kilobytes, is left out, and the answer is marked incomplete. This bounds how far a search can run past its time
-  limit.
+  Patterns and filters so complex that a single chunk could take about a second are refused. If a line is so long that a large pattern could take that
+  long for it, RE2 gets it in pieces, and the time limit is checked between them. This bounds how far a search can run past its time limit. The pieces
+  overlap by the length of the longest match, so nothing is missed. If a match can have any length, or the pattern is larger still, they overlap by
+  half. A line in which no piece has a match is then left out, and the answer is marked incomplete. An example is `^.{200,}$` with a line of over 80
+  KiB, which only the whole line matches. `^.{200}` finds all of these lines.
 - **Too much traffic.** Each shard has a fixed number of threads and a bounded queue. When the queue is full, it refuses at once rather than letting
   every search become slow. The query server does not count that as a failure, and asks another replica only as often as the budget for backups allows.
 - **Wrong files.** Every segment says which shard it is, and of how many. The query server never uses an answer from a server that has another shard

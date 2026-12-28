@@ -63,8 +63,8 @@ struct SearchResult {
   uint64_t lines_matched = 0;
   uint64_t files_scanned = 0;
   SearchWork work;
-  // Something may be missing: time ran out, or a line was too long for so
-  // complex a pattern (see kMaxRegexWork).
+  // Something may be missing: time ran out, or a line was left out because it
+  // is too long to be searched for so complex a pattern (see matcher.h).
   bool incomplete = false;
 };
 
@@ -72,7 +72,8 @@ inline constexpr size_t kMaxPatternBytes = 4096;
 // RE2 cannot be interrupted, and with some patterns it needs a nanosecond or
 // more for each byte of text and each instruction of the compiled pattern. To
 // keep time limits, it is never given more than this many bytes times
-// instructions at once: a tenth of a second, or about a second at worst.
+// instructions at once: a tenth of a second, or about a second at worst. Longer
+// lines it gets in pieces.
 inline constexpr size_t kMaxRegexWork = size_t{1} << 27;
 // Patterns with more instructions could not even search one chunk, and are
 // refused. Very few are that large, such as "[\\pL\\pN]{100}".

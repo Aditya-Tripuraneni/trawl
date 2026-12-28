@@ -22,9 +22,9 @@ import (
 // largestSizeLimit keeps a Document below the 2 GiB that protobuf can encode.
 const largestSizeLimit = 1 << 30
 
-// maxLineBytes is the longest line that a file may have. The engine cannot stop
-// a search in the middle of a line, so a very long one could hold up a search
-// far beyond its deadline. Such files are generated: minified scripts, data.
+// maxLineBytes is the longest line that a file may have. The engine searches a
+// line as a whole if it can, and with a large pattern it may have to leave out a
+// very long one. Such files are generated: minified scripts, data.
 const maxLineBytes = 256 << 10
 
 // Source says where to find a repository and which revision to index.

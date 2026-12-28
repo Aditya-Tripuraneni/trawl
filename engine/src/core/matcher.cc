@@ -105,8 +105,21 @@ std::unique_ptr<LineMatcher> LineMatcher::Clone() const {
 LineMatcher::LineMatcher(std::shared_ptr<const Plan> plan, std::unique_ptr<RE2> regex)
     : plan_(std::move(plan)),
       regex_(std::move(regex)),
-      max_regex_bytes_(kMaxRegexWork / static_cast<size_t>(std::max(1, regex_->ProgramSize()))),
       strategy_(ChooseStrategy(*plan_, HasSimd())) {
+  const auto program_size = static_cast<size_t>(std::max(1, regex_->ProgramSize()));
+  max_regex_bytes_ = kMaxRegexWork / program_size;
+  // If nothing repeats without limit, no match is longer than the program: each
+  // byte takes RE2 through an instruction, and never through the same one again.
+  const size_t half = max_regex_bytes_ / 2;
+  pieces_tell_all_ = !plan_->unbounded && program_size <= half;
+  // Only a fixed string after "\A" is left out of the program. What matches then
+  // begins with the line, and its first piece has room for both: one half for the
+  // program, and one for the string. That is no longer than the pattern, and
+  // half * half >= program_size * half, which is about kMaxRegexWork / 2.
+  static_assert(kMaxPatternBytes * kMaxPatternBytes < kMaxRegexWork / 4);
+  // With more overlap than half, RE2 would read most of the line several times.
+  overlap_ = pieces_tell_all_ ? program_size : half;
+
   const RequiredLiterals& literals = plan_->literals;
   if (strategy_ == Strategy::kWindow || strategy_ == Strategy::kWindowFirst) {
     window_.emplace(plan_->window.window);
@@ -176,9 +189,18 @@ bool LineMatcher::EdgesHold(std::string_view text, size_t begin, size_t end) con
          holds(plan_->literals.after, at_end, at_end ? '\0' : text[end], text[end - 1]);
 }
 
-bool LineMatcher::Matches(std::string_view line) const {
-  // Asking only whether there is a match spares RE2 finding out where.
-  return regex_->Match(line, 0, line.size(), RE2::UNANCHORED, nullptr, 0);
+std::optional<bool> LineMatcher::Matches(std::string_view line, absl::FunctionRef<bool()> stop, MatchWork& work) const {
+  for (size_t begin = 0;; begin += max_regex_bytes_ - overlap_) {
+    const size_t end = std::min(begin + max_regex_bytes_, line.size());
+    ++work.regex_calls;
+    work.regex_bytes += end - begin;
+    // Asking only whether there is a match spares RE2 finding out where.
+    if (regex_->Match(line, begin, end, RE2::UNANCHORED, nullptr, 0)) return true;
+    if (end == line.size()) break;
+    if (stop()) return std::nullopt;
+  }
+  if (line.size() > max_regex_bytes_ && !pieces_tell_all_) work.skipped_lines = true;
+  return false;
 }
 
 std::optional<ByteRange> LineMatcher::FindInLine(std::string_view line, size_t from) const {

@@ -12,9 +12,9 @@ import (
 )
 
 // ErrPartial is the problem of a shard that answered but could not search
-// everything in time: the time ran out, or it left out a line that would have
-// taken too long for so complex a pattern.
-var ErrPartial = errors.New("could not search everything in time; some matches may be missing")
+// everything: the time ran out, or it left out a line that is too long to be
+// searched for so complex a pattern.
+var ErrPartial = errors.New("could not search everything: ran out of time, or a line was too long for the pattern")
 
 // ErrBusy is the problem of a shard whose replicas are healthy but have no room
 // for another search. Trying again a little later can help.
