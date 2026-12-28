@@ -55,6 +55,8 @@ build() {
     >"$prefix/src/$name.log" 2>&1 || { tail -30 "$prefix/src/$name.log" >&2; exit 1; }
   ninja -C "$prefix/build/$name" -j "$jobs" install >>"$prefix/src/$name.log" 2>&1 ||
     { grep -E 'error|FAILED' "$prefix/src/$name.log" | head -30 >&2; exit 1; }
+  # Everything that is needed is installed, and gRPC's alone has gigabytes.
+  rm -rf "$prefix/build/$name"
   touch "$prefix/src/$name.done"
 }
 
