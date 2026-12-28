@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trawl code search</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b6470'/%3E%3Cpath d='M4 5h8M4 8h8M4 11h5' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <form id="form" role="search" autocomplete="off">
+    <div class="query">
+      <a class="name" href="/">Trawl</a>
+      <input id="q" type="search" aria-label="Search the code" placeholder="Search the code" aria-describedby="message"
+             autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search">
+      <button type="submit">Search</button>
+    </div>
+    <div class="options">
+      <fieldset>
+        <legend class="unseen">How to read the search text</legend>
+        <label><input type="radio" name="mode" value="regex" checked><span>Regex</span></label>
+        <label><input type="radio" name="mode" value="literal"><span>Plain text</span></label>
+      </fieldset>
+      <label class="check"><input id="ignore-case" type="checkbox">Ignore case</label>
+      <label class="filter">Repository
+        <input id="repo" type="text" placeholder="any, or a regex" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+      <label class="filter">File path
+        <input id="file" type="text" placeholder="any, or a regex like \.go$" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+    </div>
+  </form>
+</header>
+
+<main>
+  <noscript><p class="message">This page needs JavaScript. The same search is available as JSON at <code>/api/search?q=…</code>.</p></noscript>
+  <p id="summary" role="status"></p>
+  <div id="message" role="alert"></div>
+
+  <section id="start" hidden>
+    <h1>Search the code by regular expression</h1>
+    <p id="size"></p>
+    <dl>
+      <dt><a href="/?q=TODO%7CFIXME"><code>TODO|FIXME</code></a></dt>
+      <dd>lines with either word</dd>
+      <dt><a href="/?q=%5Eint+%5Cw%2B_init%5C%28"><code>^int \w+_init\(</code></a></dt>
+      <dd>a line that starts with <code>int</code> and defines a function ending in <code>_init</code></dd>
+      <dt><a href="/?q=out+of+memory&amp;literal=1&amp;i=1"><code>out of memory</code></a></dt>
+      <dd>plain text, in upper or lower case</dd>
+    </dl>
+    <p>Patterns use <strong>RE2 syntax</strong> and are matched one line at a time.</p>
+    <p class="keys">
+      <span><kbd>/</kbd> search box</span>
+      <span><kbd>↓</kbd> from there to the results</span>
+      <span><kbd>j</kbd> <kbd>k</kbd> next and previous file</span>
+      <span><kbd>Enter</kbd> fold or unfold it</span>
+    </p>
+  </section>
+
+  <div id="results"></div>
+  <button id="more" type="button" hidden>Show more files</button>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	trawlv1 "github.com/Aditya-Tripuraneni/trawl/gen/trawl/v1"
+	"github.com/Aditya-Tripuraneni/trawl/internal/api"
+	"github.com/Aditya-Tripuraneni/trawl/internal/cluster"
+)
+
+// maxLimit caps the files, and the lines per file, that one search can ask for.
+// It is the protocol's own cap.
+const maxLimit = 1000
+
+func (h *handler) search(w http.ResponseWriter, r *http.Request) {
+	req, timeout, err := h.parseSearch(r.URL.RawQuery)
+	if err != nil {
+		h.metrics.searches.WithLabelValues(outcomeInvalid).Inc()
+		h.writeError(w, http.StatusBadRequest, api.CodeInvalidRequest, "The request is not valid: "+err.Error())
+		return
+	}
+
+	select {
+	case h.slots <- struct{}{}:
+		defer func() { <-h.slots }()
+	default:
+		h.metrics.searches.WithLabelValues(outcomeOverloaded).Inc()
+		w.Header().Set("Retry-After", "1")
+		h.writeError(w, http.StatusServiceUnavailable, api.CodeOverloaded, "Too many searches are running. Try again in a moment.")
+		return
+	}
+
+	// The request's context ends when the client disconnects.
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	start := time.Now()
+	result, err := h.Backend.Search(ctx, req)
+	elapsed := time.Since(start)
+	if err != nil {
+		h.searchFailed(w, err)
+		return
+	}
+
+	outcome := outcomeComplete
+	if result.Incomplete() {
+		outcome = outcomeIncomplete
+		h.Log.Warn("incomplete search", "problems", result.Problems)
+	}
+	h.metrics.searches.WithLabelValues(outcome).Inc()
+	h.metrics.latency.Observe(elapsed.Seconds())
+	h.writeJSON(w, http.StatusOK, toResponse(result, elapsed))
+}
+
+func (h *handler) searchFailed(w http.ResponseWriter, err error) {
+	var (
+		outcome string
+		invalid *cluster.InvalidQueryError
+		down    *cluster.UnavailableError
+	)
+	switch {
+	case errors.Is(err, context.Canceled):
+		outcome = outcomeCancelled // nobody is left to read an answer
+	case errors.As(err, &invalid):
+		outcome = outcomeInvalid
+		h.writeError(w, http.StatusBadRequest, api.CodeInvalidQuery, "The query is not valid: "+invalid.Reason)
+	case errors.Is(err, context.DeadlineExceeded):
+		outcome = outcomeTimeout
+		h.Log.Warn("search timed out", "error", err)
+		h.writeError(w, http.StatusGatewayTimeout, api.CodeTimeout, "The search took too long. A longer or rarer pattern is faster.")
+	case errors.As(err, &down):
+		outcome = outcomeUnavailable
+		h.Log.Error("search failed", "error", err)
+		h.writeError(w, http.StatusServiceUnavailable, api.CodeUnavailable, "The search index cannot be reached. Try again in a moment.")
+	default:
+		outcome = outcomeError
+		h.Log.Error("search failed", "error", err)
+		h.writeError(w, http.StatusInternalServerError, api.CodeInternal, "Something went wrong on the server.")
+	}
+	h.metrics.searches.WithLabelValues(outcome).Inc()
+}
+
+// parseSearch reads the parameters that api.Query writes. Numbers above a limit
+// are lowered to it, since asking for "as many as possible" is reasonable;
+// anything that makes no sense is an error, worded for the user.
+func (h *handler) parseSearch(rawQuery string) (*trawlv1.SearchRequest, time.Duration, error) {
+	v, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return nil, 0, fmt.Errorf("malformed address: %w", err)
+	}
+	literal, err := parseBool(v, "literal")
+	if err != nil {
+		return nil, 0, err
+	}
+	caseInsensitive, err := parseBool(v, "i")
+	if err != nil {
+		return nil, 0, err
+	}
+	files, err := parseLimit(v, "files")
+	if err != nil {
+		return nil, 0, err
+	}
+	lines, err := parseLimit(v, "lines")
+	if err != nil {
+		return nil, 0, err
+	}
+	timeout := h.DefaultTimeout
+	if s := v.Get("timeout"); s != "" {
+		if timeout, err = time.ParseDuration(s); err != nil || timeout <= 0 {
+			return nil, 0, fmt.Errorf("timeout must be a duration such as 500ms or 2s, not %q", s)
+		}
+	}
+	return &trawlv1.SearchRequest{
+		Pattern:         v.Get("q"),
+		Literal:         literal,
+		CaseInsensitive: caseInsensitive,
+		RepoFilter:      v.Get("repo"),
+		PathFilter:      v.Get("file"),
+		MaxFiles:        files,
+		MaxLinesPerFile: lines,
+	}, min(timeout, h.MaxTimeout), nil
+}
+
+func parseBool(v url.Values, name string) (bool, error) {
+	s := v.Get(name)
+	if s == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(s)
+	if err != nil {
+		return false, fmt.Errorf("%s must be 1 or 0, not %q", name, s)
+	}
+	return b, nil
+}
+
+func parseLimit(v url.Values, name string) (uint32, error) {
+	s := v.Get(name)
+	if s == "" {
+		return 0, nil // the protocol's default
+	}
+	n, err := strconv.ParseUint(s, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be a whole number, not %q", name, s)
+	}
+	return uint32(min(n, maxLimit)), nil
+}
