@@ -114,75 +114,123 @@ func scan(g generation, q harness.Query, shards int) ([]totals, map[string]fileT
 	return byShard, byPath, nil
 }
 
-// judge says what is wrong with an answer, or nil. An incomplete answer is
-// right if it says so and is exact about everything it does cover.
-func (t *truth) judge(query int, resp *api.SearchResponse) error {
-	if resp.Incomplete != (len(resp.Problems) > 0) {
-		return fmt.Errorf("incomplete is %v, with %d problems", resp.Incomplete, len(resp.Problems))
+// blame is what the problems of an answer say about one shard.
+type blame struct {
+	late  bool // it ran out of time, and reports what it had found by then
+	other bool // something else: it is missing, or answered from another generation
+}
+
+func (t *truth) blames(problems []api.Problem) ([]blame, error) {
+	blames := make([]blame, t.shards)
+	for _, p := range problems {
+		if p.Shard < 0 || p.Shard >= t.shards {
+			return nil, fmt.Errorf("odd list of problems: %+v", problems)
+		}
+		found := &blames[p.Shard].other
+		if strings.HasPrefix(p.Message, "could not search everything") {
+			found = &blames[p.Shard].late
+		}
+		if *found {
+			return nil, fmt.Errorf("odd list of problems: %+v", problems)
+		}
+		*found = true
 	}
-	names := slices.Clone(resp.Generations)
+	return blames, nil
+}
+
+// judge returns what an answer is, or an error that says what is wrong with it.
+// An incomplete answer is right if it says so and is exact about everything it
+// does cover. So is one from both generations, but only if it says so.
+func (t *truth) judge(query int, resp *api.SearchResponse) (outcome, error) {
+	if resp.Incomplete != (len(resp.Problems) > 0) {
+		return wrong, fmt.Errorf("incomplete is %v, with %d problems", resp.Incomplete, len(resp.Problems))
+	}
+	names := resp.Generations
 	if len(names) == 0 {
-		return errors.New("no generation is named")
+		return wrong, errors.New("no generation is named")
 	}
 	for _, name := range names {
 		if t.generations[name] == nil {
-			return fmt.Errorf("unknown generation %q", name)
+			return wrong, fmt.Errorf("unknown generation %q", name)
 		}
 	}
-	missing, partial := make([]bool, t.shards), make([]bool, t.shards)
-	for _, p := range resp.Problems {
-		if p.Shard < 0 || p.Shard >= t.shards || missing[p.Shard] || partial[p.Shard] {
-			return fmt.Errorf("odd list of problems: %+v", resp.Problems)
-		}
-		// A shard that could not search everything reports what it had found by then.
-		if strings.HasPrefix(p.Message, "could not search everything") {
-			partial[p.Shard] = true
-		} else {
-			missing[p.Shard] = true
-		}
+	if len(names) > 1 && !resp.Incomplete {
+		return wrong, fmt.Errorf("combines %v without saying so", names)
+	}
+	blames, err := t.blames(resp.Problems)
+	if err != nil {
+		return wrong, err
 	}
 	got := totals{resp.Stats.FilesMatched, resp.Stats.LinesMatched, resp.Stats.FilesTotal}
-	if !t.explains(query, names, missing, partial, got) {
-		return fmt.Errorf("found %+v, which no combination of %v without %+v gives", got, names, resp.Problems)
+	gaps := !t.explains(query, names, blames, got, false)
+	if gaps && !t.explains(query, names, blames, got, true) {
+		return wrong, fmt.Errorf("found %+v, which no combination of %v with %+v gives", got, names, resp.Problems)
 	}
-	return t.judgeFiles(query, names, resp)
+	late := slices.ContainsFunc(blames, func(b blame) bool { return b.late })
+	if err := t.judgeFiles(query, resp, late); err != nil {
+		return wrong, err
+	}
+	switch {
+	case len(names) > 1 && gaps:
+		return mixedWithGaps, nil
+	case len(names) > 1:
+		return mixed, nil
+	case resp.Incomplete:
+		return incomplete, nil
+	}
+	return right, nil
 }
 
-// explains reports whether some choice of one generation for each shard that
-// answered, using all those named, gives these totals.
-func (t *truth) explains(query int, names []string, missing, partial []bool, got totals) bool {
-	used := make([]int, len(names))
-	var try func(shard int, least, most totals) bool
-	try = func(shard int, least, most totals) bool {
-		if shard == t.shards {
-			return !slices.Contains(used, 0) &&
-				least.files <= got.files && got.files <= most.files &&
-				least.lines <= got.lines && got.lines <= most.lines &&
-				got.indexed == most.indexed
-		}
-		if missing[shard] {
-			return try(shard+1, least, most)
-		}
-		for i, name := range names {
-			all := t.generations[name].shards[query][shard]
-			certain := all
-			if partial[shard] {
-				certain = totals{}
+// explains reports whether these totals are right if the search was meant for
+// one of the generations named, and all of them were used. Without gaps, every
+// shard must have answered in full.
+//
+// It does not go by the wording of a problem: a shard that is blamed may be
+// missing or have answered from another generation, and one that is not blamed
+// has to have answered from the generation that was meant.
+func (t *truth) explains(query int, names []string, blames []blame, got totals, gaps bool) bool {
+	return slices.ContainsFunc(names, func(meant string) bool {
+		used := make([]int, len(names))
+		var try func(shard int, least, most totals) bool
+		try = func(shard int, least, most totals) bool {
+			if shard == t.shards {
+				return !slices.Contains(used, 0) &&
+					least.files <= got.files && got.files <= most.files &&
+					least.lines <= got.lines && got.lines <= most.lines &&
+					got.indexed == most.indexed
 			}
-			used[i]++
-			ok := try(shard+1, least.plus(certain), most.plus(all))
-			used[i]--
-			if ok {
+			b := blames[shard]
+			if gaps && b == (blame{other: true}) && try(shard+1, least, most) {
 				return true
 			}
+			if b.late && !gaps {
+				return false
+			}
+			for i, name := range names {
+				if (name != meant) != b.other {
+					continue
+				}
+				all := t.generations[name].shards[query][shard]
+				certain := all
+				if b.late {
+					certain = totals{}
+				}
+				used[i]++
+				ok := try(shard+1, least.plus(certain), most.plus(all))
+				used[i]--
+				if ok {
+					return true
+				}
+			}
+			return false
 		}
-		return false
-	}
-	return try(0, totals{}, totals{})
+		return try(0, totals{}, totals{})
+	})
 }
 
-// judgeFiles checks the files that an answer lists.
-func (t *truth) judgeFiles(query int, names []string, resp *api.SearchResponse) error {
+// judgeFiles checks the files that an answer lists. If a shard ran out of time,
+// it may not have searched all of a file.
+func (t *truth) judgeFiles(query int, resp *api.SearchResponse, late bool) error {
 	if want := min(resp.Stats.FilesMatched, maxFiles); uint64(len(resp.Files)) != want {
 		return fmt.Errorf("lists %d files, not %d", len(resp.Files), want)
 	}
@@ -196,9 +244,9 @@ func (t *truth) judgeFiles(query int, names []string, resp *api.SearchResponse) 
 			return fmt.Errorf("%s has %d lines, not the 1 asked for", f.Path, len(f.Lines))
 		}
 		got := fileTruth{lines: f.MatchingLines, first: f.Lines[0].Number}
-		right := slices.ContainsFunc(names, func(name string) bool {
+		right := slices.ContainsFunc(resp.Generations, func(name string) bool {
 			want, ok := t.generations[name].files[query][f.Path]
-			if resp.Incomplete { // perhaps not all of the file was searched
+			if late {
 				return ok && got.lines <= want.lines
 			}
 			return ok && got == want
@@ -207,10 +255,10 @@ func (t *truth) judgeFiles(query int, names []string, resp *api.SearchResponse) 
 			return fmt.Errorf("wrong about %s/%s: %+v", f.Repo, f.Path, got)
 		}
 	}
-	if resp.Incomplete || len(names) != 1 {
+	if resp.Incomplete {
 		return nil
 	}
-	return t.generations[names[0]].sameBest(query, paths)
+	return t.generations[resp.Generations[0]].sameBest(query, paths)
 }
 
 func (g *generationTruth) sameBest(query int, paths []string) error {

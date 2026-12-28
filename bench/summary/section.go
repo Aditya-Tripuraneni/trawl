@@ -72,7 +72,8 @@ type rollout struct {
 		Sent       int    `json:"sent"`
 		Failed     int    `json:"failed"`
 		Incomplete int    `json:"incomplete"`
-		Wrong      int    `json:"wrong_totals"`
+		Mixed      int    `json:"mixed"`
+		Wrong      int    `json:"wrong"`
 	} `json:"steps"`
 }
 
@@ -218,19 +219,21 @@ func (t *tail) write(p printer) {
 func (r *rollout) write(p printer) {
 	titles := map[string]string{
 		"restart": "restarted every server", "evictions": "evicted them all (as draining a node does)", "index-update": "switched to a new index",
+		"index-back": "went back to the previous index", "two-index-updates": "switched to a new index twice in a row",
 	}
 	var steps []string
-	var sent, failed, incomplete, wrong int
+	var sent, failed, incomplete, mixed, wrong int
 	for _, s := range r.Steps {
 		title, ok := titles[s.Step]
 		if !ok {
 			title = s.Step
 		}
 		steps = append(steps, title)
-		sent, failed, incomplete, wrong = sent+s.Sent, failed+s.Failed, incomplete+s.Incomplete, wrong+s.Wrong
+		sent, failed, incomplete, mixed, wrong = sent+s.Sent, failed+s.Failed, incomplete+s.Incomplete, mixed+s.Mixed, wrong+s.Wrong
 	}
-	p("While a Kubernetes cluster %s, %s searches were sent: %d failed, %d were incomplete, and %d had wrong totals.\n\n",
-		join(steps), thousands(sent), failed, incomplete, wrong)
+	p("While a Kubernetes cluster %s, %s searches were sent: %d failed, %d were incomplete, and %d were wrong. "+
+		"%d combined two versions of the index, and said so.\n\n",
+		join(steps), thousands(sent), failed, incomplete, wrong, mixed)
 }
 
 func median(values []float64) float64 {

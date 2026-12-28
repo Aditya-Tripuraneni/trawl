@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/Aditya-Tripuraneni/trawl/bench/internal/harness"
+	"github.com/Aditya-Tripuraneni/trawl/internal/api"
 )
 
 // totals are the counts in an answer.
@@ -95,6 +96,37 @@ func shardOf(name string, shards int) int {
 		}
 	}
 	return int(h.Sum64() % uint64(shards))
+}
+
+// outcome is what became of a search that got an answer.
+type outcome string
+
+const (
+	right      outcome = "right"
+	mixed      outcome = "mixed"      // from several generations, but says so, and lacks nothing
+	incomplete outcome = "incomplete" // lacks a shard, and says so
+	wrong      outcome = "wrong"
+)
+
+// judge returns what is to be thought of an answer, and why if it is not right.
+func (t *truth) judge(query int, resp *api.SearchResponse) (o outcome, why string) {
+	several := len(resp.Generations) > 1
+	switch {
+	case resp.Incomplete && !several:
+		return incomplete, fmt.Sprintf("%+v", resp.Problems)
+	case several && !resp.Incomplete:
+		return wrong, fmt.Sprintf("combines %q without saying so", resp.Generations)
+	}
+	got := totals{resp.Stats.FilesMatched, resp.Stats.LinesMatched}
+	if ok, err := t.allowed(query, resp.Generations, got); err != nil {
+		return wrong, err.Error()
+	} else if !ok {
+		return wrong, fmt.Sprintf("%+v is not what %q has; problems: %+v", got, resp.Generations, resp.Problems)
+	}
+	if several {
+		return mixed, fmt.Sprintf("%+v", resp.Problems)
+	}
+	return right, ""
 }
 
 // allowed reports whether a query may have these totals in an answer that names

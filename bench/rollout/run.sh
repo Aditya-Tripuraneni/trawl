@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # Proves that updates go unnoticed: in a temporary Kubernetes cluster on this
 # machine, replaces all servers, evicts them all as draining their nodes would,
-# and replaces the index, while searches keep coming.
+# replaces the index, goes back to the one before, and replaces it twice in a
+# row, while searches keep coming.
 # Every answer must be there, be complete, and have the totals that a plain scan
-# of the files finds. Writes the counts to bench/results/DATE-rollout.json.
+# of the files finds. An answer from several versions of the index has to say so,
+# and is counted apart. Writes the counts to bench/results/DATE-rollout.json.
 #
 # usage: bench/rollout/run.sh [--prepare]
 #
 #   --prepare                      only downloads and builds what is needed, so that
 #                                  the next run needs no network
 #
-#   QPS=50 SECONDS_PER_STEP=130    the load during each of the three steps
+#   QPS=50 SECONDS_PER_STEP=130    the load during each of the five steps
 #   JOBS=N                         compilers to run at once for the images
 #
-# Needs Docker, kubectl, Go and git, and downloads kind, its node image, and two
+# Needs Docker, kubectl, Go and git, and downloads kind, its node image, and three
 # versions of ripgrep to search. The cluster is deleted at the end. Your own kubectl
 # configuration is not touched.
 set -euo pipefail
@@ -30,6 +32,7 @@ url=https://github.com/BurntSushi/ripgrep.git
 clone="$root/data/src/ripgrep.git"
 old=15.1.0
 new=16.0.0
+third=14.1.1
 if [[ $# -gt 1 || ($# -eq 1 && "$1" != --prepare) ]]; then
   echo "usage: $0 [--prepare]" >&2
   exit 2
@@ -73,7 +76,7 @@ if ! docker image inspect "$node" >/dev/null 2>&1; then
   docker pull --quiet "$node"
 fi
 if [[ ! -d "$clone" ]]; then git init --quiet --bare "$clone"; fi
-for tag in "$old" "$new"; do
+for tag in "$old" "$new" "$third"; do
   if ! git -C "$clone" rev-parse --verify --quiet "$tag^{commit}" >/dev/null; then
     git -C "$clone" fetch --quiet --depth 1 "$url" "refs/tags/$tag:refs/tags/$tag"
   fi
@@ -107,8 +110,10 @@ generation_of() { # the id is the same wherever this version is indexed
 }
 old_generation="$(generation_of "$old")"
 new_generation="$(generation_of "$new")"
-echo "ripgrep $old is generation $old_generation, $new is $new_generation"
-"$work/rollout" truth "$old_generation=$work/files-$old" "$new_generation=$work/files-$new" >"$work/truth.json"
+third_generation="$(generation_of "$third")"
+echo "ripgrep $old is generation $old_generation, $new is $new_generation, $third is $third_generation"
+"$work/rollout" truth "$old_generation=$work/files-$old" "$new_generation=$work/files-$new" \
+  "$third_generation=$work/files-$third" >"$work/truth.json"
 
 k() { kubectl --namespace trawl "$@"; }
 publish() { # indexes a version in the cluster; the shards do not load it yet
@@ -180,19 +185,36 @@ evict_everything() {
   # The last ones still answer for a few seconds before they are replaced.
   sleep 15
 }
-update_index() {
-  publish "$new" >/dev/null
+change_index() { # to a version
+  publish "$1" >/dev/null
   k rollout restart statefulset/trawl-shard-0 statefulset/trawl-shard-1 >/dev/null
+}
+update_index() { change_index "$new"; }
+go_back() { change_index "$old"; }
+update_twice() {
+  change_index "$new"
+  publish "$third" >/dev/null
+  # Otherwise this would only be two updates one after the other.
+  if [[ "$(k get statefulset/trawl-shard-0 --output 'jsonpath={.status.currentRevision}')" == \
+    "$(k get statefulset/trawl-shard-0 --output 'jsonpath={.status.updateRevision}')" ]]; then
+    echo "error: the first update was over before the second began" >&2
+    return 1
+  fi
+  # With the query servers, so that new ones find shards that differ.
+  restart_everything
 }
 # The first restart comes right after the start on purpose: that is when it once
 # took both replicas of every shard away at the same time.
 step restart "$old_generation" "$old_generation" restart_everything
 step evictions "$old_generation" "$old_generation" evict_everything
 step index-update "$old_generation" "$new_generation" update_index
+step index-back "$new_generation" "$old_generation" go_back
+step two-index-updates "$old_generation" "$third_generation" update_twice
 mkdir -p bench/results
 result="bench/results/$(date +%F)-rollout.json"
 "$work/rollout" report restart="$work/restart.log" evictions="$work/evictions.log" \
-  index-update="$work/index-update.log" >"$work/report.json"
+  index-update="$work/index-update.log" index-back="$work/index-back.log" \
+  two-index-updates="$work/two-index-updates.log" >"$work/report.json"
 mv -- "$work/report.json" "$result"
 echo "PASSED; wrote $result"
 echo "Docker still has the images trawl-shard, trawl-ingest and trawl-server, kindest/node, and the build cache."

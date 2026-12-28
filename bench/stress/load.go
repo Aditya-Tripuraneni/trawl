@@ -40,14 +40,17 @@ const (
 type outcome string
 
 const (
-	right       outcome = "right"
-	incomplete  outcome = "incomplete" // but says so, and is right about the rest
-	overloaded  outcome = "refused"
-	timedOut    outcome = "timed out"
-	unavailable outcome = "unavailable"
-	left        outcome = "left" // the client did
-	wrong       outcome = "WRONG"
-	failed      outcome = "FAILED"
+	right      outcome = "right"
+	incomplete outcome = "incomplete" // but says so, and is right about the rest
+	mixed      outcome = "mixed"      // from both generations, but says so, and lacks nothing
+	// mixedWithGaps is both of these.
+	mixedWithGaps outcome = "mixed, incomplete"
+	overloaded    outcome = "refused"
+	timedOut      outcome = "timed out"
+	unavailable   outcome = "unavailable"
+	left          outcome = "left" // the client did
+	wrong         outcome = "WRONG"
+	failed        outcome = "FAILED"
 )
 
 // tally counts outcomes. It is safe for concurrent use.
@@ -81,7 +84,7 @@ func (t *tally) String() string {
 	fmt.Fprintf(&b, "%.0f right answers/s", t.perSecond())
 	for _, o := range slices.Sorted(maps.Keys(t.counts)) {
 		s := harness.Summarize(t.times[o])
-		fmt.Fprintf(&b, "\n    %-11s %8d   p50 %.1f ms, p99 %.1f ms, max %.1f ms", o, s.Count, s.P50, s.P99, s.Max)
+		fmt.Fprintf(&b, "\n    %-17s %8d   p50 %.1f ms, p99 %.1f ms, max %.1f ms", o, s.Count, s.P50, s.P99, s.Max)
 	}
 	return b.String()
 }
@@ -121,7 +124,7 @@ func (l load) run(ctx context.Context, url string, truth *truth, d time.Duration
 			for pause := first; sleep(ctx, pause) && time.Now().Before(end); {
 				o := l.search(ctx, client, truth, t)
 				pause = time.Duration(rand.Int64N(2*int64(l.think) + 1))
-				if o != right && o != incomplete && o != left {
+				if !slices.Contains([]outcome{right, incomplete, mixed, mixedWithGaps, left}, o) {
 					pause = max(pause, afterRefusal)
 				}
 			}
@@ -171,13 +174,14 @@ func classify(truth *truth, query int, resp *api.SearchResponse, err error) (o o
 	if err != nil {
 		return failed, err.Error()
 	}
-	if err := truth.judge(query, resp); err != nil {
+	switch o, err = truth.judge(query, resp); o {
+	case right:
+		return right, ""
+	case wrong:
 		return wrong, err.Error()
+	default:
+		return o, fmt.Sprintf("%+v", resp.Problems)
 	}
-	if resp.Incomplete {
-		return incomplete, fmt.Sprintf("%+v", resp.Problems)
-	}
-	return right, ""
 }
 
 // sleep returns false if ctx ended first.

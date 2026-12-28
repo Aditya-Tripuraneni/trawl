@@ -27,7 +27,7 @@ README of the project. It refuses results of a rehearsal, of different versions 
 | `compare` | Latency, throughput, index size and build time of Trawl, Zoekt and ripgrep on the same files |
 | `tail` | p50, p99 and p99.9 while one replica has hiccups, with backup requests off and on |
 | `failover` | Kills servers under load and checks every answer. Also the system test: `make test-system` |
-| `rollout/run.sh` | In a temporary Kubernetes cluster on this machine: replaces all servers, evicts them, and replaces the index, and checks that no search fails or is wrong meanwhile |
+| `rollout/run.sh` | In a temporary Kubernetes cluster on this machine: replaces all servers, evicts them, replaces the index, goes back to the one before, and replaces it twice in a row. Checks that no search fails or is wrong meanwhile, and that an answer from two versions of the index says so |
 | `stress` | Overload, hanging servers, index changes and random kills, with every answer checked |
 | `regress` | Counts what every query makes the engine do on Postgres. Fails if a count is more than 2% above `regress/baseline.json`, or if the files or lines found differ at all. Runs in CI |
 

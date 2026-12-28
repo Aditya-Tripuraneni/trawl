@@ -45,6 +45,7 @@ type options struct {
 	workers  int
 	clients  int
 	keepLogs bool
+	mixed    bool
 }
 
 func main() {
@@ -57,6 +58,7 @@ func main() {
 	flag.IntVar(&opts.replicas, "replicas", 2, "replicas of each shard")
 	flag.IntVar(&opts.workers, "workers", 2, "threads of each shard process")
 	flag.IntVar(&opts.clients, "clients", 2000, "clients in the overload; twice as many in the crowd")
+	flag.BoolVar(&opts.mixed, "allow-mixed", false, "accept answers from two generations if they say so")
 	flag.BoolVar(&opts.keepLogs, "keep-logs", false, "keep the servers' logs even if everything is right")
 	flag.Parse()
 	harness.Main("stress", func(ctx context.Context) error { return run(ctx, opts) })
@@ -80,16 +82,19 @@ func scenarios(opts options, d *disruptor) []scenario {
 	// A replica refuses searches when its queue is full, so a shard can be
 	// missing from an answer, or all of them.
 	tooMuch := []outcome{incomplete, overloaded, timedOut, unavailable}
+	swaps, blackouts := []outcome{}, []outcome{incomplete, unavailable, timedOut}
+	if opts.mixed {
+		swaps, blackouts = append(swaps, mixed), append(blackouts, mixed, mixedWithGaps)
+	}
 	return []scenario{
 		{name: "calm", load: steady},
 		{name: "overload", load: load{clients: opts.clients}, allowed: tooMuch, slower: 0.5},
 		{name: "crowd", load: load{clients: 2 * opts.clients, think: 5 * time.Second}, allowed: tooMuch},
 		{name: "disconnects", load: load{clients: 200, think: 50 * time.Millisecond, leaveWithin: 30 * time.Millisecond},
 			allowed: append([]outcome{left}, tooMuch...)},
-		{name: "swaps", load: steady, disrupt: []func(context.Context) error{d.swap}},
-		{name: "kills", load: steady, disrupt: []func(context.Context) error{d.killWithSpare, d.swap}},
-		{name: "blackouts", load: steady, disrupt: []func(context.Context) error{d.killAny, d.swap},
-			allowed: []outcome{incomplete, unavailable, timedOut}},
+		{name: "swaps", load: steady, disrupt: []func(context.Context) error{d.swap}, allowed: swaps},
+		{name: "kills", load: steady, disrupt: []func(context.Context) error{d.killWithSpare, d.swap}, allowed: swaps},
+		{name: "blackouts", load: steady, disrupt: []func(context.Context) error{d.killAny, d.swap}, allowed: blackouts},
 		{name: "soak", load: load{clients: steady.clients, think: 20 * time.Millisecond}},
 	}
 }

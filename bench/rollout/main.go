@@ -70,7 +70,8 @@ type counts struct {
 	Sent       int            `json:"sent"`
 	Failed     int            `json:"failed"`
 	Incomplete int            `json:"incomplete"`
-	Wrong      int            `json:"wrong_totals"`
+	Mixed      int            `json:"mixed"` // from several generations, and said so
+	Wrong      int            `json:"wrong"`
 	AnsweredBy map[string]int `json:"answered_by"` // by generations
 }
 
@@ -82,6 +83,7 @@ func check(ctx context.Context, args []string) error {
 	duration := flags.Duration("duration", 2*time.Minute, "how long to send them")
 	first := flags.String("first", "", "the generation that must answer at the start")
 	last := flags.String("last", "", "the generation that must answer at the end")
+	allowMixed := flags.Bool("allow-mixed", false, "accept answers from several generations if they say so")
 	flags.Parse(args)
 
 	content, err := os.ReadFile(*truthFile)
@@ -120,8 +122,8 @@ func check(ctx context.Context, args []string) error {
 	searches.Wait()
 	err = t.onlyFrom(ctx, client, result, *last)
 
-	fmt.Printf("%d searches in %v: %d failed, %d incomplete, %d with wrong totals\n", result.Sent,
-		time.Since(begin).Round(time.Second), result.Failed, result.Incomplete, result.Wrong)
+	fmt.Printf("%d searches in %v: %d failed, %d incomplete, %d wrong, %d mixed and said so\n", result.Sent,
+		time.Since(begin).Round(time.Second), result.Failed, result.Incomplete, result.Wrong, result.Mixed)
 	for _, g := range slices.Sorted(maps.Keys(result.AnsweredBy)) {
 		fmt.Printf("%7d answered from generation %s\n", result.AnsweredBy[g], g)
 	}
@@ -137,7 +139,11 @@ func check(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("at the end: %w", err)
 	}
-	if bad := result.Failed + result.Incomplete + result.Wrong; bad > 0 {
+	bad := result.Failed + result.Incomplete + result.Wrong
+	if !*allowMixed {
+		bad += result.Mixed
+	}
+	if bad > 0 {
 		return fmt.Errorf("%d of %d searches went wrong", bad, result.Sent)
 	}
 	return nil
@@ -227,15 +233,13 @@ func (t *truth) search(ctx context.Context, client *api.Client, result *tally, q
 	}
 	generations := strings.Join(resp.Generations, " and ")
 	result.AnsweredBy[generations]++
-	if resp.Incomplete {
-		bad(&result.Incomplete, "incomplete: %+v", resp.Problems)
-		return generations
-	}
-	got := totals{resp.Stats.FilesMatched, resp.Stats.LinesMatched}
-	if ok, err := t.allowed(query, resp.Generations, got); err != nil {
-		bad(&result.Wrong, "%v", err)
-	} else if !ok {
-		bad(&result.Wrong, "%+v is not what %s has", got, generations)
+	switch o, why := t.judge(query, resp); o {
+	case incomplete:
+		bad(&result.Incomplete, "incomplete: %s", why)
+	case wrong:
+		bad(&result.Wrong, "%s", why)
+	case mixed:
+		bad(&result.Mixed, "mixed: %s", why)
 	}
 	return generations
 }

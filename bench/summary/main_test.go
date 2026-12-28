@@ -54,7 +54,8 @@ const (
 			{"one_replica_slow": true, "backup_requests": false, "latency_ms": {"p50": 2, "p99": 202, "p99_9": 230}},
 			{"one_replica_slow": true, "backup_requests": true, "latency_ms": {"p50": 1, "p99": 9, "p99_9": 40}, "extra_requests_fraction": 0.056}]}`
 	rolloutJSON = `{"setup": {"commit": "0123456789abcdef"}, "steps": [
-		{"step": "restart", "sent": 1000}, {"step": "index-update", "sent": 520, "failed": 1, "incomplete": 2, "wrong_totals": 3}]}`
+		{"step": "restart", "sent": 1000}, {"step": "index-update", "sent": 520, "failed": 1, "incomplete": 2, "mixed": 4, "wrong": 3},
+		{"step": "index-back", "sent": 10}, {"step": "two-index-updates", "sent": 20}]}`
 )
 
 func results(t *testing.T, compare, tail, rollout string) string {
@@ -91,7 +92,9 @@ func TestSection(t *testing.T) {
 		"Trawl is not the fastest for: no trigram.",
 		"| yes | no | 2.00 | 202 | 230 | 0.0% |",
 		"| yes | yes | 1.00 | 9.00 | 40.0 | 5.6% |",
-		"restarted every server and switched to a new index, 1,520 searches were sent: 1 failed, 2 were incomplete, and 3 had wrong totals.",
+		"restarted every server, switched to a new index, went back to the previous index and switched to a new index twice in a row, " +
+			"1,550 searches were sent: 1 failed, 2 were incomplete, and 3 were wrong. " +
+			"4 combined two versions of the index, and said so.",
 	} {
 		if !strings.Contains(string(content), want) {
 			t.Errorf("no %q in\n%s", want, content)

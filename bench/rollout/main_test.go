@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Aditya-Tripuraneni/trawl/internal/api"
 )
 
 func TestAllowed(t *testing.T) {
@@ -35,6 +37,37 @@ func TestAllowed(t *testing.T) {
 	}
 }
 
+func TestJudge(t *testing.T) {
+	tr := truth{Queries: queries()[:1], Generations: map[string][][]totals{
+		"old": {{{1, 10}, {2, 20}}},
+		"new": {{{3, 300}, {4, 4000}}},
+	}}
+	other := api.Problem{Shard: 1, Message: "differs from the rest"}
+	missing := api.Problem{Shard: 1, Message: "could not be reached"}
+	for _, c := range []struct {
+		name        string
+		generations []string
+		problems    []api.Problem
+		got         totals
+		want        outcome
+	}{
+		{"one generation", []string{"new"}, nil, totals{7, 4300}, right},
+		{"totals of the other", []string{"new"}, nil, totals{3, 30}, wrong},
+		{"totals of neither", []string{"new"}, nil, totals{3, 31}, wrong},
+		{"two without a word", []string{"new", "old"}, nil, totals{5, 4010}, wrong},
+		{"two that says so", []string{"new", "old"}, []api.Problem{other}, totals{5, 4010}, mixed},
+		{"two that says so, but fits neither", []string{"new", "old"}, []api.Problem{other}, totals{5, 4011}, wrong},
+		{"a shard is missing", []string{"old"}, []api.Problem{missing}, totals{1, 10}, incomplete},
+		{"a shard is missing without a word", []string{"old"}, nil, totals{1, 10}, wrong},
+	} {
+		resp := &api.SearchResponse{Generations: c.generations, Incomplete: len(c.problems) > 0, Problems: c.problems,
+			Stats: api.Stats{FilesMatched: c.got.Files, LinesMatched: c.got.Lines}}
+		if got, why := tr.judge(0, resp); got != c.want || (got == right) != (why == "") {
+			t.Errorf("%s: %q, %q", c.name, got, why)
+		}
+	}
+}
+
 func TestScanTree(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{"r/a": "Searcher\nx\nSearcher Searcher", "r/sub/b": "Searcher\n", "r/c": "none"} {
@@ -60,7 +93,7 @@ func TestScanTree(t *testing.T) {
 }
 
 func TestParseCounts(t *testing.T) {
-	got, err := parseCounts("sending\n12 searches in 1s: ...\n{\"sent\": 12, \"failed\": 1, \"wrong_totals\": 2}\n")
+	got, err := parseCounts("sending\n12 searches in 1s: ...\n{\"sent\": 12, \"failed\": 1, \"wrong\": 2}\n")
 	if err != nil || got.Sent != 12 || got.Failed != 1 || got.Wrong != 2 {
 		t.Errorf("%+v, %v", got, err)
 	}
