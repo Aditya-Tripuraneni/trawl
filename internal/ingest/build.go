@@ -52,8 +52,7 @@ func Build(ctx context.Context, corpus *Corpus, opts BuildOptions) (*Result, err
 	generation := corpus.generation(opts.Shards)
 	dir := filepath.Join(opts.Out, generation)
 
-	// The manifest is written last, so if it can be read the rest is there.
-	manifest, err := readManifest(dir)
+	manifest, err := readGeneration(dir)
 	reused := err == nil && !opts.Force
 	if !reused {
 		manifest, err = buildGeneration(ctx, corpus, opts, dir)
@@ -84,6 +83,13 @@ func buildGeneration(ctx context.Context, corpus *Corpus, opts BuildOptions, dir
 	shards, skipped, err := writeShards(ctx, corpus, opts, staged, filepath.Base(dir))
 	if err != nil {
 		return nil, err
+	}
+	for i, shard := range shards {
+		info, err := os.Stat(filepath.Join(staged, shard.File))
+		if err != nil {
+			return nil, err
+		}
+		shards[i].SegmentBytes = info.Size()
 	}
 	manifest := &Manifest{
 		FormatVersion: formatVersion,

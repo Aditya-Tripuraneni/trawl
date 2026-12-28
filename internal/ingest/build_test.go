@@ -146,6 +146,10 @@ func TestManifestFormat(t *testing.T) {
 		t.Errorf("created_at = %v, want %v", got["created_at"], result.Manifest.CreatedAt)
 	}
 	delete(got, "created_at")
+	segment, err := os.Stat(filepath.Join(result.Dir, "shard-000.seg"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := map[string]any{
 		"format_version": 4.0,
 		"generation":     result.Manifest.Generation,
@@ -154,7 +158,7 @@ func TestManifestFormat(t *testing.T) {
 		"repos": []any{map[string]any{
 			"name": "sample", "rev": "HEAD", "commit": repo.Git("rev-parse", "HEAD"),
 		}},
-		"shards": []any{map[string]any{"file": "shard-000.seg", "files": 40.0, "bytes": 780.0}},
+		"shards": []any{map[string]any{"file": "shard-000.seg", "files": 40.0, "bytes": 780.0, "segment_bytes": float64(segment.Size())}},
 		"skipped": map[string]any{
 			"too_large": 0.0, "binary": 1.0, "long_lines": 0.0, "symlinks": 0.0, "submodules": 0.0,
 		},
@@ -279,15 +283,19 @@ func TestBuildReplacesGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	overwrite := func(name string) error { return os.WriteFile(name, []byte("damaged"), 0o644) }
 	for name, damage := range map[string]struct {
 		file  string
+		do    func(name string) error
 		force bool
 	}{
-		"when forced":                 {"shard-000.seg", true},
-		"when the manifest is broken": {"manifest.json", false},
+		"when forced":                       {"shard-000.seg", overwrite, true},
+		"when the manifest is broken":       {"manifest.json", overwrite, false},
+		"when a segment has the wrong size": {"shard-000.seg", overwrite, false},
+		"when a segment is gone":            {"shard-000.seg", os.Remove, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if err := os.WriteFile(filepath.Join(first.Dir, damage.file), []byte("damaged"), 0o644); err != nil {
+			if err := damage.do(filepath.Join(first.Dir, damage.file)); err != nil {
 				t.Fatal(err)
 			}
 			opts.Force = damage.force

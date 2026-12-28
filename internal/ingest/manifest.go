@@ -34,7 +34,9 @@ type Manifest struct {
 type Shard struct {
 	File  string `json:"file"`
 	Files int    `json:"files"`
-	Bytes int64  `json:"bytes"` // of file contents, not of the segment
+	Bytes int64  `json:"bytes"` // of file contents
+	// SegmentBytes is the size of the segment file.
+	SegmentBytes int64 `json:"segment_bytes"`
 }
 
 // Totals adds up the files and content bytes of all shards.
@@ -55,6 +57,26 @@ func (c *Corpus) generation(shards int) string {
 		fmt.Fprintf(h, "repo %q %s\n", r.Name, r.Commit)
 	}
 	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// readGeneration returns the manifest of a finished generation, after making
+// sure that none of its segments is missing or cut short. Servers check the
+// content when they open a segment.
+func readGeneration(dir string) (*Manifest, error) {
+	m, err := readManifest(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, shard := range m.Shards {
+		info, err := os.Stat(filepath.Join(dir, shard.File))
+		if err != nil {
+			return nil, err
+		}
+		if info.Size() != shard.SegmentBytes {
+			return nil, fmt.Errorf("%s has %d bytes instead of %d", shard.File, info.Size(), shard.SegmentBytes)
+		}
+	}
+	return m, nil
 }
 
 func readManifest(dir string) (*Manifest, error) {
