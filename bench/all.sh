@@ -3,9 +3,10 @@
 # over night. Before each part it waits until the computer is on mains power and
 # has nothing else to do; after half an hour it no longer waits for other
 # programs, but says so in the log. A part that fails is reported, and the next one runs.
-# If the power goes while a part runs, that part is stopped and starts again
-# when the power is back. If the battery is below 40% although the charger is
-# attached, it does not start another part.
+# If the power goes while a part runs, or the computer sleeps, for example with
+# its lid closed, that part is stopped and starts again when it can. After three
+# repetitions because of sleep it is given up. If the battery is below 40%
+# although the charger is attached, no other part starts.
 #
 # usage: bench/all.sh [PART...]     default: tail linux rollout mix huge
 #
@@ -14,6 +15,7 @@
 # First it downloads and builds what is missing and runs every query once on
 # Trawl, and ends if any of that fails; later it needs no network. Takes hours.
 # Refuses to run with uncommitted changes, because the results name the commit.
+# The exit status is 1 if a part failed, and 4 if none did, but one was given up.
 # Afterwards: go run ./bench/summary --write README.md
 set -euo pipefail
 
@@ -83,6 +85,8 @@ on_mains() {
   if ! command -v pmset >/dev/null; then return 0; fi
   [[ "$(pmset -g batt)" == *"'AC Power'"* ]]
 }
+# When the computer last woke up. Nothing on Linux, where sleep goes unnoticed.
+woken() { sysctl -n kern.waketime 2>/dev/null || true; }
 # In percent; nothing if there is no battery.
 battery() {
   if ! command -v pmset >/dev/null; then return 0; fi
@@ -137,30 +141,40 @@ command_of() {
   esac
 }
 
-# Returns 0 if the part succeeded, 1 if it failed, 2 if the power went.
+# Returns 0 if the part succeeded, 1 if it failed, 2 if the power went, 3 if the
+# computer slept.
 run_part() {
-  local command status=0 lost=
+  local command status=0 stopped='' woke
+  woke="$(woken)"
   read -ra command <<<"$(command_of "$1")"
   set -m # gives the part a process group of its own
   "${command[@]}" >>"$log" 2>&1 </dev/null &
   running=$!
   set +m
   while kill -0 "$running" 2>/dev/null; do
-    if [[ -z "$lost" ]] && ! on_mains; then
-      lost=yes
-      kill -TERM -- "-$running" 2>/dev/null || true
+    if [[ -z "$stopped" ]]; then
+      if [[ "$(woken)" != "$woke" ]]; then
+        stopped=3
+      elif ! on_mains; then
+        stopped=2
+      fi
+      if [[ -n "$stopped" ]]; then kill -TERM -- "-$running" 2>/dev/null || true; fi
     fi
     sleep 5
   done
   wait "$running" || status=1
   running=
-  if [[ -n "$lost" ]]; then status=2; fi
-  return "$status"
+  # It may have ended by itself right after the computer woke up.
+  if [[ -z "$stopped" && "$(woken)" != "$woke" ]]; then stopped=3; fi
+  return "${stopped:-$status}"
 }
 
+mkdir -p bench/results
 failed=()
+asleep=()
 say "Trawl ${commit:0:12}: $*"
 for part in "$@"; do
+  slept=0
   while true; do
     wait_until_ready
     if ! unchanged; then
@@ -175,14 +189,30 @@ for part in "$@"; do
     say "$part: started; $(usage | tr -d '\n')"
     began=$SECONDS
     before="$(wc -l <"$log")"
+    touch -- "$log.start"
     status=0
     run_part "$part" || status=$?
     took="$(((SECONDS - began) / 60)) min"
-    if ((status != 2)); then break; fi
-    say "$part: stopped after $took, because the power went"
+    if ((status == 3)); then
+      # So that no report contains the time asleep.
+      find bench/results -type f -newer "$log.start" -delete
+    fi
+    rm -f -- "$log.start"
+    case "$status" in
+      2) say "$part: stopped after $took, because the power went" ;;
+      3)
+        say "$part: stopped after $took, because the computer slept"
+        slept=$((slept + 1))
+        if ((slept > 3)); then break; fi
+        ;;
+      *) break ;;
+    esac
   done
   if ((status == 0)); then
     say "$part: done in $took; $(usage | tr -d '\n')"
+  elif ((status == 3)); then
+    say "$part: GIVEN UP, because the computer slept during each of $slept attempts"
+    asleep+=("$part")
   else
     # Before this script adds something to the log.
     last="$(tail -n "+$((before + 1))" "$log" | tail -5 | sed 's/^/    /')"
@@ -194,7 +224,11 @@ for part in "$@"; do
   rm -rf -- data/bench.noindex/{linux,tail-linux,mix,huge}
 done
 if ((${#failed[@]} > 0)); then
-  say "FAILED: ${failed[*]}"
+  say "FAILED: ${failed[*]}${asleep[*]:+; given up: ${asleep[*]}}"
   exit 1
+fi
+if ((${#asleep[@]} > 0)); then
+  say "GIVEN UP: ${asleep[*]}"
+  exit 4
 fi
 say "everything is done; results are in bench/results"
