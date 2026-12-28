@@ -24,7 +24,7 @@ type report struct {
 	MeasuredSeconds float64 `json:"measured_seconds"`
 	Seed            uint64  `json:"seed"`
 
-	// Answers that arrived during the measured time, per second.
+	// Complete answers that arrived during the measured time, per second.
 	AchievedQPS float64 `json:"achieved_qps"`
 	group
 	Groups []group `json:"groups"`
@@ -87,7 +87,7 @@ func newReport(l *load, queries []query, m *measurement) *report {
 		answers  int
 	)
 	for _, s := range m.samples {
-		if (s.outcome == ok || s.outcome == incomplete) && !s.at.Before(m.start) && s.at.Before(m.end) {
+		if s.outcome == ok && !s.at.Before(m.start) && s.at.Before(m.end) {
 			answers++
 		}
 		if s.due.Before(m.start) || s.outcome == interrupted {
@@ -183,7 +183,7 @@ func (r *report) writeText(w io.Writer) error {
 		fmt.Fprintf(t, "%g requests/s on a fixed schedule", r.TargetQPS)
 	}
 	fmt.Fprintf(t, ", measured for %.1fs after %.1fs of warm-up\n", r.MeasuredSeconds, r.WarmupSeconds)
-	fmt.Fprintf(t, "%.1f answers/s\n\n", r.AchievedQPS)
+	fmt.Fprintf(t, "%.1f complete answers/s\n\n", r.AchievedQPS)
 
 	fmt.Fprintln(t, "\tsent\tok\tincomplete\terrors\ttimeouts\tp50 ms\tp90 ms\tp99 ms\tp99.9 ms\tmax ms\t")
 	for _, g := range append([]group{r.group}, r.Groups...) {
@@ -199,6 +199,10 @@ func (r *report) writeText(w io.Writer) error {
 			break
 		}
 		fmt.Fprintf(t, "%d times: %s\n", e.Count, e.Message)
+	}
+	if r.Incomplete > 0 {
+		fmt.Fprintf(t, "WARNING: %d of %d answers were incomplete. The server did less work for them, so the latencies above may be too low.\n",
+			r.Incomplete, r.OK+r.Incomplete)
 	}
 	if g := r.Generator; g.FellBehind {
 		fmt.Fprintf(t, "WARNING: trawl-load fell behind its schedule, so the latencies above are too high.\n")

@@ -95,8 +95,8 @@ func TestReportCounts(t *testing.T) {
 	if r.group != want {
 		t.Errorf("all: got %+v, want %+v", r.group, want)
 	}
-	if r.AchievedQPS != 3 {
-		t.Errorf("achieved %v/s, want the 3 answers that came in the measured second", r.AchievedQPS)
+	if r.AchievedQPS != 2 {
+		t.Errorf("achieved %v/s, want the 2 complete answers that came in the measured second", r.AchievedQPS)
 	}
 	if len(r.Groups) != 2 || r.Groups[0].Name != "a" || r.Groups[0].Sent != 2 || r.Groups[1].Sent != 4 {
 		t.Errorf("groups: got %+v", r.Groups)
@@ -126,6 +126,25 @@ func TestReportSaysWhenTheGeneratorFellBehind(t *testing.T) {
 	}
 	if !strings.Contains(text.String(), "fell behind") {
 		t.Errorf("no warning in the text report:\n%s", &text)
+	}
+}
+
+func TestReportWarnsOfIncompleteAnswers(t *testing.T) {
+	start := time.Unix(1000, 0)
+	m := &measurement{start: start, end: start.Add(time.Second)}
+	text := func(o outcome) string {
+		m.samples = append(m.samples, sample{due: start, sent: start, reply: reply{start, o, nil}})
+		var text bytes.Buffer
+		if err := newReport(&load{qps: 1}, []query{{Group: "g"}}, m).writeText(&text); err != nil {
+			t.Fatal(err)
+		}
+		return text.String()
+	}
+	if got := text(ok); strings.Contains(got, "WARNING") {
+		t.Errorf("a warning although all answers are complete:\n%s", got)
+	}
+	if got := text(incomplete); !strings.Contains(got, "WARNING: 1 of 2 answers were incomplete") {
+		t.Errorf("no warning of the incomplete answer:\n%s", got)
 	}
 }
 
