@@ -140,6 +140,9 @@ func measure(ctx context.Context, root string) (_ *baseline, err error) {
 			if err != nil {
 				return nil, fmt.Errorf("query %s: %w", q.Name, err)
 			}
+			if resp.Incomplete {
+				return nil, fmt.Errorf("query %s: the answer is incomplete, so its counts mean nothing", q.Name)
+			}
 			b.Queries[q.Name] = countsOf(resp.Stats)
 		}
 	}

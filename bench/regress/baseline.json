@@ -64,7 +64,7 @@
   "no-usable-trigram-03": {"bytes_scanned":151562627,"chunks_scanned":23624,"files_matched":318,"files_scanned":7704,"lines_matched":2235,"regex_bytes":0,"regex_calls":0},
   "no-usable-trigram-04": {"bytes_scanned":151562627,"chunks_scanned":23624,"files_matched":765,"files_scanned":7704,"lines_matched":41364,"regex_bytes":0,"regex_calls":0},
   "no-usable-trigram-05": {"bytes_scanned":151562627,"chunks_scanned":23624,"files_matched":120,"files_scanned":7704,"lines_matched":451,"regex_bytes":0,"regex_calls":0},
-  "no-usable-trigram-06": {"bytes_scanned":151562627,"chunks_scanned":23624,"files_matched":377,"files_scanned":7704,"lines_matched":5221,"regex_bytes":150576927,"regex_calls":586155},
+  "no-usable-trigram-06": {"bytes_scanned":151562627,"chunks_scanned":23624,"files_matched":377,"files_scanned":7704,"lines_matched":5222,"regex_bytes":150660551,"regex_calls":586156},
   "no-usable-trigram-07": {"bytes_scanned":151562627,"chunks_scanned":23624,"files_matched":95,"files_scanned":7704,"lines_matched":2247,"regex_bytes":0,"regex_calls":0},
   "no-usable-trigram-08": {"bytes_scanned":66364824,"chunks_scanned":8941,"files_matched":60,"files_scanned":2794,"lines_matched":228,"regex_bytes":0,"regex_calls":0},
   "no-usable-trigram-09": {"bytes_scanned":151562627,"chunks_scanned":23624,"files_matched":7410,"files_scanned":7704,"lines_matched":1279465,"regex_bytes":134833965,"regex_calls":1989183},
