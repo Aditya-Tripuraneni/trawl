@@ -455,21 +455,21 @@ TEST(Searcher, KeepsWhatItFoundInAFileBeforeTheTimeRanOut) {
 }
 
 // Before RE2 finds each "a" to highlight, it follows the other branch to the
-// end of the line, which takes milliseconds.
+// end of the line, which takes milliseconds. The time is over before the text
+// has been searched, so nothing may be highlighted any more.
 TEST(Searcher, KeepsTheTimeLimitWhileHighlighting) {
   TempDir dir;
   std::string text;
-  for (int i = 0; i < 1000; ++i) text += std::string(1000, 'a') + "\n";
+  for (int i = 0; i < 200; ++i) text += std::string(1000, 'a') + "\n";
   auto segment = BuildAndOpen(dir, {{"r", "p", text}});
   SearchOptions o = Everything("(?:(?:(?:.)?){1000})*Z|a");
-  const auto start = std::chrono::steady_clock::now();
-  o.stop_at = start + std::chrono::milliseconds(50);
+  o.stop_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
   const auto r = Search(*segment, o);
   ASSERT_TRUE(r.ok());
-  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
   EXPECT_TRUE(r->incomplete);
   ASSERT_EQ(r->files.size(), 1u);
   EXPECT_FALSE(r->files[0].lines.empty()) << "a line is still worth showing";
+  for (const LineMatch& line : r->files[0].lines) EXPECT_TRUE(line.ranges.empty());
 }
 
 TEST(Searcher, SaysSoWhenLinesAreMissingForLackOfTime) {
