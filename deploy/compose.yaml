@@ -1,11 +1,15 @@
 # Two shards with two replicas each, and the query server, on one machine.
 #
 #   bin/trawl-ingest --repo name=path@rev --shards 2 --out data/index
-#   TRAWL_INDEX="$PWD/data/index" docker compose -f deploy/compose.yaml up --build
+#   docker compose -f deploy/compose.yaml up --build --detach
 #   curl 'http://127.0.0.1:8080/api/search?q=kmalloc'
 #
 # The index must have been built with --shards 2. To see failover at work:
 #   docker compose -f deploy/compose.yaml kill shard-0-a
+# To stop everything:
+#   docker compose -f deploy/compose.yaml down
+#
+# TRAWL_INDEX names another index directory, TRAWL_PORT another port than 8080.
 name: trawl
 
 x-hardening: &hardening
@@ -25,7 +29,7 @@ x-shard: &shard
     # The whole output directory, not DIR/current: that is a symbolic link, and
     # mounting it would pin the generation it pointed at.
     - type: bind
-      source: ${TRAWL_INDEX:?set TRAWL_INDEX to the directory given to trawl-ingest --out}
+      source: ${TRAWL_INDEX:-../data/index}  # relative to this file
       target: /index
       read_only: true
   # Not published: only the query server talks to shards.
