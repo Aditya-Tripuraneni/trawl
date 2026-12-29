@@ -135,12 +135,14 @@ publish "$old"
 k create configmap rollout-truth --from-file="$work/truth.json"
 updated
 
-# step NAME FIRST_GENERATION LAST_GENERATION UPDATE: runs UPDATE under load
+# step NAME FIRST_GENERATION LAST_GENERATION UPDATE [OPTION]: runs UPDATE under
+# load; OPTION is one more for check
 step() {
   local name="$1" began
   echo "== $name"
   sed -e "s/ROLLOUT_JOB/$name/" -e "s/ROLLOUT_QPS/$qps/" -e "s/ROLLOUT_SECONDS/$seconds/" \
-    -e "s/ROLLOUT_FIRST/$2/" -e "s/ROLLOUT_LAST/$3/" bench/rollout/check.yaml | kubectl apply --filename - >/dev/null
+    -e "s/ROLLOUT_FIRST/$2/" -e "s/ROLLOUT_LAST/$3/" \
+    -e "${5:+s/ROLLOUT_OPTION/$5/}" -e /ROLLOUT_OPTION/d bench/rollout/check.yaml | kubectl apply --filename - >/dev/null
   k wait --for=condition=ready --timeout=60s pod --selector="job-name=$name" >/dev/null
   until [[ "$(k logs "job/$name")" == *sending* ]]; do sleep 0.2; done
   began=$SECONDS
@@ -209,7 +211,9 @@ step restart "$old_generation" "$old_generation" restart_everything
 step evictions "$old_generation" "$old_generation" evict_everything
 step index-update "$old_generation" "$new_generation" update_index
 step index-back "$new_generation" "$old_generation" go_back
-step two-index-updates "$old_generation" "$third_generation" update_twice
+# The first update has not reached every shard when the second begins, so there
+# may be no version that all of them have.
+step two-index-updates "$old_generation" "$third_generation" update_twice --allow-mixed
 mkdir -p bench/results
 result="bench/results/$(date +%F)-rollout.json"
 "$work/rollout" report restart="$work/restart.log" evictions="$work/evictions.log" \

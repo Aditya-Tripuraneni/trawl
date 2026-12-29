@@ -28,6 +28,7 @@ spec:
             - --duration=ROLLOUT_SECONDSs
             - --first=ROLLOUT_FIRST
             - --last=ROLLOUT_LAST
+            - ROLLOUT_OPTION
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
