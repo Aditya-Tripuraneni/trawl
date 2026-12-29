@@ -108,9 +108,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: address, flags: "address,undefined"}
-          - {name: thread, flags: thread}
+          # GCC's undefined behaviour sanitizer cannot compile abseil.
+          - {name: address, flags: "address,undefined", cc: clang, cxx: clang++}
+          - {name: thread, flags: thread, cc: gcc, cxx: g++}
     env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
       CMAKE_PREFIX_PATH: /home/runner/trawl-deps-${{ matrix.name }}
       SANITIZER: ${{ matrix.flags }}
     steps:
