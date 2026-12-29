@@ -310,6 +310,49 @@ func TestNoGenerationInCommon(t *testing.T) {
 	})
 }
 
+// Shard 2 is down, and during the search the other two get a new index. Asking
+// them again, for that one, fails for shard 0. The answers from before still
+// belong together, so none of them may be replaced.
+func TestAskingAgainDoesNotMixGenerations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := shardtest.NewNetwork(t)
+		slow := func(shard int) (*trawlv1.InfoResponse, shardtest.SearchFunc) {
+			info, search := serve(g1, shard)
+			return info, shardtest.Delay(1500*time.Millisecond, search) // long enough for the cluster to ask what they have
+		}
+		var shards [3]*shardtest.Shard
+		for i := range shards {
+			info, search := slow(i)
+			if i == 2 {
+				search = shardtest.Delay(1500*time.Millisecond, shardtest.Fail(codes.Unavailable, "down"))
+			}
+			shards[i] = network.Start(fmt.Sprintf("s%d:1", i), info, search)
+		}
+		c := connect(t, network, "s0:1;s1:1;s2:1")
+		if _, err := c.Search(t.Context(), foo); err != nil { // so that g1 is in use
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Second) // until shard 2 is asked again
+
+		info, _ := serve(g2, 0)
+		shards[0].SetIndex(info, shardtest.Fail(codes.Unavailable, "down as well"))
+		shards[1].SetIndex(serve(g2, 1))
+		got, err := c.Search(t.Context(), foo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Generations, []string{g1}) {
+			t.Errorf("got an answer from %v, want one from %s alone", got.Generations, g1)
+		}
+		if len(got.Problems) != 1 || got.Problems[0].Shard != 2 {
+			t.Errorf("got problems %v, want shard 2 alone", got.Problems)
+		}
+		if n := shards[0].Calls(); n != 3 {
+			t.Errorf("shard 0 got %d requests, want 3: this test is about asking again", n)
+		}
+	})
+}
+
 // Every visitor of the page asks for this, so it must not cost the shards anything.
 func TestInfoAndReadyAskNobody(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

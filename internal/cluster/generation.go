@@ -160,7 +160,9 @@ func (c *Cluster) choose() (best choice, complete bool) {
 //
 // What is known about the replicas can be out of date by a moment. If an answer
 // does not fit, the choice is made again, with what has been learnt from asking,
-// and shards that can do better are asked again, once.
+// and shards that can do better are asked again, once. What they say then counts
+// only if more shards agree than before: if some cannot be reached any more, the
+// first answers may belong together better.
 func (c *Cluster) searchOneGeneration(ctx context.Context, ask func(*shard, choice) answer[*trawlv1.SearchResponse]) []answer[*trawlv1.SearchResponse] {
 	c.waitForFirstLook(ctx)
 	answers := make([]answer[*trawlv1.SearchResponse], len(c.shards))
@@ -175,16 +177,32 @@ func (c *Cluster) searchOneGeneration(ctx context.Context, ask func(*shard, choi
 
 	before := want
 	want, _ = c.choose()
+	better := slices.Clone(answers)
 	c.eachShard(func(i int, s *shard) {
 		// A shard that failed would do so again, unless it is for another generation.
 		if fits(answers[i]) || !s.has(want) || (answers[i].err != nil && want == before) {
 			return
 		}
 		if again := ask(s, want); fits(again) {
-			answers[i] = again
+			better[i] = again
 		}
 	})
+	if agreeing(better) > agreeing(answers) {
+		return better
+	}
 	return answers
+}
+
+// agreeing returns how many shards answered from the generation that most did.
+func agreeing(answers []answer[*trawlv1.SearchResponse]) int {
+	generation := commonest(answers)
+	n := 0
+	for _, a := range answers {
+		if a.err == nil && a.resp.Generation == generation {
+			n++
+		}
+	}
+	return n
 }
 
 // Info describes the index that the cluster serves.
