@@ -47,8 +47,15 @@ double CpuSeconds() {
   return static_cast<double>(t.tv_sec) + static_cast<double>(t.tv_nsec) / 1e9;
 }
 
+// Sanitizers make this many times slower.
+#ifdef TRAWL_SANITIZED
+constexpr double kMaxSeconds = 30;
+#else
+constexpr double kMaxSeconds = 5;
+#endif
+
 // Each of these once took about a second. The limit is far above what they need
-// now, because sanitizers and emulators are many times slower.
+// now, because emulators are slow, too.
 TEST(Affixes, ManyClassesInARowAreQuickToAnalyse) {
   const double start = CpuSeconds();
   for (const std::string unit : {"[a-h]{3}", "[a-p][a-d]", "([a-h][a-h])+", "[a-h][a-h]", "[a-h]", "[a-h][i-p]"}) {
@@ -56,7 +63,7 @@ TEST(Affixes, ManyClassesInARowAreQuickToAnalyse) {
     while (pattern.size() + unit.size() <= 4096) pattern += unit;
     for (int i = 0; i < 2; ++i) MakePlan(pattern, {});
   }
-  EXPECT_LT(CpuSeconds() - start, 5);
+  EXPECT_LT(CpuSeconds() - start, kMaxSeconds);
 }
 
 }  // namespace
