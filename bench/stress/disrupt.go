@@ -64,11 +64,8 @@ func (d *disruptor) killWithSpare(ctx context.Context) error {
 	return d.forEach(len(d.cluster.Replicas), func(shard int) error {
 		for ctx.Err() == nil {
 			replica := rand.IntN(len(d.cluster.Replicas[shard]))
-			before, err := d.answered(ctx, shard, replica)
+			before, err := d.killAndRestart(ctx, shard, replica)
 			if err != nil {
-				return err
-			}
-			if err := d.killAndRestart(ctx, shard, replica); err != nil {
 				return err
 			}
 			// Healthy is not enough: the query server has to have found out
@@ -88,7 +85,7 @@ func (d *disruptor) killAny(ctx context.Context) error {
 	replicas := len(d.cluster.Replicas[0])
 	return d.forEach(len(d.cluster.Replicas)*replicas, func(i int) error {
 		for sleep(ctx, randomUpTo(3*time.Second)) {
-			if err := d.killAndRestart(ctx, i/replicas, i%replicas); err != nil {
+			if _, err := d.killAndRestart(ctx, i/replicas, i%replicas); err != nil {
 				return err
 			}
 		}
@@ -133,13 +130,16 @@ func (d *disruptor) swapOnce(ctx context.Context, pause time.Duration) error {
 	return nil
 }
 
-func (d *disruptor) killAndRestart(ctx context.Context, shard, replica int) error {
+// killAndRestart returns how many searches the replica had answered when it was
+// restarted. A count from before the kill would be too low: the last answers
+// would look as if the replica was being used again.
+func (d *disruptor) killAndRestart(ctx context.Context, shard, replica int) (answered float64, err error) {
 	d.locks[shard][replica].Lock()
 	defer d.locks[shard][replica].Unlock()
 	r := d.cluster.Replicas[shard][replica]
 	select {
 	case <-r.Exited():
-		return fmt.Errorf("replica %d of shard %d ended by itself", replica, shard)
+		return 0, fmt.Errorf("replica %d of shard %d ended by itself", replica, shard)
 	default:
 	}
 	r.Kill()
@@ -147,11 +147,12 @@ func (d *disruptor) killAndRestart(ctx context.Context, shard, replica int) erro
 	d.kills++
 	d.mu.Unlock()
 	sleep(ctx, randomUpTo(time.Second))
+	answered, err = d.answered(ctx, shard, replica)
 	// Also when the test is ending, so that it ends with everything running.
-	if err := r.Restart(context.WithoutCancel(ctx)); err != nil {
-		return fmt.Errorf("restart replica %d of shard %d: %w", replica, shard, err)
+	if restartErr := r.Restart(context.WithoutCancel(ctx)); restartErr != nil {
+		err = errors.Join(err, fmt.Errorf("restart replica %d of shard %d: %w", replica, shard, restartErr))
 	}
-	return nil
+	return answered, err
 }
 
 // waitUsed waits until the query server gets answers from a replica again.
