@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "absl/base/config.h"
 #include "test_util.h"
 
 namespace trawl {
@@ -177,6 +178,14 @@ std::vector<Doc> SlowToShow() {
 }
 constexpr char kSlowToShow[] = "(?:(?:(?:.)?){1000})*Z|a";
 
+// Finding out whether the lines match cannot be interrupted, and takes ten
+// seconds with the thread sanitizer.
+#if defined(ABSL_HAVE_THREAD_SANITIZER) || defined(ABSL_HAVE_ADDRESS_SANITIZER)
+constexpr auto kSoon = 60s;
+#else
+constexpr auto kSoon = 5s;
+#endif
+
 TEST_F(ShardServiceTest, CancellationFreesTheWorkerWhileItShowsMatches) {
   std::optional<Shard> shard(std::in_place, Build("g", SlowToShow()), ShardOptions{.workers = 1});
   grpc::ClientContext context;
@@ -186,7 +195,7 @@ TEST_F(ShardServiceTest, CancellationFreesTheWorkerWhileItShowsMatches) {
   EXPECT_EQ(status.error_code(), grpc::StatusCode::DEADLINE_EXCEEDED);
   const auto start = std::chrono::steady_clock::now();
   shard.reset();  // waits for the worker
-  EXPECT_LT(std::chrono::steady_clock::now() - start, 5s);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, kSoon);
 }
 
 TEST_F(ShardServiceTest, ShutsDownInTimeWhileItShowsMatches) {
@@ -200,7 +209,7 @@ TEST_F(ShardServiceTest, ShutsDownInTimeWhileItShowsMatches) {
   shard->Stop(100ms);
   client.join();
   shard.reset();
-  EXPECT_LT(std::chrono::steady_clock::now() - start, 5s);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, kSoon);
 }
 
 TEST_F(ShardServiceTest, TimeBudgetGivesAPartialAnswer) {
