@@ -88,9 +88,10 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   memory of the query server. Of the searches that ask for more than 1000 lines in all, the query server runs only a few at once: 32 divided by the
   number of shards. Others wait for up to a second and are then refused, with a request to try again. Ordinary searches do not wait for them.
   In Kubernetes a query server runs at most 64 searches at once instead of 256, because it has only 512 MiB.
-- **Clients that do not read.** Once an answer is ready, its search no longer counts as running, so a client that takes its time keeps nobody else from
-  searching. It has 30 seconds to read the whole answer, and must not stop for more than 5. Unread answers have a limit of their own, because they
-  take up memory.
+- **Clients that do not read.** Once an answer is ready, its search no longer counts as running, so a client that takes its time does not keep others
+  from searching. It has 30 seconds to read the whole answer, and must not stop for more than 5. Because unread answers take up memory, this holds
+  for 32 MiB of them. Beyond that, the searches count as running until their answers are read, so hundreds of slow clients can still block others.
+  A search with a large answer keeps its place among those until the answer is read.
 - **Wrong files.** Every segment says which shard it is, and of how many. The query server never uses an answer from a server that has another shard
   than it was told, and treats that server as failed until it has the right one.
 - **New indexes.** The ingester writes a complete new generation, then moves a symbolic link to it. Shards load it on SIGHUP, while searches that
@@ -127,6 +128,6 @@ Files are assigned to shards by a hash of their name. The query server sends a s
 | Choice | Instead of | Price |
 |---|---|---|
 | Trigrams without positions | Positions for every trigram, as in Zoekt | More candidates to check, but no positions to store |
-| Chunks of 8 KiB | Whole files, or larger chunks | Longer posting lists, for far less text to read. On the Linux kernel, in four shards, the index is 15.8% of the text |
+| Chunks of 8 KiB | Whole files, or larger chunks | Longer posting lists, for far less text to read. On the Linux kernel, in four shards, the index adds 15.8% to the text, which is stored too |
 | Whole new generations | Updates in place | A rebuild for every change, but no locks and no half-written index |
 | RE2 | A backtracking engine | No backreferences or lookaround, but no pattern can take exponential time. Very large patterns are refused |

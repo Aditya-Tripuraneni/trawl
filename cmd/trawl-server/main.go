@@ -59,7 +59,7 @@ func parseFlags(args []string) (*options, error) {
 	c := &opts.cluster
 	fs := flag.NewFlagSet("trawl-server", flag.ContinueOnError)
 	fs.StringVar(&opts.listen, "listen", "127.0.0.1:8080", "`address` to serve HTTP on; use :8080 to accept connections from other machines")
-	fs.StringVar(&opts.statusListen, "status-listen", "", "another `address` for /metrics and /readyz, which name the shard servers and are not for users; empty for none")
+	fs.StringVar(&opts.statusListen, "status-listen", "", "another `address` for /metrics, which names the shard servers, and /readyz; not for users; empty for none")
 	fs.Func("shards", "shard servers to search, as `host:port` with \",\" between replicas of a shard and \";\" between shards", func(s string) (err error) {
 		c.Shards, err = cluster.ParseTopology(s)
 		return err

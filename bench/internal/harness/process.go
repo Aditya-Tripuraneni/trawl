@@ -60,7 +60,7 @@ func (p *Process) Exited() <-chan struct{} { return p.exited }
 // Pid returns the process ID.
 func (p *Process) Pid() int { return p.cmd.Process.Pid }
 
-// Signal sends a signal, such as SIGSTOP to make the process hang.
+// Signal sends a signal, such as SIGHUP to make a shard load its index again.
 func (p *Process) Signal(sig os.Signal) error { return p.cmd.Process.Signal(sig) }
 
 // Kill ends the process with SIGKILL, as a crash or a lost machine would, and
