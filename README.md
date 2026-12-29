@@ -19,6 +19,16 @@ brew install cmake ninja go grpc re2 abseil googletest
 make
 ```
 
+The packages of Debian 13 and Ubuntu 24.04 are too old for this. There, install Go from [go.dev/dl](https://go.dev/dl/), and let a script build the C++
+libraries. That takes a while, mostly for gRPC:
+
+```sh
+sudo apt install ca-certificates cmake curl g++ git libc-ares-dev libssl-dev make ninja-build pkg-config python3 zlib1g-dev
+deploy/docker/build-deps.sh ~/trawl-deps
+export CMAKE_PREFIX_PATH=~/trawl-deps
+make
+```
+
 Index a repository, then start a shard server and the query server:
 
 ```sh
