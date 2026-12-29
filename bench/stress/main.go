@@ -138,6 +138,7 @@ func run(ctx context.Context, opts options) (err error) {
 	cluster, err := harness.StartCluster(ctx, harness.ClusterConfig{
 		BinDir: opts.bin, Index: index.current(), LogDir: filepath.Join(work, "logs"),
 		Replicas: opts.replicas, Workers: opts.workers, ServerArgs: []string{"--cooldown", "1s"},
+		ReplicaArgs: func(shard, _ int) []string { return []string{"--previous", index.previous(shard)} },
 	})
 	if err != nil {
 		return err

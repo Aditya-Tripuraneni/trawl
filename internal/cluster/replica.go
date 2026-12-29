@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -22,6 +23,22 @@ type replica struct {
 	conn   *grpc.ClientConn
 	shard  trawlv1.ShardServiceClient
 	health healthpb.HealthClient
+	state  atomic.Pointer[state] // nil until it has been asked
+}
+
+// state is what a replica said when it was last asked: what it has, or an error
+// if it did not answer, is not serving, or has the wrong part of the index.
+type state struct {
+	info *trawlv1.InfoResponse
+	err  error
+}
+
+// info returns what the replica has, or nil if that is not known.
+func (r *replica) info() *trawlv1.InfoResponse {
+	if st := r.state.Load(); st != nil {
+		return st.info
+	}
+	return nil
 }
 
 type dialFunc func(ctx context.Context, addr string) (net.Conn, error)

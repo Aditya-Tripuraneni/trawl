@@ -37,7 +37,7 @@ func TestWrongShardsNeverContribute(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				network := shardtest.NewNetwork(t)
 				for i, addr := range []string{"a:1", "b:1"} {
-					s := network.Start(addr, &trawlv1.InfoResponse{Files: 1}, shardtest.Answer(answer(file("r", addr, 1))))
+					s := network.Start(addr, &trawlv1.InfoResponse{Generation: "g1", Files: 1}, shardtest.Answer(answer(file("r", addr, 1))))
 					s.SetIdentity(tc.holds[i])
 				}
 				c := connect(t, network, "a:1;b:1")
@@ -84,7 +84,7 @@ func TestWrongShardsNeverContribute(t *testing.T) {
 func TestWrongReplicaNextToARightOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := shardtest.NewNetwork(t)
-		info := &trawlv1.InfoResponse{Files: 1}
+		info := &trawlv1.InfoResponse{Generation: "g1", Files: 1}
 		network.Start("a:1", info, shardtest.Answer(answer(file("r", "right", 1))))
 		b := network.Start("b:1", info, shardtest.Answer(answer(file("r", "b", 1))))
 		b.SetIdentity(shardtest.Identity{Shard: 1, Count: 2})
@@ -146,7 +146,7 @@ func TestWrongReplicaNextToARightOne(t *testing.T) {
 func TestOnlyReplicaIsUsedAsSoonAsItIsRight(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := shardtest.NewNetwork(t)
-		a := network.Start("a:1", &trawlv1.InfoResponse{}, shardtest.Answer(answer()))
+		a := network.Start("a:1", &trawlv1.InfoResponse{Generation: "g1"}, shardtest.Answer(answer()))
 		a.SetIdentity(shardtest.Identity{Shard: 2, Count: 3})
 		c := connect(t, network, "a:1", func(cfg *cluster.Config) { cfg.Cooldown = time.Hour })
 		for range 10 {
@@ -158,6 +158,7 @@ func TestOnlyReplicaIsUsedAsSoonAsItIsRight(t *testing.T) {
 		if got, err := c.Search(t.Context(), foo); err != nil || got.Incomplete() {
 			t.Errorf("got %v, %v from the right segment", got, err)
 		}
+		time.Sleep(2 * time.Second) // until every replica has been asked again
 		if err := c.Ready(t.Context()); err != nil {
 			t.Errorf("not ready with the right segment: %v", err)
 		}

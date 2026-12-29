@@ -109,22 +109,29 @@ type Shard struct {
 	addr    string
 	server  *grpc.Server
 	health  *health.Server
-	search  atomic.Pointer[SearchFunc]
 	holds   atomic.Pointer[Identity] // nil means what the network expects
-	info    *trawlv1.InfoResponse
 	calls   atomic.Int64
+
+	mu                sync.Mutex
+	current, previous *index // previous is nil if there is none
 }
 
-// Start runs a shard at addr until Stop is called or the test ends.
+// index is one generation as a shard serves it.
+type index struct {
+	info   *trawlv1.InfoResponse
+	search SearchFunc
+}
+
+// Start runs a shard at addr until Stop is called or the test ends. Without info
+// it does not say what it has, and answers whatever generation is asked for.
 func (n *Network) Start(addr string, info *trawlv1.InfoResponse, search SearchFunc) *Shard {
 	s := &Shard{
 		network: n,
 		addr:    addr,
 		server:  grpc.NewServer(),
 		health:  health.NewServer(),
-		info:    info,
+		current: &index{info, search},
 	}
-	s.SetSearch(search)
 	trawlv1.RegisterShardServiceServer(s.server, s)
 	healthpb.RegisterHealthServer(s.server, s.health)
 
@@ -156,8 +163,39 @@ func (s *Shard) Stop() {
 	s.server.Stop()
 }
 
-// SetSearch changes how the shard behaves from the next request on.
-func (s *Shard) SetSearch(search SearchFunc) { s.search.Store(&search) }
+// SetSearch changes how the shard answers from its current index, from the next
+// request on.
+func (s *Shard) SetSearch(search SearchFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.current = &index{s.current.info, search}
+}
+
+// SetIndex gives the shard a new index and keeps the current one as the
+// previous, as SIGHUP does.
+func (s *Shard) SetIndex(info *trawlv1.InfoResponse, search SearchFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.current, s.previous = &index{info, search}, s.current
+}
+
+func (s *Shard) indexes() (current, previous *index) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.current, s.previous
+}
+
+// pick returns the index that a request is for.
+func (s *Shard) pick(req *trawlv1.SearchRequest) (*index, error) {
+	current, previous := s.indexes()
+	switch {
+	case req.Generation == nil, current.info == nil, current.info.Generation == *req.Generation:
+		return current, nil
+	case previous != nil && previous.info.Generation == *req.Generation:
+		return previous, nil
+	}
+	return nil, status.Error(codes.NotFound, "no such generation")
+}
 
 // SetIdentity makes the shard hold another part of the index, as if it had been
 // given the wrong file.
@@ -188,7 +226,11 @@ func (s *Shard) Calls() int { return int(s.calls.Load()) }
 func (s *Shard) Search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
 	s.calls.Add(1)
 	id := s.identity()
-	resp, err := (*s.search.Load())(ctx, req)
+	index, err := s.pick(req)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := index.search(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -199,11 +241,16 @@ func (s *Shard) Search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 
 // Info implements the shard service.
 func (s *Shard) Info(context.Context, *trawlv1.InfoRequest) (*trawlv1.InfoResponse, error) {
-	if s.info == nil {
+	current, previous := s.indexes()
+	if current.info == nil {
 		return nil, status.Error(codes.Unavailable, "no info")
 	}
 	id := s.identity()
-	resp := proto.CloneOf(s.info)
+	resp := proto.CloneOf(current.info)
+	resp.Generations = []string{current.info.Generation}
+	if previous != nil {
+		resp.Generations = append(resp.Generations, previous.info.Generation)
+	}
 	resp.Shard, resp.ShardCount = id.Shard, id.Count
 	return resp, nil
 }

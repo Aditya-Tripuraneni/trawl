@@ -1,12 +1,20 @@
 package cluster_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"google.golang.org/grpc/codes"
+
+	trawlv1 "github.com/Aditya-Tripuraneni/trawl/gen/trawl/v1"
 	"github.com/Aditya-Tripuraneni/trawl/internal/cluster"
 	"github.com/Aditya-Tripuraneni/trawl/internal/cluster/shardtest"
 )
@@ -60,4 +68,269 @@ func TestMixtureOfGenerationsIsMarked(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Generations of an index with two shards. From each to the next a line moves to
+// a file in the other shard, so each has it once, and a mixture twice or never.
+const g1, g2, g3 = "g1", "g2", "g3"
+
+// serve returns what a shard with the generation says and finds.
+func serve(generation string, shard int) (*trawlv1.InfoResponse, shardtest.SearchFunc) {
+	resp := answer()
+	if holder := map[string]int{g1: 1, g2: 0, g3: 1}[generation]; holder == shard {
+		resp = answer(file("r", generation, 1))
+	}
+	resp.Generation = generation
+	return &trawlv1.InfoResponse{Generation: generation, Files: 1}, shardtest.Delay(time.Millisecond, shardtest.Answer(resp))
+}
+
+// updatable is a cluster of two shards with two replicas each.
+type updatable struct {
+	*cluster.Cluster
+	network  *shardtest.Network
+	replicas [2][2]*shardtest.Shard // by shard
+}
+
+// newUpdatable starts replicas with the given generations: for each shard and
+// replica the previous one, if any, and the current one.
+func newUpdatable(t *testing.T, has [2][2][]string, options ...func(*cluster.Config)) *updatable {
+	u := &updatable{network: shardtest.NewNetwork(t)}
+	for shard := range 2 {
+		for i := range 2 {
+			u.start(shard, i, has[shard][i]...)
+		}
+	}
+	u.Cluster = connect(t, u.network, "s0r0:1,s0r1:1;s1r0:1,s1r1:1", options...)
+	return u
+}
+
+func (u *updatable) start(shard, replica int, generations ...string) {
+	info, search := serve(generations[0], shard)
+	u.replicas[shard][replica] = u.network.Start(fmt.Sprintf("s%dr%d:1", shard, replica), info, search)
+	for _, g := range generations[1:] {
+		u.replicas[shard][replica].SetIndex(serve(g, shard))
+	}
+}
+
+// find searches, and fails the test unless the answer is complete and right for
+// the one generation that it returns.
+func (u *updatable) find(t *testing.T) string {
+	t.Helper()
+	got, err := u.Search(t.Context(), foo)
+	switch {
+	case err != nil:
+		t.Errorf("search: %v", err)
+	case got.Incomplete() || len(got.Generations) != 1:
+		t.Errorf("got an answer from %v with problems %v, want a complete one", got.Generations, got.Problems)
+	case names(got.Files) != "r/"+got.Generations[0]:
+		t.Errorf("%s: got files %q", got.Generations[0], names(got.Files))
+	default:
+		return got.Generations[0]
+	}
+	return ""
+}
+
+func TestUpdatesGoUnnoticed(t *testing.T) {
+	reload := func(u *updatable, shard, replica int, _, next string) {
+		u.replicas[shard][replica].SetIndex(serve(next, shard))
+	}
+	restart := func(u *updatable, shard, replica int, before, next string) {
+		u.replicas[shard][replica].Stop()
+		time.Sleep(2 * time.Second)
+		u.start(shard, replica, before, next)
+		time.Sleep(5 * time.Second) // until it is connected again
+	}
+	type place struct{ shard, replica int }
+	byShard := []place{{0, 0}, {0, 1}, {1, 0}, {1, 1}}
+	byReplica := []place{{0, 0}, {1, 0}, {0, 1}, {1, 1}}
+	random := slices.Clone(byShard)
+	rand.Shuffle(len(random), func(i, j int) { random[i], random[j] = random[j], random[i] })
+	for _, tc := range []struct {
+		name   string
+		update func(u *updatable, shard, replica int, before, next string)
+		order  []place
+	}{
+		{"new file, shard by shard", reload, byShard},
+		{"new file, one replica of each shard first", reload, byReplica},
+		{"restart, shard by shard", restart, byShard},
+		{"restart, one replica of each shard first", restart, byReplica},
+		{fmt.Sprintf("restart, in the order %v", random), restart, random},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				u := newUpdatable(t, [2][2][]string{{{g1}, {g1}}, {{g1}, {g1}}})
+				ctx, stop := context.WithCancel(t.Context())
+				var clients sync.WaitGroup
+				for range 4 {
+					clients.Go(func() {
+						for ctx.Err() == nil {
+							u.find(t)
+							time.Sleep(20 * time.Millisecond)
+						}
+					})
+				}
+				before := g1
+				for _, next := range []string{g2, g3, g2, g1} { // the last two go back
+					for _, p := range tc.order {
+						tc.update(u, p.shard, p.replica, before, next)
+						time.Sleep(rand.N(2 * time.Second))
+					}
+					time.Sleep(3 * time.Second)
+					if got := u.find(t); got != next {
+						t.Errorf("answers are from %q 3 s after an update to %s", got, next)
+					}
+					before = next
+				}
+				stop()
+				clients.Wait()
+			})
+		})
+	}
+}
+
+// Nothing is known yet at the first search, but shards that answer from what
+// they call current would give a mixture.
+func TestServerStartsDuringAnUpdate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newUpdatable(t, [2][2][]string{{{g1, g2}, {g1, g2}}, {{g1}, {g1}}})
+		var searches sync.WaitGroup
+		for range 20 {
+			searches.Go(func() {
+				if got := u.find(t); got != "" && got != g1 {
+					t.Errorf("got an answer from %s, which is not on every shard", got)
+				}
+			})
+		}
+		searches.Wait()
+		for _, r := range u.replicas {
+			if n := r[0].Calls() + r[1].Calls(); n != 20 {
+				t.Errorf("a shard got %d requests for 20 searches", n)
+			}
+		}
+	})
+}
+
+// The new generation is in use, and in shard 0 a single replica has it.
+var almostUpdated = [2][2][]string{{{g1}, {g1, g2}}, {{g1, g2}, {g1, g2}}}
+
+func TestOnlyReplicaWithTheGenerationDies(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newUpdatable(t, almostUpdated)
+		if got := u.find(t); got != g2 {
+			t.Fatalf("got an answer from %q, want %s", got, g2)
+		}
+		u.replicas[0][1].Stop()
+		for range 100 {
+			if got := u.find(t); got != "" && got != g1 {
+				t.Fatalf("got an answer from %s, want %s, which every shard still has", got, g1)
+			}
+		}
+	})
+}
+
+func TestReplicasThatLackTheGenerationAreNotAsked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newUpdatable(t, almostUpdated, backupAfter(5*time.Millisecond, 1))
+		_, search := serve(g2, 0)
+		u.replicas[0][1].SetSearch(shardtest.Delay(50*time.Millisecond, search)) // slow enough for a backup
+		for range 20 {
+			u.find(t)
+		}
+		u.replicas[0][1].SetSearch(shardtest.Fail(codes.ResourceExhausted, "too many searches"))
+		got, err := u.Search(t.Context(), foo)
+		if err != nil || len(got.Problems) != 1 || !errors.Is(got.Problems[0].Err, cluster.ErrBusy) {
+			t.Errorf("got %v, %v; want shard 0 too busy", got, err)
+		}
+		if n := u.replicas[0][0].Calls(); n != 0 {
+			t.Errorf("a replica without the generation got %d requests", n)
+		}
+	})
+}
+
+// Two updates at once, before the cluster has asked again: no replica has what it
+// is asked for.
+func TestGenerationIsGoneFromAllReplicas(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newUpdatable(t, [2][2][]string{{{g1}, {g1}}, {{g1}, {g1}}})
+		u.find(t)
+		for shard, replicas := range u.replicas {
+			for _, r := range replicas {
+				r.SetIndex(serve(g2, shard))
+				r.SetIndex(serve(g3, shard))
+			}
+		}
+		for range 20 {
+			if got := u.find(t); got != "" && got != g3 {
+				t.Fatalf("got an answer from %s, want %s", got, g3)
+			}
+		}
+	})
+}
+
+// Shard 0 no longer has the generation in use, and says so when it is asked. Only
+// the one after that is still on both shards.
+func TestGenerationInCommonIsFoundWhileSearching(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newUpdatable(t, [2][2][]string{{{g1}, {g1}}, {{g1}, {g1, g2}}})
+		if got := u.find(t); got != g1 {
+			t.Fatalf("got an answer from %q, want %s", got, g1)
+		}
+		for _, r := range u.replicas[0] {
+			r.SetIndex(serve(g2, 0))
+			r.SetIndex(serve(g3, 0))
+		}
+		for range 20 {
+			if got := u.find(t); got != "" && got != g2 {
+				t.Fatalf("got an answer from %s, want %s", got, g2)
+			}
+		}
+	})
+}
+
+func TestNoGenerationInCommon(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newUpdatable(t, [2][2][]string{{{g1}, {g1}}, {{g2, g3}, {g2, g3}}})
+		got, err := u.Search(t.Context(), foo)
+		if err != nil || len(got.Problems) != 1 || !errors.Is(got.Problems[0].Err, cluster.ErrMixedGenerations) {
+			t.Errorf("got %v, %v; want an answer that is marked as a mixture", got, err)
+		}
+		if err := u.Ready(t.Context()); err == nil || !strings.Contains(err.Error(), "no generation") {
+			t.Errorf("Ready: got %v although no answer can be complete", err)
+		}
+		u.replicas[0][0].SetIndex(serve(g2, 0))
+		time.Sleep(2 * time.Second) // until the cluster has asked again
+		for range 20 {
+			if got := u.find(t); got != "" && got != g2 {
+				t.Fatalf("got an answer from %s, want %s, the only one on both shards", got, g2)
+			}
+		}
+		if err := u.Ready(t.Context()); err != nil {
+			t.Errorf("Ready: %v", err)
+		}
+	})
+}
+
+// Every visitor of the page asks for this, so it must not cost the shards anything.
+func TestInfoAndReadyAskNobody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newUpdatable(t, almostUpdated)
+		check := func(works bool) {
+			t.Helper()
+			info, err := u.Info(t.Context())
+			if works != (err == nil) || works && (info.Files != 2 || !slices.Equal(info.Generations, []string{g2})) {
+				t.Errorf("Info: got %+v, %v", info, err)
+			}
+			if err := u.Ready(t.Context()); works != (err == nil) {
+				t.Errorf("Ready: got %v", err)
+			}
+		}
+		check(true)
+		for _, r := range u.replicas {
+			r[0].Stop()
+			r[1].Stop()
+		}
+		check(true) // nobody has been asked since
+		time.Sleep(2 * time.Second)
+		check(false)
+	})
 }

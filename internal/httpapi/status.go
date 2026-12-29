@@ -24,8 +24,7 @@ func (h *handler) healthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 // NewStatus returns the handler for /metrics and /readyz. It belongs on an address
-// that users cannot reach: the metrics name the hosts of the shards, and /readyz
-// asks every one of them.
+// that users cannot reach, because the metrics name the hosts of the shards.
 func NewStatus(backend Backend, registry *prometheus.Registry, log *slog.Logger) http.Handler {
 	h := &handler{Config: Config{Backend: backend, Log: log}}
 	mux := http.NewServeMux()
@@ -40,7 +39,7 @@ func (h *handler) readyz(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if err := h.Backend.Ready(ctx); err != nil {
 		h.Log.Warn("not ready", "error", err)
-		http.Error(w, "not every shard has a replica that is serving", http.StatusServiceUnavailable)
+		http.Error(w, "a search would not get a complete answer; the log says why", http.StatusServiceUnavailable)
 		return
 	}
 	_, _ = io.WriteString(w, "ok\n")

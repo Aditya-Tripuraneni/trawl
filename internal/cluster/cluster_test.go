@@ -959,7 +959,7 @@ func TestReady(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := shardtest.NewNetwork(t)
 		ok := shardtest.Answer(answer())
-		info := &trawlv1.InfoResponse{}
+		info := &trawlv1.InfoResponse{Generation: "g1"}
 		a := network.Start("a:1", info, ok)
 		b := network.Start("b:1", info, ok)
 		network.Start("c:1", info, ok)
@@ -969,10 +969,12 @@ func TestReady(t *testing.T) {
 			t.Errorf("everything is serving: %v", err)
 		}
 		a.Stop()
+		time.Sleep(2 * time.Second) // until every replica has been asked again
 		if err := c.Ready(t.Context()); err != nil {
 			t.Errorf("each shard still has a replica: %v", err)
 		}
 		b.SetServing(false)
+		time.Sleep(2 * time.Second) // until every replica has been asked again
 		if err := c.Ready(t.Context()); err == nil || !strings.Contains(err.Error(), "shard 0") {
 			t.Errorf("got %v, want an error about shard 0", err)
 		}

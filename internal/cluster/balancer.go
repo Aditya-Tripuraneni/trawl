@@ -19,8 +19,9 @@ const (
 	// abandoned requests ended early for a reason that was not the replica's, for
 	// example because the caller left.
 	abandoned
-	// refused requests found no room. The replica works, and to avoid it would
-	// only push its share of an overload onto the others.
+	// refused requests found no room, or not the generation of the index that they
+	// were for. The replica works, and to avoid it would only push its share of an
+	// overload onto the others.
 	refused
 )
 
@@ -102,6 +103,13 @@ func (b *balancer) acquire(tried []bool, lastResort bool) (replica int, ok bool)
 func (b *balancer) ready(i int, now time.Time) bool {
 	r := &b.replicas[i]
 	return r.failures < b.maxFailures || (r.inFlight == 0 && !now.Before(r.coolUntil))
+}
+
+// available reports whether a replica may get ordinary traffic now.
+func (b *balancer) available(i int) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.ready(i, time.Now())
 }
 
 func (b *balancer) lessLoaded(candidates []int) int {

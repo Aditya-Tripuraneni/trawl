@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -59,17 +60,21 @@ type reply struct {
 }
 
 // search asks one replica, and others if it fails, is slow or has no room, and
-// returns the first answer. Each replica is asked at most once. Every request
-// has ended by the time search returns; that costs nothing, because gRPC gives
-// up on a cancelled request at once without waiting for the replica.
-func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
+// returns the first answer. Every request has ended by the time search returns;
+// that costs nothing, because gRPC gives up on a cancelled request at once
+// without waiting for the replica.
+//
+// Each replica is asked at most once, and not at all if it is known to lack the
+// wanted generation of the index. If all of them lack it, they are asked for what
+// they have: an answer from another generation is better than none.
+func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest, want choice) (*trawlv1.SearchResponse, error) {
 	var requests sync.WaitGroup
 	defer requests.Wait()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
 	var (
-		tried   = make([]bool, len(s.replicas))
+		tried   = s.lacking(want)
 		replies = make(chan reply, len(s.replicas)) // never blocks a sender
 		waiting = 0
 	)
@@ -83,7 +88,13 @@ func (s *shard) search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 	}
 
 	start := time.Now()
-	first, _ := s.balancer.acquire(tried, true) // always finds one: none has been tried
+	if !slices.Contains(tried, false) {
+		clear(tried)
+	} else if want.known {
+		req = proto.CloneOf(req)
+		req.Generation = proto.String(want.generation)
+	}
+	first, _ := s.balancer.acquire(tried, true) // always finds one: not all are marked
 	send(first, false)
 	delay := s.delay.current()
 	postponed := false // whether a backup was due but not in the budget
@@ -193,6 +204,12 @@ func (s *shard) searchReplica(ctx context.Context, i int, req *trawlv1.SearchReq
 		s.metrics.latency.WithLabelValues(s.replicas[i].addr).Observe(elapsed.Seconds())
 		err = s.checkIdentity(resp)
 	}
+	switch status.Code(err) {
+	case codes.NotFound: // it has other generations than was known
+		s.look(ctx, i)
+	case codes.Unavailable: // it may come back with others
+		s.replicas[i].state.Store(&state{err: err})
+	}
 	return resp, s.settle(ctx, i, err, elapsed)
 }
 
@@ -224,7 +241,7 @@ func (s *shard) settle(ctx context.Context, i int, err error, elapsed time.Durat
 	case errors.Is(ctx.Err(), context.Canceled),
 		code == codes.DeadlineExceeded && elapsed < fairChance:
 		o = abandoned
-	case code == codes.ResourceExhausted:
+	case code == codes.ResourceExhausted, code == codes.NotFound:
 		o = refused
 	}
 	entered, left := s.balancer.release(i, o)
@@ -272,63 +289,4 @@ func withTimeBudget(ctx context.Context, req *trawlv1.SearchRequest) *trawlv1.Se
 	req = proto.CloneOf(req)
 	req.TimeBudgetMs = ms
 	return req
-}
-
-// info asks the replicas one after another until one answers.
-func (s *shard) info(ctx context.Context) (*trawlv1.InfoResponse, error) {
-	tried := make([]bool, len(s.replicas))
-	var failures []error
-	for {
-		i, ok := s.balancer.acquire(tried, true)
-		if !ok {
-			return nil, errors.Join(failures...)
-		}
-		tried[i] = true
-		start := time.Now()
-		resp, err := s.replicas[i].shard.Info(ctx, &trawlv1.InfoRequest{})
-		if err == nil {
-			err = s.checkIdentity(resp)
-		}
-		if err = s.settle(ctx, i, err, time.Since(start)); err == nil {
-			return resp, nil
-		}
-		failures = append(failures, err)
-	}
-}
-
-// serving asks a replica whether it accepts searches, and for the right shard.
-func (s *shard) serving(ctx context.Context, r *replica) error {
-	if err := r.serving(ctx); err != nil {
-		return err
-	}
-	resp, err := r.shard.Info(ctx, &trawlv1.InfoRequest{})
-	if err == nil {
-		err = s.checkIdentity(resp)
-	}
-	if err != nil {
-		return fmt.Errorf("%s: %w", r.addr, err)
-	}
-	return nil
-}
-
-// ready returns nil as soon as one replica says that it is serving this shard.
-func (s *shard) ready(ctx context.Context) error {
-	var checks sync.WaitGroup
-	defer checks.Wait()
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	results := make(chan error, len(s.replicas))
-	for _, r := range s.replicas {
-		checks.Go(func() { results <- s.serving(ctx, r) })
-	}
-	var failures []error
-	for range s.replicas {
-		err := <-results
-		if err == nil {
-			return nil
-		}
-		failures = append(failures, err)
-	}
-	return fmt.Errorf("shard %d: %w", s.index, errors.Join(failures...))
 }

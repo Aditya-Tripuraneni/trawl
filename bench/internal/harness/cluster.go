@@ -26,9 +26,9 @@ const (
 	stopTimeout  = 15 * time.Second
 )
 
-// AllowMixed is the default of --allow-mixed: answers that combine several
-// generations of the index are marked, but not avoided yet.
-const AllowMixed = true
+// AllowMixed is the default of --allow-mixed. No answer combines several
+// generations of the index as long as every shard has one in common.
+const AllowMixed = false
 
 // ClusterConfig describes a Trawl cluster to run on this machine.
 type ClusterConfig struct {

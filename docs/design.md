@@ -102,12 +102,18 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   than it was told, and treats that server as failed until it has the right one.
 - **New indexes.** The ingester writes a complete new generation, then moves a symbolic link to it. Shards load it on SIGHUP, while searches that
   are under way finish on the old one. In Kubernetes each shard server copies its segment when it starts, so a new index needs a rolling restart.
-- **Two generations at once.** While shards change over, an answer can combine an old and a new one. If a line has moved to a file in another shard,
-  such an answer can have it twice or not at all. It is therefore marked incomplete, and names the shards that differ from the others.
-- **The index before.** A shard server also keeps the previous generation, and searches it when a request names it. The query server does not use that
-  yet. A segment of another shard or shard count is refused, and the shard server goes on with what it has. The second segment needs its own disk
-  space, which is only freed when the server lets go of it, and as much address space. It takes no memory that the system cannot take back, but a
-  server that starts checks both files, so it starts later.
+- **The index before.** A shard server also keeps the previous generation, and searches it when a request names it. A segment of another shard or
+  shard count is refused, and the shard server goes on with what it has. So another number of shards needs a second set of servers. The second segment
+  needs its own disk space, which is only freed when the server lets go of it, and as much address space. It takes no memory that the system cannot
+  take back, but a server that starts checks both files, so it starts later.
+- **One generation per search.** If a line has moved to a file in another shard, the old index of one shard and the new one of another have it twice or
+  not at all. The query server therefore asks every replica once a second which generations it has, and searches the same one on all shards, backups
+  included: the one that most shards have, and among equals the one that most replicas name as their current one. So searches move to a new index once
+  it is on every shard and on most replicas. Going back to an older index works the same way. If a replica turns out not to have the generation, the
+  choice is made again, and shards whose answers do not fit are asked once more.
+- **Limits of that.** During an update, a shard has no backup for a while if only one of its replicas has the generation in use. If no generation is on
+  every shard, an answer combines two. It is then marked incomplete, and names the shards that differ from the others. This happens if an update
+  begins before the last one is on all shards, or if the only replica with the generation that the other shards have is down.
 
 ## How it is tested
 

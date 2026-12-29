@@ -103,14 +103,29 @@ type index struct {
 
 func (x index) current() string { return filepath.Join(x.dir, "current") }
 
-// use makes a generation the current one. Like trawl-ingest it replaces the
-// symlink in one step, so that a shard starting just now finds one or the other.
+// previous returns the segment that a shard has to go on serving.
+func (x index) previous(shard int) string {
+	return filepath.Join(x.dir, "previous", fmt.Sprintf("shard-%03d.seg", shard))
+}
+
+// use makes a generation the current one, and the one until now the previous one.
+// Like trawl-ingest it replaces each symlink in one step, and "previous" first,
+// so that a shard starting just now never misses the one until now.
 func (x index) use(g generation) error {
-	next := x.current() + ".next"
-	if err := os.Symlink(g.name, next); err != nil {
+	if before, err := os.Readlink(x.current()); err == nil {
+		if err := x.link("previous", before); err != nil {
+			return err
+		}
+	}
+	return x.link("current", g.name)
+}
+
+func (x index) link(name, target string) error {
+	next := filepath.Join(x.dir, name+".next")
+	if err := os.Symlink(target, next); err != nil {
 		return err
 	}
-	return os.Rename(next, x.current())
+	return os.Rename(next, filepath.Join(x.dir, name))
 }
 
 func buildIndex(ctx context.Context, bin, dir string, shards int, generations [2]generation) (index, error) {

@@ -541,12 +541,13 @@ func TestHealthAndReadiness(t *testing.T) {
 		if status, _ := s.getStatus("/readyz"); status != http.StatusServiceUnavailable {
 			t.Errorf("/readyz without shards: status %d, want 503", status)
 		}
-		b := network.Start("b:1", &trawlv1.InfoResponse{}, shardtest.Answer(oneMatch))
+		b := network.Start("b:1", &trawlv1.InfoResponse{Generation: "g1"}, shardtest.Answer(oneMatch))
 		time.Sleep(5 * time.Second) // to reconnect
 		if status, body := s.getStatus("/readyz"); status != http.StatusOK {
 			t.Errorf("/readyz with one of two replicas: status %d: %s", status, body)
 		}
 		b.SetServing(false)
+		time.Sleep(2 * time.Second) // until every replica has been asked again
 		if status, _ := s.getStatus("/readyz"); status != http.StatusServiceUnavailable {
 			t.Errorf("/readyz with a replica that is not serving: status %d, want 503", status)
 		}

@@ -24,6 +24,14 @@ const (
 // Cluster is a set of shards. It is safe for concurrent use.
 type Cluster struct {
 	shards []*shard
+	log    *slog.Logger
+
+	stopWatching context.CancelFunc
+	watchers     sync.WaitGroup // one per replica
+	looked       chan struct{}  // closed once every replica has been asked what it has
+
+	mu    sync.Mutex
+	inUse choice // the generation that searches use; see choose
 }
 
 // New connects to the replicas in cfg. Connections are made in the background,
@@ -39,7 +47,8 @@ func New(cfg Config) (*Cluster, error) {
 		cfg.Dial = dialTCP
 	}
 	m := newMetrics(cfg.Metrics)
-	c := &Cluster{}
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &Cluster{log: cfg.Log, stopWatching: cancel, looked: make(chan struct{})}
 	for i, addrs := range cfg.Shards {
 		s := newShard(i, len(addrs), &cfg, m)
 		c.shards = append(c.shards, s)
@@ -51,11 +60,14 @@ func New(cfg Config) (*Cluster, error) {
 			s.replicas = append(s.replicas, r)
 		}
 	}
+	c.watch(ctx)
 	return c, nil
 }
 
 // Close closes all connections. Searches still running fail.
 func (c *Cluster) Close() error {
+	c.stopWatching()
+	c.watchers.Wait()
 	var errs []error
 	for _, s := range c.shards {
 		for _, r := range s.replicas {
@@ -67,7 +79,9 @@ func (c *Cluster) Close() error {
 	return errors.Join(errs...)
 }
 
-// Search runs req on every shard and merges the answers.
+// Search runs req on every shard and merges the answers. They are from the same
+// generation of the index, unless none is on every shard. Then the shards that
+// differ are among Result.Problems with ErrMixedGenerations.
 //
 // If only some shards answer before the deadline of ctx, it returns what they
 // found and lists the others in Result.Problems. If none does, the error is an
@@ -77,16 +91,15 @@ func (c *Cluster) Search(ctx context.Context, req *trawlv1.SearchRequest) (*Resu
 	if err := validateQuery(req); err != nil {
 		return nil, err
 	}
-	answers := make([]answer[*trawlv1.SearchResponse], len(c.shards))
 	// One shard's verdict that the query is invalid settles the matter for all.
 	searchCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	c.eachShard(func(i int, s *shard) {
-		resp, err := s.search(searchCtx, req)
+	answers := c.searchOneGeneration(searchCtx, func(s *shard, want choice) answer[*trawlv1.SearchResponse] {
+		resp, err := s.search(searchCtx, req, want)
 		if invalid, ok := errors.AsType[*InvalidQueryError](err); ok {
 			cancel(invalid)
 		}
-		answers[i] = answer[*trawlv1.SearchResponse]{resp, err}
+		return answer[*trawlv1.SearchResponse]{resp, err}
 	})
 	if invalid, ok := errors.AsType[*InvalidQueryError](context.Cause(searchCtx)); ok {
 		return nil, invalid
@@ -124,51 +137,6 @@ func validateQuery(req *trawlv1.SearchRequest) error {
 		}
 	}
 	return nil
-}
-
-// Info describes the index that the cluster serves.
-type Info struct {
-	Shards int
-	// The sums over the shards that answered.
-	Files        uint64
-	ContentBytes uint64
-	IndexBytes   uint64
-	Generations  []string  // the distinct ones, sorted; several while the index is replaced
-	Problems     []Problem // shards that did not answer
-}
-
-// Info adds up the index sizes of all shards. It fails only if no shard answers.
-func (c *Cluster) Info(ctx context.Context) (*Info, error) {
-	answers := make([]answer[*trawlv1.InfoResponse], len(c.shards))
-	c.eachShard(func(i int, s *shard) {
-		resp, err := s.info(ctx)
-		answers[i] = answer[*trawlv1.InfoResponse]{resp, err}
-	})
-	info := &Info{Shards: len(c.shards)}
-	for i, a := range answers {
-		if a.err != nil {
-			info.Problems = append(info.Problems, Problem{i, a.err})
-			continue
-		}
-		info.Files += a.resp.Files
-		info.ContentBytes += a.resp.ContentBytes
-		info.IndexBytes += a.resp.IndexBytes
-		info.Generations = append(info.Generations, a.resp.Generation)
-	}
-	if len(info.Problems) == len(c.shards) {
-		return nil, &UnavailableError{Problems: info.Problems}
-	}
-	info.Generations = distinct(info.Generations)
-	return info, nil
-}
-
-// Ready returns nil if every shard has at least one replica that says it is
-// serving, and has the right part of the index, so that a search would get a
-// complete answer.
-func (c *Cluster) Ready(ctx context.Context) error {
-	errs := make([]error, len(c.shards))
-	c.eachShard(func(i int, s *shard) { errs[i] = s.ready(ctx) })
-	return errors.Join(errs...)
 }
 
 // eachShard calls f for all shards at once and waits for the calls to return.
