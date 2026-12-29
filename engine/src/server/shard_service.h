@@ -49,7 +49,7 @@ class ShardServiceImpl final : public v1::ShardService::CallbackService {
   mutable std::mutex mutex_;  // guards the segments
   std::shared_ptr<const Segment> current_;
   std::shared_ptr<const Segment> previous_;  // of another generation, or null
-  WorkerPool pool_;  // last, so that its threads stop before the rest goes away
+  WorkerPool pool_;                          // last, so that its threads stop before the rest goes away
 };
 
 }  // namespace trawl

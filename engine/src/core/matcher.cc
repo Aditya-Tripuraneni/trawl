@@ -103,9 +103,7 @@ std::unique_ptr<LineMatcher> LineMatcher::Clone() const {
 }
 
 LineMatcher::LineMatcher(std::shared_ptr<const Plan> plan, std::unique_ptr<RE2> regex)
-    : plan_(std::move(plan)),
-      regex_(std::move(regex)),
-      strategy_(ChooseStrategy(*plan_, HasSimd())) {
+    : plan_(std::move(plan)), regex_(std::move(regex)), strategy_(ChooseStrategy(*plan_, HasSimd())) {
   const auto program_size = static_cast<size_t>(std::max(1, regex_->ProgramSize()));
   max_regex_bytes_ = kMaxRegexWork / program_size;
   // If nothing repeats without limit, no match is longer than the program: each

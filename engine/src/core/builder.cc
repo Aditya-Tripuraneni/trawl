@@ -43,7 +43,7 @@ SegmentBuilder::~SegmentBuilder() {
 }
 
 absl::StatusOr<std::unique_ptr<SegmentBuilder>> SegmentBuilder::Create(const std::string& path,
-                                                                        const SegmentIdentity& identity) {
+                                                                       const SegmentIdentity& identity) {
   if (auto s = CheckIdentity(identity); !s.ok()) return s;
   std::unique_ptr<SegmentBuilder> builder(new SegmentBuilder(path));
   identity.generation.copy(builder->header_.generation, sizeof(SegmentHeader::generation));

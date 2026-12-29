@@ -228,7 +228,8 @@ grpc::ServerUnaryReactor* ShardServiceImpl::Search(grpc::CallbackServerContext*,
   std::shared_ptr<const Segment> segment = Find(*request);
   if (segment == nullptr) {
     const std::string_view name = std::string_view(request->generation()).substr(0, 64);  // may be anything
-    call->Finish({grpc::StatusCode::NOT_FOUND, absl::StrCat("there is no generation \"", absl::CEscape(name), "\" here")});
+    call->Finish(
+        {grpc::StatusCode::NOT_FOUND, absl::StrCat("there is no generation \"", absl::CEscape(name), "\" here")});
     return call;
   }
   const bool accepted =

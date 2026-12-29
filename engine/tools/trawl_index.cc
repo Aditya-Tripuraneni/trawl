@@ -68,9 +68,9 @@ absl::Status Inspect(const std::string& path) {
       "\"trigrams\": %u, \"postings\": %llu, \"file_bytes\": %llu, "
       "\"content_bytes\": %llu, \"index_bytes\": %llu, \"posting_bytes\": %llu}\n",
       identity.generation.c_str(), identity.shard, identity.shard_count, s.doc_count, s.trigram_count,
-      static_cast<unsigned long long>(s.posting_count),
-      static_cast<unsigned long long>(s.file_bytes), static_cast<unsigned long long>(s.content_bytes),
-      static_cast<unsigned long long>(s.index_bytes()), static_cast<unsigned long long>(s.posting_bytes));
+      static_cast<unsigned long long>(s.posting_count), static_cast<unsigned long long>(s.file_bytes),
+      static_cast<unsigned long long>(s.content_bytes), static_cast<unsigned long long>(s.index_bytes()),
+      static_cast<unsigned long long>(s.posting_bytes));
   return absl::OkStatus();
 }
 
@@ -81,12 +81,9 @@ int main(int argc, char** argv) {
   std::string inspect;
   trawl::SegmentIdentity identity;
   static constexpr option kOptions[] = {
-      {"out", required_argument, nullptr, 'o'},
-      {"generation", required_argument, nullptr, 'g'},
-      {"shard", required_argument, nullptr, 's'},
-      {"inspect", required_argument, nullptr, 'i'},
-      {"help", no_argument, nullptr, 'h'},
-      {nullptr, 0, nullptr, 0},
+      {"out", required_argument, nullptr, 'o'},   {"generation", required_argument, nullptr, 'g'},
+      {"shard", required_argument, nullptr, 's'}, {"inspect", required_argument, nullptr, 'i'},
+      {"help", no_argument, nullptr, 'h'},        {nullptr, 0, nullptr, 0},
   };
   for (int c; (c = getopt_long(argc, argv, "h", kOptions, nullptr)) != -1;) {
     switch (c) {

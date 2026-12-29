@@ -21,7 +21,7 @@ namespace trawl {
 class SegmentBuilder {
  public:
   static absl::StatusOr<std::unique_ptr<SegmentBuilder>> Create(const std::string& path,
-                                                                 const SegmentIdentity& identity = {});
+                                                                const SegmentIdentity& identity = {});
   ~SegmentBuilder();
   SegmentBuilder(const SegmentBuilder&) = delete;
   SegmentBuilder& operator=(const SegmentBuilder&) = delete;

@@ -388,9 +388,8 @@ std::string LongLine() { return std::string(256 << 10, 'x') + "ZQ" + std::string
 TEST(Searcher, FindsLongLinesWithLargePatterns) {
   TempDir dir;
   const std::string matching = LongLine() + "Q" + std::string(900, 'y') + "Z";
-  const std::vector<Doc> docs = {{"r", "a", "short\n" + LongLine() + "\n" + matching + "\nshort\n"},
-                                 {"r", "b", matching},
-                                 {"r", "c", "short\n"}};
+  const std::vector<Doc> docs = {
+      {"r", "a", "short\n" + LongLine() + "\n" + matching + "\nshort\n"}, {"r", "b", matching}, {"r", "c", "short\n"}};
   auto segment = BuildAndOpen(dir, docs);
   for (const char* pattern : {"^.{200}", "^.{200}$", ".{1000}", "Q.{900}Z", "Q.{900}Z$", "^Q.{900}Z", "yZ|Q.{900}Q"}) {
     const SearchOptions o = Everything(pattern);

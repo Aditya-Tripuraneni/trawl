@@ -313,9 +313,8 @@ TEST(LineMatcher, SearchesLongLinesOfAnyBytes) {
   }
   size_t matching = 0;
   size_t others = 0;
-  for (const std::string pattern :
-       {"^.{1000}", ".{1000}", ".{300}$", ".{999}\\z", "\\A.{999}", "[^a-j]{700}", "k.{900}k", "\\W{200}\\b",
-        "(?i)k{900}", "(?i)[^k]{300}", "[^\\x00-\\x7F]{300}"}) {
+  for (const std::string pattern : {"^.{1000}", ".{1000}", ".{300}$", ".{999}\\z", "\\A.{999}", "[^a-j]{700}",
+                                    "k.{900}k", "\\W{200}\\b", "(?i)k{900}", "(?i)[^k]{300}", "[^\\x00-\\x7F]{300}"}) {
     for (const bool ignore_case : {false, true}) {
       RE2::Options options(RE2::Quiet);
       options.set_case_sensitive(!ignore_case);
@@ -339,8 +338,8 @@ TEST(LineMatcher, SearchesLongLinesOfAnyBytes) {
 // program, except for a fixed string after "\\A", which RE2 keeps out of it.
 TEST(LineMatcher, WithoutUnlimitedRepetitionNoMatchIsLongerThanTheProgram) {
   std::vector<std::string> texts;
-  for (const char* unit : {"\xF0\x9F\x98\x80", "\xE4\xB8\xAD", "\xE2\x84\xAA", "\xC5\xBF", "\xC3\xA9", "k", "S", "ab", "1",
-                           " ", "\xFF"}) {
+  for (const char* unit :
+       {"\xF0\x9F\x98\x80", "\xE4\xB8\xAD", "\xE2\x84\xAA", "\xC5\xBF", "\xC3\xA9", "k", "S", "ab", "1", " ", "\xFF"}) {
     std::string text;
     while (text.size() < 4600) text += unit;
     texts.push_back(text);
@@ -348,12 +347,38 @@ TEST(LineMatcher, WithoutUnlimitedRepetitionNoMatchIsLongerThanTheProgram) {
     texts.push_back(std::string(500, 'q') + text);
   }
   size_t longest_seen = 0;
-  for (const std::string pattern :
-       {".", ".{200}", ".{0,1000}", "^.{200}$", ".{1,500}?.{500}", "(?s).{1000}", "\\C{1000}", "\\w{1000}", "\\W{300}",
-        "\\pL{13}", "\\PL{13}", "\\p{Han}{200}", "[[:^ascii:]]{700}", "[^a]{1000}", "[\\x{1F600}-\\x{1F64F}]{1000}",
-        "(?i)k{1000}", "(?i)s{0,1000}", "(?i:[k-s]){300}", "[sS]{500}|x", "(ab|a|b){1000}", "(?:(?:a?b?){10}){10}",
-        "((.{10}){10}){10}", "(?:.?){1000}", "(?:\\b.?\\B?){300}", "(?:.{500}|.{499}|k){2}", "Q?.{900}", "\\A.{1000}",
-        "\\Aq{500}.{500}", "\\Aqqqqqqqqqq.{900}", "(?-m)^qqqqqqqqqq.{900}", "^qqqqqqqqqq.{900}", "\\Akkkkkkkkkk"}) {
+  for (const std::string pattern : {".",
+                                    ".{200}",
+                                    ".{0,1000}",
+                                    "^.{200}$",
+                                    ".{1,500}?.{500}",
+                                    "(?s).{1000}",
+                                    "\\C{1000}",
+                                    "\\w{1000}",
+                                    "\\W{300}",
+                                    "\\pL{13}",
+                                    "\\PL{13}",
+                                    "\\p{Han}{200}",
+                                    "[[:^ascii:]]{700}",
+                                    "[^a]{1000}",
+                                    "[\\x{1F600}-\\x{1F64F}]{1000}",
+                                    "(?i)k{1000}",
+                                    "(?i)s{0,1000}",
+                                    "(?i:[k-s]){300}",
+                                    "[sS]{500}|x",
+                                    "(ab|a|b){1000}",
+                                    "(?:(?:a?b?){10}){10}",
+                                    "((.{10}){10}){10}",
+                                    "(?:.?){1000}",
+                                    "(?:\\b.?\\B?){300}",
+                                    "(?:.{500}|.{499}|k){2}",
+                                    "Q?.{900}",
+                                    "\\A.{1000}",
+                                    "\\Aq{500}.{500}",
+                                    "\\Aqqqqqqqqqq.{900}",
+                                    "(?-m)^qqqqqqqqqq.{900}",
+                                    "^qqqqqqqqqq.{900}",
+                                    "\\Akkkkkkkkkk"}) {
     for (const bool ignore_case : {false, true}) {
       const auto matcher = MatcherFor(pattern, ignore_case);
       ASSERT_FALSE(matcher->plan().unbounded) << pattern;

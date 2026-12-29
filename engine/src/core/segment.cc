@@ -29,7 +29,8 @@ absl::Status CheckIdentity(const SegmentIdentity& identity) {
   const auto allowed = [](unsigned char c) { return absl::ascii_isalnum(c) || c == '.' || c == '_' || c == '-'; };
   if (identity.generation.size() > sizeof(SegmentHeader::generation) ||
       !std::all_of(identity.generation.begin(), identity.generation.end(), allowed)) {
-    return absl::InvalidArgumentError("the generation must be at most 32 letters, digits, dots, dashes and underscores");
+    return absl::InvalidArgumentError(
+        "the generation must be at most 32 letters, digits, dots, dashes and underscores");
   }
   if (identity.shard >= identity.shard_count) {
     return absl::InvalidArgumentError(

@@ -189,9 +189,9 @@ TEST(Planner, UnboundedWhenSomethingRepeatsWithoutLimit) {
                               "\\Qa\\E+", "\\Qab\\E|c*", "(?i)k+", "x{2}(?:y|\\pL{2,})"}) {
     EXPECT_TRUE(MakePlan(pattern, {}).unbounded) << pattern;
   }
-  for (const char* pattern : {"abc", "a?", "^.{200}", "a{3}", "a{3,7}?", "(a|b?){9}c", "[*+]", "\\*\\+", "\\Qa*b+\\E",
-                              "a{,3}", "a{3,x}", "a{02,}", "[a{3,}]", "\\{3,}", "\\x2a\\x{2b}", "[]*]", "[^]+]",
-                              "[[:alpha:]*]"}) {
+  for (const char* pattern :
+       {"abc", "a?", "^.{200}", "a{3}", "a{3,7}?", "(a|b?){9}c", "[*+]", "\\*\\+", "\\Qa*b+\\E", "a{,3}", "a{3,x}",
+        "a{02,}", "[a{3,}]", "\\{3,}", "\\x2a\\x{2b}", "[]*]", "[^]+]", "[[:alpha:]*]"}) {
     EXPECT_FALSE(MakePlan(pattern, {}).unbounded) << pattern;
   }
   EXPECT_FALSE(MakePlan("a*b+", {.literal = true}).unbounded);
