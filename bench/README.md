@@ -119,6 +119,7 @@ experimental. In Zoekt a negated class such as `[^)]` also matches a line break,
 - In `tail`, 16 replicas, the query server and the load generator share one machine. Each replica has one thread. With two, the parts of one search
   could need more cores than there are, and in some runs the load generator then sent 1% of the searches more than 4 ms late. That was the only reason
   for the choice.
-- The engine looks for the rarest bytes of a pattern first. Which bytes are rare it takes from a fixed table, made from samples of Linux, Go,
-  Kubernetes and CPython, which are also searched here. The table affects the speed, never the results.
+- The engine looks for the rarest bytes of a pattern first. Which bytes are rare it takes from a fixed table, made from samples of the 20
+  repositories that only `huge` contains. For the other corpora it is therefore neutral, for `huge` it is not. The table affects the speed, never
+  the results.
 - A laptop slows down when it gets hot. The random order spreads that over all three tools, but does not remove it.

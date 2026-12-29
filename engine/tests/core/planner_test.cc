@@ -163,7 +163,7 @@ TEST(Planner, RequiredWindowOfClasses) {
   EXPECT_EQ(WindowOf("x[^\\pL]"), "x.") << "what is not known cannot be negated";
   EXPECT_EQ(WindowOf("(?i)x[\xE2\x84\xAA]"), "[Xx].") << "the Kelvin sign also matches k";
   EXPECT_EQ(WindowOf("\xC3\xA9"), "[+][+]");
-  EXPECT_EQ(WindowOf("x.y"), "x.");
+  EXPECT_EQ(WindowOf("x.e"), "x.");
 }
 
 TEST(Planner, LongWindowsAreCut) {
