@@ -72,4 +72,4 @@ Deleting both `trawl-shard-0-0` and `trawl-shard-0-1` must give answers marked i
   [Kubernetes documentation](https://kubernetes.io/docs/tasks/run-application/force-delete-stateful-set-pod/) and has not been tried here.
 - **Old indexes:** the bucket keeps the current index and the one before. The ingest Job deletes all others once the new one is in place.
 - A new index: change `repos` in `deploy/k8s/base/kustomization.yaml`, commit, `kubectl -n trawl delete job trawl-ingest`, run `up.sh`,
-  and restart the shards as above.
+  and restart the shards as above. Let that finish before the next new index. Otherwise some answers combine two indexes, and are marked incomplete.

@@ -2,6 +2,8 @@
 # trawl-ingest ConfigMap, delete this Job, apply again, and once it is done
 # restart the shards, which then load what CURRENT names:
 #   kubectl -n trawl rollout restart statefulset -l app.kubernetes.io/name=trawl-shard
+# Let that finish before you index again. Shards have only the current index and the
+# one before, so some answers would combine two indexes, and be marked incomplete.
 apiVersion: batch/v1
 kind: Job
 metadata:
