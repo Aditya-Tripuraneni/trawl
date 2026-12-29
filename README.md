@@ -103,3 +103,7 @@ The most important test runs random regular expressions through the engine and t
 | `proto/` | The gRPC interface between them |
 | `bench/` | Comparison with other tools, tail latency, failure and stress tests |
 | `deploy/` | Container images, Compose and Kubernetes |
+
+## License
+
+[Apache 2.0](LICENSE)
