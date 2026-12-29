@@ -18,6 +18,9 @@ A **segment** is one immutable file that covers one shard. It is memory-mapped. 
 that open the same file share one copy in memory. Every section has a CRC32C. A damaged or truncated file is refused. The header says which index
 build and which shard the file is, however it was copied or mounted.
 
+Opening also decodes every list in the index, because a list with an error would otherwise make searches miss lines without a word. For a segment of 235 MB,
+one eighth of the Linux kernel, that adds 23 ms to a start that takes 86 ms if the file is in memory and 436 ms if it is on disk.
+
 The index maps every **trigram**, three bytes in a row in lower case, to the places that contain it. A search for `kmalloc` needs text that
 contains `kma`, `mal`, `all`, `llo` and `loc`. Intersecting the five sorted lists leaves only the places that contain all five.
 
@@ -81,6 +84,9 @@ Files are assigned to shards by a hash of their name. The query server sends a s
   overlap by the length of the longest match, so nothing is missed. If a match can have any length, or the pattern is larger still, they overlap by
   half. A line in which no piece has a match is then left out, and the answer is marked incomplete. An example is `^.{200,}$` with a line of over 80
   KiB, which only the whole line matches. `^.{200}` finds all of these lines.
+- **A slow case that is still open.** On 3.3 MB of very long lines, `(.{1,1000}$)` takes 62 seconds. RE2 may use 8 MiB for such a pattern, which seems to be
+  too little for its fast method: with 64 MiB, RE2 alone takes 0.08 seconds. Trawl is also about three times slower than RE2 under the same
+  conditions, which is not explained yet.
 - **Too much traffic.** Each shard has a fixed number of threads and a bounded queue. When the queue is full, it refuses at once rather than letting
   every search become slow. The query server does not count that as a failure, and asks another replica only as often as the budget for backups allows.
 - **Large answers.** A search can ask for up to 1000 lines each of 1000 files, and the query server holds what all shards send until it has merged it.
