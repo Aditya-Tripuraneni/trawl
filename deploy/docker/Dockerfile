@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Distro packages are not pinned: rebuilding is how their security fixes arrive.
 # hadolint global ignore=DL3008
 
