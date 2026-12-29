@@ -39,18 +39,22 @@ class Blocker {
  public:
   explicit Blocker(WorkerPool& pool) {
     auto job = std::make_unique<TestJob>();
-    job->on_start = [this] {
-      started_.set_value();
-      release_.get_future().wait();
+    job->on_start = [signals = signals_] {
+      signals->started.set_value();
+      signals->release.get_future().wait();
     };
     EXPECT_TRUE(pool.TrySubmit(std::move(job)));
-    started_.get_future().wait();
+    signals_->started.get_future().wait();
   }
-  void Release() { release_.set_value(); }
+  void Release() { signals_->release.set_value(); }
 
  private:
-  std::promise<void> started_;
-  std::promise<void> release_;
+  // Shared with the job, which may still be using them when the test is over.
+  struct Signals {
+    std::promise<void> started;
+    std::promise<void> release;
+  };
+  const std::shared_ptr<Signals> signals_ = std::make_shared<Signals>();
 };
 
 // Adds `name` to `log` with every step, each of which takes a whole turn. Needs
@@ -193,6 +197,8 @@ TEST(WorkerPool, AStreamOfSmallJobsDoesNotStarveALargeOne) {
   constexpr size_t kLargeSteps = 20;
   std::atomic<bool> large_done = false;
   std::atomic<size_t> small_jobs = 0;
+  std::promise<void> stream_over;
+  std::function<void()> submit;
   WorkerPool pool({1, 0}, 10);
   Blocker blocker(pool);
   auto large = std::make_unique<TestJob>();
@@ -205,8 +211,7 @@ TEST(WorkerPool, AStreamOfSmallJobsDoesNotStarveALargeOne) {
   ASSERT_TRUE(pool.TrySubmit(std::move(large)));
 
   // Each small job is followed by another, so there is always one waiting.
-  std::promise<void> stream_over;
-  std::function<void()> submit = [&] {
+  submit = [&] {
     auto job = std::make_unique<TestJob>();
     job->steps = 1;
     job->on_step = [&](size_t) {
