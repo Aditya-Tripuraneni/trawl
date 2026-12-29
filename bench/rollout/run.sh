@@ -194,7 +194,20 @@ change_index() { # to a version
 update_index() { change_index "$new"; }
 go_back() { change_index "$old"; }
 update_twice() {
+  # Its uid and whether it is ready. For a moment there is no such pod.
+  state() { k get pod/trawl-shard-0-1 --output 'jsonpath={.metadata.uid} {.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null; }
+  local before now deadline=$((SECONDS + 90))
+  before="$(state)"
   change_index "$new"
+  # Updates begin with this one. Without waiting for it, no server would ever load
+  # the second index, because the third is there before the first one has stopped.
+  until now="$(state)" && [[ "$now" == *" True" && "$now" != "$before" ]]; do
+    if ((SECONDS > deadline)); then
+      echo "error: no server has loaded the second index" >&2
+      return 1
+    fi
+    sleep 0.2
+  done
   publish "$third" >/dev/null
   # Otherwise this would only be two updates one after the other.
   if [[ "$(k get statefulset/trawl-shard-0 --output 'jsonpath={.status.currentRevision}')" == \
