@@ -15,7 +15,6 @@ option(TRAWL_FUZZ "Build libFuzzer targets (needs a Clang that ships libFuzzer)"
 if(TRAWL_SANITIZE)
   add_compile_options(-fsanitize=${TRAWL_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
   add_link_options(-fsanitize=${TRAWL_SANITIZE})
-  add_compile_definitions(TRAWL_SANITIZED) # for tests with a time limit
 endif()
 
 find_package(Threads REQUIRED)

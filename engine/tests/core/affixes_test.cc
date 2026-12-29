@@ -3,6 +3,7 @@
 #include <ctime>
 #include <string>
 
+#include "absl/base/config.h"
 #include "core/planner.h"
 #include "gtest/gtest.h"
 
@@ -48,7 +49,7 @@ double CpuSeconds() {
 }
 
 // Sanitizers make this many times slower.
-#ifdef TRAWL_SANITIZED
+#if defined(ABSL_HAVE_THREAD_SANITIZER) || defined(ABSL_HAVE_ADDRESS_SANITIZER)
 constexpr double kMaxSeconds = 30;
 #else
 constexpr double kMaxSeconds = 5;
