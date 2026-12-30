@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -28,12 +29,16 @@ type comparison struct {
 		Trawl index          `json:"trawl"`
 		Zoekt index          `json:"zoekt"`
 	} `json:"corpus"`
-	Engines []string        `json:"engines"`
-	Queries []harness.Query `json:"queries"`
-	Groups  []struct {
+	Engines []string `json:"engines"`
+	Queries []struct {
+		harness.Query
+		Summary map[string]harness.Summary `json:"summary"`
+	} `json:"queries"`
+	Groups []struct {
 		Name    string                     `json:"name"`
 		Summary map[string]harness.Summary `json:"summary"`
 	} `json:"groups"`
+	Notes []string `json:"notes"`
 }
 
 type index struct {
@@ -120,17 +125,14 @@ func (in *input) section() string {
 
 type printer func(format string, args ...any)
 
+var titles = map[string]string{"trawl": "Trawl", "zoekt": "Zoekt", "zoekt-limited": "Zoekt, stopping early", "ripgrep": "ripgrep"}
+
 func (c *comparison) write(p printer) {
-	var repos []string
-	for _, r := range c.Corpus.Repos {
-		repos = append(repos, r.Name+" "+r.Tag)
-	}
 	p("Searching %s (%s files, %.2f GB) on an %s with %d cores and %d GB of memory, with Trawl %.12s in %d shards, Zoekt %s and ripgrep %s, "+
 		"one search at a time, %d runs of each of %d queries:\n\n",
-		join(repos), thousands(c.Corpus.Files), float64(c.Corpus.Bytes)/1e9, c.Setup.CPU, c.Options.Cores, c.Setup.RAMBytes>>30,
+		c.repos(), thousands(c.Corpus.Files), float64(c.Corpus.Bytes)/1e9, c.Setup.CPU, c.Options.Cores, c.Setup.RAMBytes>>30,
 		c.Setup.Commit, c.Options.Shards, zoektCommit(c.Versions["zoekt"]), c.Versions["ripgrep"], c.Options.Reps, len(c.Queries))
 
-	titles := map[string]string{"trawl": "Trawl", "zoekt": "Zoekt", "zoekt-limited": "Zoekt, stopping early", "ripgrep": "ripgrep"}
 	p("| Queries | For example |")
 	for _, e := range c.Engines {
 		p(" %s |", titles[e])
@@ -138,8 +140,12 @@ func (c *comparison) write(p printer) {
 	p("\n|---|---|%s\n", strings.Repeat("--:|", len(c.Engines)))
 	var lost []string
 	for _, g := range c.Groups {
-		first := c.Queries[slices.IndexFunc(c.Queries, func(q harness.Query) bool { return q.Group == g.Name })]
-		p("| %s | `%s` |", strings.ReplaceAll(g.Name, "-", " "), strings.ReplaceAll(first.Pattern, "|", `\|`))
+		for _, q := range c.Queries {
+			if q.Group == g.Name {
+				p("| %s | `%s` |", strings.ReplaceAll(g.Name, "-", " "), strings.ReplaceAll(q.Pattern, "|", `\|`))
+				break
+			}
+		}
 		best := ""
 		for _, e := range c.Engines {
 			if e != "zoekt-limited" && (best == "" || g.Summary[e].P50 < g.Summary[best].P50) {
@@ -163,9 +169,55 @@ func (c *comparison) write(p printer) {
 	if len(lost) > 0 {
 		p(" Trawl is not the fastest for: %s.", strings.Join(lost, ", "))
 	}
+	p("\n\n")
+	c.writeOverall(p)
 	t, z := c.Corpus.Trawl, c.Corpus.Zoekt
-	p(" Trawl's index takes %.2f GB and was built in %.1f s, Zoekt's %.2f GB and %.1f s; both contain the text. ripgrep has none and reads every file.\n\n",
+	p("Trawl's index takes %.2f GB and was built in %.1f s, Zoekt's %.2f GB and %.1f s; both contain the text. ripgrep has none and reads every file.",
 		float64(t.Bytes)/1e9, t.BuildSeconds, float64(z.Bytes)/1e9, z.BuildSeconds)
+	for _, note := range c.Notes {
+		p(" %s", note)
+	}
+	p("\n\n")
+}
+
+// repos names what was searched, unless that would be a long list.
+func (c *comparison) repos() string {
+	if n := len(c.Corpus.Repos); n > 8 {
+		return fmt.Sprintf("[%d repositories](bench/corpora.tsv)", n)
+	}
+	var repos []string
+	for _, r := range c.Corpus.Repos {
+		repos = append(repos, r.Name+" "+r.Tag)
+	}
+	return join(repos)
+}
+
+// writeOverall compares each query's median, so that every query counts the same,
+// whichever group it is in and however long it takes.
+func (c *comparison) writeOverall(p printer) {
+	var medians []string
+	for _, e := range c.Engines {
+		var values []float64
+		for _, q := range c.Queries {
+			values = append(values, q.Summary[e].P50)
+		}
+		medians = append(medians, c.ms(e, median(values))+" ms for "+titles[e])
+	}
+	faster, earlyFaster, logs := 0, 0, 0.0
+	for _, q := range c.Queries {
+		trawl, zoekt := q.Summary["trawl"].P50, q.Summary["zoekt"].P50
+		logs += math.Log(zoekt / trawl)
+		if trawl < zoekt {
+			faster++
+		}
+		if q.Summary["zoekt-limited"].P50 < trawl {
+			earlyFaster++
+		}
+	}
+	last := len(medians) - 1
+	p("Over all queries the median is %s, and %s. Where both count every match, Trawl is faster than Zoekt on %d of %d, and %.1f times as fast in the "+
+		"geometric mean. Zoekt, stopping early, is faster than Trawl on %d.\n\n",
+		strings.Join(medians[:last], ", "), medians[last], faster, len(c.Queries), math.Exp(logs/float64(len(c.Queries))), earlyFaster)
 }
 
 // ms formats a latency. One that equals the limit is that of a search that was

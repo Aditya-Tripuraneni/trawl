@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Aditya-Tripuraneni/trawl/bench/internal/harness"
 )
 
 func TestReplaceSection(t *testing.T) {
@@ -39,7 +41,10 @@ const (
 		"corpus": {"repos": [{"name": "linux", "tag": "v1"}, {"name": "go", "tag": "v2"}], "files": 95989, "bytes": 1484240976,
 			"trawl": {"build_seconds": 5, "bytes": 1700000000}, "zoekt": {"build_seconds": 60, "bytes": 4000000000}},
 		"engines": ["trawl", "zoekt", "zoekt-limited", "ripgrep"],
-		"queries": [{"group": "rare-literal", "pattern": "kmalloc"}, {"group": "no-trigram", "pattern": "a|b"}],
+		"queries": [
+			{"group": "rare-literal", "pattern": "kmalloc", "summary": {"trawl": {"p50_ms": 1}, "zoekt": {"p50_ms": 18}, "zoekt-limited": {"p50_ms": 0.5}, "ripgrep": {"p50_ms": 1234}}},
+			{"group": "no-trigram", "pattern": "a|b", "summary": {"trawl": {"p50_ms": 40}, "zoekt": {"p50_ms": 20}, "zoekt-limited": {"p50_ms": 5}, "ripgrep": {"p50_ms": 300}}}],
+		"notes": ["One note.", "Another."],
 		"groups": [
 			{"name": "rare-literal", "summary": {"trawl": {"p50_ms": 1, "p99_ms": 2}, "zoekt": {"p50_ms": 3, "p99_ms": 4},
 				"zoekt-limited": {"p50_ms": 0.5, "p99_ms": 2000}, "ripgrep": {"p50_ms": 1234, "p99_ms": 2000}}},
@@ -87,6 +92,11 @@ func TestSection(t *testing.T) {
 	}
 	for _, want := range []string{
 		"linux v1 and go v2 (95,989 files, 1.48 GB)",
+		// The geometric mean of 18 and 0.5 is 3.
+		"Over all queries the median is 20.5 ms for Trawl, 19.0 ms for Zoekt, 2.75 ms for Zoekt, stopping early, and 767 ms for ripgrep. " +
+			"Where both count every match, Trawl is faster than Zoekt on 1 of 2, and 3.0 times as fast in the geometric mean. " +
+			"Zoekt, stopping early, is faster than Trawl on 2.",
+		"One note. Another.",
 		"| rare literal | `kmalloc` | **1.00** / 2.00 | 3.00 / 4.00 | 0.50 / > 2,000 | 1,234 / 2,000 |",
 		"| no trigram | `a\\|b` | 50.0 / 60.0 | **20.0** / 30.0 |",
 		"Trawl is not the fastest for: no trigram.",
@@ -121,5 +131,15 @@ func TestRefusesUnfitResults(t *testing.T) {
 	}
 	if err := run(options{corpora: "mix", results: results(t, compareJSON, tailJSON, rolloutJSON)}); err == nil {
 		t.Error("accepted a corpus without results")
+	}
+}
+
+func TestManyRepositoriesAreNotListed(t *testing.T) {
+	var c comparison
+	for i := range 9 {
+		c.Corpus.Repos = append(c.Corpus.Repos, harness.Repo{Name: string(rune('a' + i)), Tag: "v1"})
+	}
+	if got, want := c.repos(), "[9 repositories](bench/corpora.tsv)"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
