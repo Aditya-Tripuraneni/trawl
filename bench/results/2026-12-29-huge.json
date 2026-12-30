@@ -1,0 +1,7761 @@
+{
+  "setup": {
+    "date": "2026-12-29",
+    "commit": "af3e4d34aabc0af5787da108d23ae51b4b3a2458",
+    "modified": false,
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "ram_bytes": 51539607552,
+    "os": "macOS 27.2 arm64",
+    "go": "go1.27.5"
+  },
+  "versions": {
+    "ripgrep": "16.0.0",
+    "zoekt": "v0.0.0-20261221125438-5405482efa87"
+  },
+  "options": {
+    "cores": 15,
+    "limit_seconds": 60,
+    "max_files": 50,
+    "max_lines_per_file": 10,
+    "one_at_a_time": true,
+    "queries": "queries.jsonl",
+    "rehearsal": false,
+    "reps": 3,
+    "ripgrep_reps": 1,
+    "shards": 4,
+    "throughput_seconds": 5,
+    "warmup_rounds": 2,
+    "workers": 4
+  },
+  "corpus": {
+    "name": "huge",
+    "repos": [
+      {
+        "name": "linux",
+        "url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
+        "tag": "v7.3.11",
+        "commit": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f"
+      },
+      {
+        "name": "llvm-project",
+        "url": "https://github.com/llvm/llvm-project.git",
+        "tag": "llvmorg-23.1.8",
+        "commit": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3"
+      },
+      {
+        "name": "gcc",
+        "url": "https://github.com/gcc-mirror/gcc.git",
+        "tag": "releases/gcc-16.2.0",
+        "commit": "78d4ac73dd391005b895a6148cd9831e28e1208b"
+      },
+      {
+        "name": "kubernetes",
+        "url": "https://github.com/kubernetes/kubernetes.git",
+        "tag": "v1.37.4",
+        "commit": "f1f5c455cad34a306c94bf844cc68f5feb1ee861"
+      },
+      {
+        "name": "go",
+        "url": "https://github.com/golang/go.git",
+        "tag": "go1.27.5",
+        "commit": "f5502b774a978526436e7e00b1ddcdd37467d183"
+      },
+      {
+        "name": "postgres",
+        "url": "https://github.com/postgres/postgres.git",
+        "tag": "REL_19_0",
+        "commit": "5c839a2a08b9b87a349be97371fac6c5a2873b10"
+      },
+      {
+        "name": "cpython",
+        "url": "https://github.com/python/cpython.git",
+        "tag": "v3.15.3",
+        "commit": "3c3c05ec04b647b404a16fc93ec6ab8bd2e1e2d3"
+      },
+      {
+        "name": "chromium",
+        "url": "https://chromium.googlesource.com/chromium/src.git",
+        "tag": "159.0.8154.115",
+        "commit": "e5982cbe73ad11a203eb68b4c9ca5147251f7056"
+      },
+      {
+        "name": "firefox",
+        "url": "https://github.com/mozilla-firefox/firefox.git",
+        "tag": "FIREFOX_162_0_RELEASE",
+        "commit": "e1faf9f52600559fe0ac1366c4f05c58cf746cd7"
+      },
+      {
+        "name": "webkit",
+        "url": "https://github.com/WebKit/WebKit.git",
+        "tag": "webkitgtk-2.54.6",
+        "commit": "57bd049a46a7b7259b5c6af5acc9d4ac8322b752"
+      },
+      {
+        "name": "android-base",
+        "url": "https://android.googlesource.com/platform/frameworks/base",
+        "tag": "android-17.0.0_r2",
+        "commit": "008444ab4b0b846a884dcbe6de97d8d5cd4e7451"
+      },
+      {
+        "name": "aws-sdk-java",
+        "url": "https://github.com/aws/aws-sdk-java-v2.git",
+        "tag": "2.61.7",
+        "commit": "286744c6fbbe0bc5a9684c3ea788e5ccc13ece2f"
+      },
+      {
+        "name": "intellij",
+        "url": "https://github.com/JetBrains/intellij-community.git",
+        "tag": "idea/2026.3.2",
+        "commit": "ff79ae7f8b023021e23ee0bca87931b04981cb5b"
+      },
+      {
+        "name": "freebsd",
+        "url": "https://git.freebsd.org/src.git",
+        "tag": "release/15.2.0",
+        "commit": "188a89823921121b43c933fdee8060a1775d8dab"
+      },
+      {
+        "name": "dotnet-runtime",
+        "url": "https://github.com/dotnet/runtime.git",
+        "tag": "v11.0.1",
+        "commit": "ee358105ac01d75539f3b08a5afd8230664af4ff"
+      },
+      {
+        "name": "kibana",
+        "url": "https://github.com/elastic/kibana.git",
+        "tag": "v9.6.0",
+        "commit": "7cd2c77d4e30b20bab895da66b523614d1df4931"
+      },
+      {
+        "name": "mongodb",
+        "url": "https://github.com/mongodb/mongo.git",
+        "tag": "r9.0.9",
+        "commit": "34f129027322b9c3b07cc9ebcaf53aa3ea92b594"
+      },
+      {
+        "name": "libreoffice",
+        "url": "https://git.libreoffice.org/core",
+        "tag": "libreoffice-27.2.0.1",
+        "commit": "c5272660094e1c2794425e39cc10a3cf11b7317e"
+      },
+      {
+        "name": "elasticsearch",
+        "url": "https://github.com/elastic/elasticsearch.git",
+        "tag": "v9.6.0",
+        "commit": "652adcbb4f0ec11fa3948fb0a1a1192149dcc5cf"
+      },
+      {
+        "name": "jdk",
+        "url": "https://github.com/openjdk/jdk.git",
+        "tag": "jdk-29+3",
+        "commit": "5084c621c09dfcbaf8d1d8eda76f8c7588ad5f5d"
+      },
+      {
+        "name": "rust",
+        "url": "https://github.com/rust-lang/rust.git",
+        "tag": "1.101.0",
+        "commit": "4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25"
+      },
+      {
+        "name": "google-cloud-java",
+        "url": "https://github.com/googleapis/google-cloud-java.git",
+        "tag": "v1.100.1",
+        "commit": "663602313cce390168e9037aab46a5ac51398c13"
+      },
+      {
+        "name": "swift",
+        "url": "https://github.com/swiftlang/swift.git",
+        "tag": "swift-6.4.4-RELEASE",
+        "commit": "92e53ed5986fdf5c873876b5fb2ea6e0e4143eda"
+      },
+      {
+        "name": "tensorflow",
+        "url": "https://github.com/tensorflow/tensorflow.git",
+        "tag": "v2.22.1",
+        "commit": "fde59a78b2b7d95140bcbec4d704db5e07739a1a"
+      },
+      {
+        "name": "mysql",
+        "url": "https://github.com/mysql/mysql-server.git",
+        "tag": "mysql-26.10.0.1",
+        "commit": "4573da3722ad8cb3395b032b06f990226dd2db4d"
+      },
+      {
+        "name": "node",
+        "url": "https://github.com/nodejs/node.git",
+        "tag": "v26.15.1",
+        "commit": "941629326e97614302fbb7094fc4881da338ca26"
+      },
+      {
+        "name": "pytorch",
+        "url": "https://github.com/pytorch/pytorch.git",
+        "tag": "v2.16.0",
+        "commit": "27e20e8715c941909a0fabc8d9efb408936a04b1"
+      }
+    ],
+    "max_file_bytes": 8388608,
+    "files": 3208453,
+    "bytes": 24354402886,
+    "skipped": {
+      "too_large": 232,
+      "binary": 164476,
+      "long_lines": 622,
+      "symlinks": 448,
+      "submodules": 323
+    },
+    "generation": "89145d318003ab28",
+    "trawl": {
+      "shards": 4,
+      "build_seconds": 74.184350208,
+      "bytes": 28951205392,
+      "postings": 4171079963,
+      "posting_bytes": 4120685238
+    },
+    "zoekt": {
+      "shards": 248,
+      "build_seconds": 683.4283892049998,
+      "bytes": 66015449867
+    },
+    "zoekt_version": "v0.0.0-20261221125438-5405482efa87"
+  },
+  "ripgrep_startup": {
+    "count": 50,
+    "mean_ms": 7.15401166,
+    "p50_ms": 6.980417,
+    "p90_ms": 7.942417,
+    "p99_ms": 13.881958,
+    "p99_9_ms": 13.881958,
+    "max_ms": 13.881958
+  },
+  "engines": [
+    "trawl",
+    "zoekt",
+    "zoekt-limited",
+    "ripgrep"
+  ],
+  "queries": [
+    {
+      "name": "rare-literal-01",
+      "group": "rare-literal",
+      "pattern": "tcp_v4_syn_recv_sock",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 3,
+          "lines": 6
+        },
+        "trawl": {
+          "files": 3,
+          "lines": 6
+        },
+        "zoekt": {
+          "files": 3,
+          "lines": 6
+        },
+        "zoekt-limited": {
+          "files": 3,
+          "lines": 6
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49637.760333
+        ],
+        "trawl": [
+          0.543583,
+          0.526917,
+          0.616208
+        ],
+        "zoekt": [
+          0.680667,
+          0.633375,
+          0.705375
+        ],
+        "zoekt-limited": [
+          0.94725,
+          1.028875,
+          0.915666
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49637.760333,
+          "p50_ms": 49637.760333,
+          "p90_ms": 49637.760333,
+          "p99_ms": 49637.760333,
+          "p99_9_ms": 49637.760333,
+          "max_ms": 49637.760333
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.5622360000000001,
+          "p50_ms": 0.543583,
+          "p90_ms": 0.616208,
+          "p99_ms": 0.616208,
+          "p99_9_ms": 0.616208,
+          "max_ms": 0.616208
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 0.6731389999999999,
+          "p50_ms": 0.680667,
+          "p90_ms": 0.705375,
+          "p99_ms": 0.705375,
+          "p99_9_ms": 0.705375,
+          "max_ms": 0.705375
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 0.9639303333333333,
+          "p50_ms": 0.94725,
+          "p90_ms": 1.028875,
+          "p99_ms": 1.028875,
+          "p99_9_ms": 1.028875,
+          "max_ms": 1.028875
+        }
+      }
+    },
+    {
+      "name": "rare-literal-02",
+      "group": "rare-literal",
+      "pattern": "find_lock_later_rq",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 1,
+          "lines": 6
+        },
+        "trawl": {
+          "files": 1,
+          "lines": 6
+        },
+        "zoekt": {
+          "files": 1,
+          "lines": 6
+        },
+        "zoekt-limited": {
+          "files": 1,
+          "lines": 6
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49321.859042
+        ],
+        "trawl": [
+          0.612667,
+          0.5705,
+          0.493125
+        ],
+        "zoekt": [
+          0.897166,
+          0.926583,
+          0.756
+        ],
+        "zoekt-limited": [
+          1.315334,
+          1.058083,
+          1.214917
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49321.859042,
+          "p50_ms": 49321.859042,
+          "p90_ms": 49321.859042,
+          "p99_ms": 49321.859042,
+          "p99_9_ms": 49321.859042,
+          "max_ms": 49321.859042
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.5587639999999999,
+          "p50_ms": 0.5705,
+          "p90_ms": 0.612667,
+          "p99_ms": 0.612667,
+          "p99_9_ms": 0.612667,
+          "max_ms": 0.612667
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 0.8599163333333334,
+          "p50_ms": 0.897166,
+          "p90_ms": 0.926583,
+          "p99_ms": 0.926583,
+          "p99_9_ms": 0.926583,
+          "max_ms": 0.926583
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.1961113333333333,
+          "p50_ms": 1.214917,
+          "p90_ms": 1.315334,
+          "p99_ms": 1.315334,
+          "p99_9_ms": 1.315334,
+          "max_ms": 1.315334
+        }
+      }
+    },
+    {
+      "name": "rare-literal-03",
+      "group": "rare-literal",
+      "pattern": "btrfs_alloc_tree_block",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 6,
+          "lines": 11
+        },
+        "trawl": {
+          "files": 6,
+          "lines": 11
+        },
+        "zoekt": {
+          "files": 6,
+          "lines": 11
+        },
+        "zoekt-limited": {
+          "files": 6,
+          "lines": 11
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49549.741583
+        ],
+        "trawl": [
+          0.668,
+          0.67675,
+          0.711167
+        ],
+        "zoekt": [
+          0.708041,
+          0.735,
+          0.863792
+        ],
+        "zoekt-limited": [
+          1.15675,
+          0.993708,
+          1.240209
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49549.741583,
+          "p50_ms": 49549.741583,
+          "p90_ms": 49549.741583,
+          "p99_ms": 49549.741583,
+          "p99_9_ms": 49549.741583,
+          "max_ms": 49549.741583
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.6853056666666667,
+          "p50_ms": 0.67675,
+          "p90_ms": 0.711167,
+          "p99_ms": 0.711167,
+          "p99_9_ms": 0.711167,
+          "max_ms": 0.711167
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 0.7689443333333333,
+          "p50_ms": 0.735,
+          "p90_ms": 0.863792,
+          "p99_ms": 0.863792,
+          "p99_9_ms": 0.863792,
+          "max_ms": 0.863792
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.1302223333333334,
+          "p50_ms": 1.15675,
+          "p90_ms": 1.240209,
+          "p99_ms": 1.240209,
+          "p99_9_ms": 1.240209,
+          "max_ms": 1.240209
+        }
+      }
+    },
+    {
+      "name": "rare-literal-04",
+      "group": "rare-literal",
+      "pattern": "nvme_tcp_init_connection",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 1,
+          "lines": 2
+        },
+        "trawl": {
+          "files": 1,
+          "lines": 2
+        },
+        "zoekt": {
+          "files": 1,
+          "lines": 2
+        },
+        "zoekt-limited": {
+          "files": 1,
+          "lines": 2
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49336.493667
+        ],
+        "trawl": [
+          0.548167,
+          0.569958,
+          0.539042
+        ],
+        "zoekt": [
+          1.082459,
+          1.019958,
+          0.947958
+        ],
+        "zoekt-limited": [
+          1.387916,
+          1.460666,
+          1.161167
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49336.493667,
+          "p50_ms": 49336.493667,
+          "p90_ms": 49336.493667,
+          "p99_ms": 49336.493667,
+          "p99_9_ms": 49336.493667,
+          "max_ms": 49336.493667
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.552389,
+          "p50_ms": 0.548167,
+          "p90_ms": 0.569958,
+          "p99_ms": 0.569958,
+          "p99_9_ms": 0.569958,
+          "max_ms": 0.569958
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1.0167916666666665,
+          "p50_ms": 1.019958,
+          "p90_ms": 1.082459,
+          "p99_ms": 1.082459,
+          "p99_9_ms": 1.082459,
+          "max_ms": 1.082459
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.336583,
+          "p50_ms": 1.387916,
+          "p90_ms": 1.460666,
+          "p99_ms": 1.460666,
+          "p99_9_ms": 1.460666,
+          "max_ms": 1.460666
+        }
+      }
+    },
+    {
+      "name": "rare-literal-05",
+      "group": "rare-literal",
+      "pattern": "ext4_mb_good_group",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 1,
+          "lines": 6
+        },
+        "trawl": {
+          "files": 1,
+          "lines": 6
+        },
+        "zoekt": {
+          "files": 1,
+          "lines": 6
+        },
+        "zoekt-limited": {
+          "files": 1,
+          "lines": 6
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49483.341042
+        ],
+        "trawl": [
+          0.53975,
+          0.603833,
+          0.52725
+        ],
+        "zoekt": [
+          1.48275,
+          1.262291,
+          1.534292
+        ],
+        "zoekt-limited": [
+          1.937333,
+          1.606125,
+          1.75225
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49483.341042,
+          "p50_ms": 49483.341042,
+          "p90_ms": 49483.341042,
+          "p99_ms": 49483.341042,
+          "p99_9_ms": 49483.341042,
+          "max_ms": 49483.341042
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.5569443333333334,
+          "p50_ms": 0.53975,
+          "p90_ms": 0.603833,
+          "p99_ms": 0.603833,
+          "p99_9_ms": 0.603833,
+          "max_ms": 0.603833
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1.4264443333333334,
+          "p50_ms": 1.48275,
+          "p90_ms": 1.534292,
+          "p99_ms": 1.534292,
+          "p99_9_ms": 1.534292,
+          "max_ms": 1.534292
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.765236,
+          "p50_ms": 1.75225,
+          "p90_ms": 1.937333,
+          "p99_ms": 1.937333,
+          "p99_9_ms": 1.937333,
+          "max_ms": 1.937333
+        }
+      }
+    },
+    {
+      "name": "rare-literal-06",
+      "group": "rare-literal",
+      "pattern": "e1000_tx_timeout",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 2,
+          "lines": 7
+        },
+        "trawl": {
+          "files": 2,
+          "lines": 7
+        },
+        "zoekt": {
+          "files": 2,
+          "lines": 7
+        },
+        "zoekt-limited": {
+          "files": 2,
+          "lines": 7
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49344.294375
+        ],
+        "trawl": [
+          0.4665,
+          0.604792,
+          0.513834
+        ],
+        "zoekt": [
+          15.460583,
+          17.023083,
+          16.1545
+        ],
+        "zoekt-limited": [
+          19.550833,
+          17.433125,
+          17.445834
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49344.294375,
+          "p50_ms": 49344.294375,
+          "p90_ms": 49344.294375,
+          "p99_ms": 49344.294375,
+          "p99_9_ms": 49344.294375,
+          "max_ms": 49344.294375
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.5283753333333333,
+          "p50_ms": 0.513834,
+          "p90_ms": 0.604792,
+          "p99_ms": 0.604792,
+          "p99_9_ms": 0.604792,
+          "max_ms": 0.604792
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 16.212722,
+          "p50_ms": 16.1545,
+          "p90_ms": 17.023083,
+          "p99_ms": 17.023083,
+          "p99_9_ms": 17.023083,
+          "max_ms": 17.023083
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 18.143264,
+          "p50_ms": 17.445834,
+          "p90_ms": 19.550833,
+          "p99_ms": 19.550833,
+          "p99_9_ms": 19.550833,
+          "max_ms": 19.550833
+        }
+      }
+    },
+    {
+      "name": "rare-literal-07",
+      "group": "rare-literal",
+      "pattern": "rcu_read_unlock_special",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 8,
+          "lines": 28
+        },
+        "trawl": {
+          "files": 8,
+          "lines": 28
+        },
+        "zoekt": {
+          "files": 8,
+          "lines": 28
+        },
+        "zoekt-limited": {
+          "files": 8,
+          "lines": 28
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49181.885791
+        ],
+        "trawl": [
+          0.643917,
+          0.818125,
+          0.827042
+        ],
+        "zoekt": [
+          2.580542,
+          2.570583,
+          2.574583
+        ],
+        "zoekt-limited": [
+          2.530833,
+          2.509459,
+          2.295125
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49181.885791,
+          "p50_ms": 49181.885791,
+          "p90_ms": 49181.885791,
+          "p99_ms": 49181.885791,
+          "p99_9_ms": 49181.885791,
+          "max_ms": 49181.885791
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.7630279999999999,
+          "p50_ms": 0.818125,
+          "p90_ms": 0.827042,
+          "p99_ms": 0.827042,
+          "p99_9_ms": 0.827042,
+          "max_ms": 0.827042
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 2.575236,
+          "p50_ms": 2.574583,
+          "p90_ms": 2.580542,
+          "p99_ms": 2.580542,
+          "p99_9_ms": 2.580542,
+          "max_ms": 2.580542
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 2.4451389999999997,
+          "p50_ms": 2.509459,
+          "p90_ms": 2.530833,
+          "p99_ms": 2.530833,
+          "p99_9_ms": 2.530833,
+          "max_ms": 2.530833
+        }
+      }
+    },
+    {
+      "name": "rare-literal-08",
+      "group": "rare-literal",
+      "pattern": "#define PAGE_OFFSET",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 25,
+          "lines": 36
+        },
+        "trawl": {
+          "files": 25,
+          "lines": 36
+        },
+        "zoekt": {
+          "files": 25,
+          "lines": 36
+        },
+        "zoekt-limited": {
+          "files": 25,
+          "lines": 36
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49485.06175
+        ],
+        "trawl": [
+          2.754875,
+          2.921458,
+          3.175291
+        ],
+        "zoekt": [
+          3.46925,
+          3.409,
+          3.449542
+        ],
+        "zoekt-limited": [
+          3.816834,
+          3.722875,
+          3.788833
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49485.06175,
+          "p50_ms": 49485.06175,
+          "p90_ms": 49485.06175,
+          "p99_ms": 49485.06175,
+          "p99_9_ms": 49485.06175,
+          "max_ms": 49485.06175
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.9505413333333332,
+          "p50_ms": 2.921458,
+          "p90_ms": 3.175291,
+          "p99_ms": 3.175291,
+          "p99_9_ms": 3.175291,
+          "max_ms": 3.175291
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 3.4425973333333335,
+          "p50_ms": 3.449542,
+          "p90_ms": 3.46925,
+          "p99_ms": 3.46925,
+          "p99_9_ms": 3.46925,
+          "max_ms": 3.46925
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 3.776180666666667,
+          "p50_ms": 3.788833,
+          "p90_ms": 3.816834,
+          "p99_ms": 3.816834,
+          "p99_9_ms": 3.816834,
+          "max_ms": 3.816834
+        }
+      }
+    },
+    {
+      "name": "rare-literal-09",
+      "group": "rare-literal",
+      "pattern": "skb_copy_datagram_from_iter",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 11,
+          "lines": 21
+        },
+        "trawl": {
+          "files": 11,
+          "lines": 21
+        },
+        "zoekt": {
+          "files": 11,
+          "lines": 21
+        },
+        "zoekt-limited": {
+          "files": 11,
+          "lines": 21
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49476.434084
+        ],
+        "trawl": [
+          0.562292,
+          0.732208,
+          0.629583
+        ],
+        "zoekt": [
+          1.662125,
+          1.531292,
+          1.835709
+        ],
+        "zoekt-limited": [
+          2.059834,
+          2.085209,
+          2.079292
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49476.434084,
+          "p50_ms": 49476.434084,
+          "p90_ms": 49476.434084,
+          "p99_ms": 49476.434084,
+          "p99_9_ms": 49476.434084,
+          "max_ms": 49476.434084
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.641361,
+          "p50_ms": 0.629583,
+          "p90_ms": 0.732208,
+          "p99_ms": 0.732208,
+          "p99_9_ms": 0.732208,
+          "max_ms": 0.732208
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1.6763753333333333,
+          "p50_ms": 1.662125,
+          "p90_ms": 1.835709,
+          "p99_ms": 1.835709,
+          "p99_9_ms": 1.835709,
+          "max_ms": 1.835709
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 2.074778333333333,
+          "p50_ms": 2.079292,
+          "p90_ms": 2.085209,
+          "p99_ms": 2.085209,
+          "p99_9_ms": 2.085209,
+          "max_ms": 2.085209
+        }
+      }
+    },
+    {
+      "name": "rare-literal-10",
+      "group": "rare-literal",
+      "pattern": "nf_conntrack_hash_resize",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 3,
+          "lines": 4
+        },
+        "trawl": {
+          "files": 3,
+          "lines": 4
+        },
+        "zoekt": {
+          "files": 3,
+          "lines": 4
+        },
+        "zoekt-limited": {
+          "files": 3,
+          "lines": 4
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49215.49775
+        ],
+        "trawl": [
+          0.540708,
+          0.456125,
+          0.54075
+        ],
+        "zoekt": [
+          1.727125,
+          1.407542,
+          1.428458
+        ],
+        "zoekt-limited": [
+          1.830458,
+          1.798333,
+          1.625
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49215.49775,
+          "p50_ms": 49215.49775,
+          "p90_ms": 49215.49775,
+          "p99_ms": 49215.49775,
+          "p99_9_ms": 49215.49775,
+          "max_ms": 49215.49775
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.5125276666666666,
+          "p50_ms": 0.540708,
+          "p90_ms": 0.54075,
+          "p99_ms": 0.54075,
+          "p99_9_ms": 0.54075,
+          "max_ms": 0.54075
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1.5210416666666668,
+          "p50_ms": 1.428458,
+          "p90_ms": 1.727125,
+          "p99_ms": 1.727125,
+          "p99_9_ms": 1.727125,
+          "max_ms": 1.727125
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.7512636666666666,
+          "p50_ms": 1.798333,
+          "p90_ms": 1.830458,
+          "p99_ms": 1.830458,
+          "p99_9_ms": 1.830458,
+          "max_ms": 1.830458
+        }
+      }
+    },
+    {
+      "name": "common-literal-01",
+      "group": "common-literal",
+      "pattern": "spin_lock_irqsave",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 3554,
+          "lines": 16426
+        },
+        "trawl": {
+          "files": 3554,
+          "lines": 16426
+        },
+        "zoekt": {
+          "files": 3554,
+          "lines": 16426
+        },
+        "zoekt-limited": {
+          "files": 711,
+          "lines": 3151
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50151.114667
+        ],
+        "trawl": [
+          1.985875,
+          2.103333,
+          2.063792
+        ],
+        "zoekt": [
+          4.714542,
+          4.473875,
+          4.385917
+        ],
+        "zoekt-limited": [
+          1.62,
+          1.496125,
+          1.581625
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50151.114667,
+          "p50_ms": 50151.114667,
+          "p90_ms": 50151.114667,
+          "p99_ms": 50151.114667,
+          "p99_9_ms": 50151.114667,
+          "max_ms": 50151.114667
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.0509999999999997,
+          "p50_ms": 2.063792,
+          "p90_ms": 2.103333,
+          "p99_ms": 2.103333,
+          "p99_9_ms": 2.103333,
+          "max_ms": 2.103333
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 4.524778,
+          "p50_ms": 4.473875,
+          "p90_ms": 4.714542,
+          "p99_ms": 4.714542,
+          "p99_9_ms": 4.714542,
+          "max_ms": 4.714542
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.5659166666666666,
+          "p50_ms": 1.581625,
+          "p90_ms": 1.62,
+          "p99_ms": 1.62,
+          "p99_9_ms": 1.62,
+          "max_ms": 1.62
+        }
+      }
+    },
+    {
+      "name": "common-literal-02",
+      "group": "common-literal",
+      "pattern": "copy_from_user",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 1308,
+          "lines": 4058
+        },
+        "trawl": {
+          "files": 1308,
+          "lines": 4058
+        },
+        "zoekt": {
+          "files": 1308,
+          "lines": 4058
+        },
+        "zoekt-limited": {
+          "files": 787,
+          "lines": 2560
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49464.76575
+        ],
+        "trawl": [
+          1.474417,
+          1.396042,
+          1.522583
+        ],
+        "zoekt": [
+          2.014709,
+          1.784333,
+          1.998958
+        ],
+        "zoekt-limited": [
+          1.821584,
+          1.86325,
+          1.743625
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49464.76575,
+          "p50_ms": 49464.76575,
+          "p90_ms": 49464.76575,
+          "p99_ms": 49464.76575,
+          "p99_9_ms": 49464.76575,
+          "max_ms": 49464.76575
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 1.4643473333333334,
+          "p50_ms": 1.474417,
+          "p90_ms": 1.522583,
+          "p99_ms": 1.522583,
+          "p99_9_ms": 1.522583,
+          "max_ms": 1.522583
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1.9326666666666668,
+          "p50_ms": 1.998958,
+          "p90_ms": 2.014709,
+          "p99_ms": 2.014709,
+          "p99_9_ms": 2.014709,
+          "max_ms": 2.014709
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.8094863333333333,
+          "p50_ms": 1.821584,
+          "p90_ms": 1.86325,
+          "p99_ms": 1.86325,
+          "p99_9_ms": 1.86325,
+          "max_ms": 1.86325
+        }
+      }
+    },
+    {
+      "name": "common-literal-03",
+      "group": "common-literal",
+      "pattern": "EPROBE_DEFER",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 1092,
+          "lines": 1932
+        },
+        "trawl": {
+          "files": 1092,
+          "lines": 1932
+        },
+        "zoekt": {
+          "files": 1092,
+          "lines": 1932
+        },
+        "zoekt-limited": {
+          "files": 957,
+          "lines": 1702
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49392.871
+        ],
+        "trawl": [
+          1.551458,
+          1.705791,
+          1.617166
+        ],
+        "zoekt": [
+          1.455625,
+          1.291,
+          1.22975
+        ],
+        "zoekt-limited": [
+          1.415084,
+          1.7685,
+          1.442583
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49392.871,
+          "p50_ms": 49392.871,
+          "p90_ms": 49392.871,
+          "p99_ms": 49392.871,
+          "p99_9_ms": 49392.871,
+          "max_ms": 49392.871
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 1.624805,
+          "p50_ms": 1.617166,
+          "p90_ms": 1.705791,
+          "p99_ms": 1.705791,
+          "p99_9_ms": 1.705791,
+          "max_ms": 1.705791
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1.3254583333333334,
+          "p50_ms": 1.291,
+          "p90_ms": 1.455625,
+          "p99_ms": 1.455625,
+          "p99_9_ms": 1.455625,
+          "max_ms": 1.455625
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.5420556666666665,
+          "p50_ms": 1.442583,
+          "p90_ms": 1.7685,
+          "p99_ms": 1.7685,
+          "p99_9_ms": 1.7685,
+          "max_ms": 1.7685
+        }
+      }
+    },
+    {
+      "name": "common-literal-04",
+      "group": "common-literal",
+      "pattern": "container_of(",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 9441,
+          "lines": 25414
+        },
+        "trawl": {
+          "files": 9441,
+          "lines": 25414
+        },
+        "zoekt": {
+          "files": 9441,
+          "lines": 25414
+        },
+        "zoekt-limited": {
+          "files": 1415,
+          "lines": 3915
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49517.171208
+        ],
+        "trawl": [
+          4.460584,
+          4.824166,
+          4.051709
+        ],
+        "zoekt": [
+          7.667667,
+          7.493209,
+          7.010709
+        ],
+        "zoekt-limited": [
+          4.140083,
+          4.104125,
+          4.373167
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49517.171208,
+          "p50_ms": 49517.171208,
+          "p90_ms": 49517.171208,
+          "p99_ms": 49517.171208,
+          "p99_9_ms": 49517.171208,
+          "max_ms": 49517.171208
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 4.445486333333333,
+          "p50_ms": 4.460584,
+          "p90_ms": 4.824166,
+          "p99_ms": 4.824166,
+          "p99_9_ms": 4.824166,
+          "max_ms": 4.824166
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 7.390528333333333,
+          "p50_ms": 7.493209,
+          "p90_ms": 7.667667,
+          "p99_ms": 7.667667,
+          "p99_9_ms": 7.667667,
+          "max_ms": 7.667667
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 4.205791666666666,
+          "p50_ms": 4.140083,
+          "p90_ms": 4.373167,
+          "p99_ms": 4.373167,
+          "p99_9_ms": 4.373167,
+          "max_ms": 4.373167
+        }
+      }
+    },
+    {
+      "name": "common-literal-05",
+      "group": "common-literal",
+      "pattern": "GFP_ATOMIC",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 2229,
+          "lines": 5511
+        },
+        "trawl": {
+          "files": 2229,
+          "lines": 5511
+        },
+        "zoekt": {
+          "files": 2229,
+          "lines": 5511
+        },
+        "zoekt-limited": {
+          "files": 1105,
+          "lines": 2417
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50539.397958
+        ],
+        "trawl": [
+          1.466584,
+          1.686333,
+          1.46625
+        ],
+        "zoekt": [
+          2.577417,
+          2.533709,
+          2.512792
+        ],
+        "zoekt-limited": [
+          1.600667,
+          1.582959,
+          1.649583
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50539.397958,
+          "p50_ms": 50539.397958,
+          "p90_ms": 50539.397958,
+          "p99_ms": 50539.397958,
+          "p99_9_ms": 50539.397958,
+          "max_ms": 50539.397958
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 1.5397223333333334,
+          "p50_ms": 1.466584,
+          "p90_ms": 1.686333,
+          "p99_ms": 1.686333,
+          "p99_9_ms": 1.686333,
+          "max_ms": 1.686333
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 2.541306,
+          "p50_ms": 2.533709,
+          "p90_ms": 2.577417,
+          "p99_ms": 2.577417,
+          "p99_9_ms": 2.577417,
+          "max_ms": 2.577417
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.6110696666666666,
+          "p50_ms": 1.600667,
+          "p90_ms": 1.649583,
+          "p99_ms": 1.649583,
+          "p99_9_ms": 1.649583,
+          "max_ms": 1.649583
+        }
+      }
+    },
+    {
+      "name": "common-literal-06",
+      "group": "common-literal",
+      "pattern": "WARN_ON_ONCE(",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 2616,
+          "lines": 8861
+        },
+        "trawl": {
+          "files": 2616,
+          "lines": 8861
+        },
+        "zoekt": {
+          "files": 2616,
+          "lines": 8861
+        },
+        "zoekt-limited": {
+          "files": 936,
+          "lines": 2674
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49051.296959
+        ],
+        "trawl": [
+          2.352833,
+          2.656167,
+          3.0355
+        ],
+        "zoekt": [
+          4.241083,
+          4.684459,
+          5.934875
+        ],
+        "zoekt-limited": [
+          1.724708,
+          1.75125,
+          1.744208
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49051.296959,
+          "p50_ms": 49051.296959,
+          "p90_ms": 49051.296959,
+          "p99_ms": 49051.296959,
+          "p99_9_ms": 49051.296959,
+          "max_ms": 49051.296959
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.6814999999999998,
+          "p50_ms": 2.656167,
+          "p90_ms": 3.0355,
+          "p99_ms": 3.0355,
+          "p99_9_ms": 3.0355,
+          "max_ms": 3.0355
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 4.953472333333333,
+          "p50_ms": 4.684459,
+          "p90_ms": 5.934875,
+          "p99_ms": 5.934875,
+          "p99_9_ms": 5.934875,
+          "max_ms": 5.934875
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.7400553333333333,
+          "p50_ms": 1.744208,
+          "p90_ms": 1.75125,
+          "p99_ms": 1.75125,
+          "p99_9_ms": 1.75125,
+          "max_ms": 1.75125
+        }
+      }
+    },
+    {
+      "name": "common-literal-07",
+      "group": "common-literal",
+      "pattern": "list_for_each_entry_safe",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 2300,
+          "lines": 5652
+        },
+        "trawl": {
+          "files": 2300,
+          "lines": 5652
+        },
+        "zoekt": {
+          "files": 2300,
+          "lines": 5652
+        },
+        "zoekt-limited": {
+          "files": 1163,
+          "lines": 2679
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49306.205708
+        ],
+        "trawl": [
+          2.110041,
+          2.196167,
+          2.002292
+        ],
+        "zoekt": [
+          3.591458,
+          2.867708,
+          3.925375
+        ],
+        "zoekt-limited": [
+          1.805958,
+          2.265375,
+          1.581542
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49306.205708,
+          "p50_ms": 49306.205708,
+          "p90_ms": 49306.205708,
+          "p99_ms": 49306.205708,
+          "p99_9_ms": 49306.205708,
+          "max_ms": 49306.205708
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.1028333333333333,
+          "p50_ms": 2.110041,
+          "p90_ms": 2.196167,
+          "p99_ms": 2.196167,
+          "p99_9_ms": 2.196167,
+          "max_ms": 2.196167
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 3.461513666666667,
+          "p50_ms": 3.591458,
+          "p90_ms": 3.925375,
+          "p99_ms": 3.925375,
+          "p99_9_ms": 3.925375,
+          "max_ms": 3.925375
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.8842916666666667,
+          "p50_ms": 1.805958,
+          "p90_ms": 2.265375,
+          "p99_ms": 2.265375,
+          "p99_9_ms": 2.265375,
+          "max_ms": 2.265375
+        }
+      }
+    },
+    {
+      "name": "common-literal-08",
+      "group": "common-literal",
+      "pattern": "MODULE_LICENSE(\"GPL\")",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 8703,
+          "lines": 8711
+        },
+        "trawl": {
+          "files": 8703,
+          "lines": 8711
+        },
+        "zoekt": {
+          "files": 8703,
+          "lines": 8711
+        },
+        "zoekt-limited": {
+          "files": 2519,
+          "lines": 2522
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49406.218625
+        ],
+        "trawl": [
+          2.1535,
+          1.932833,
+          2.039542
+        ],
+        "zoekt": [
+          4.090209,
+          3.370125,
+          3.984417
+        ],
+        "zoekt-limited": [
+          1.5555,
+          1.763917,
+          1.523833
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49406.218625,
+          "p50_ms": 49406.218625,
+          "p90_ms": 49406.218625,
+          "p99_ms": 49406.218625,
+          "p99_9_ms": 49406.218625,
+          "max_ms": 49406.218625
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.041958333333333,
+          "p50_ms": 2.039542,
+          "p90_ms": 2.1535,
+          "p99_ms": 2.1535,
+          "p99_9_ms": 2.1535,
+          "max_ms": 2.1535
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 3.814917,
+          "p50_ms": 3.984417,
+          "p90_ms": 4.090209,
+          "p99_ms": 4.090209,
+          "p99_9_ms": 4.090209,
+          "max_ms": 4.090209
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.6144166666666668,
+          "p50_ms": 1.5555,
+          "p90_ms": 1.763917,
+          "p99_ms": 1.763917,
+          "p99_9_ms": 1.763917,
+          "max_ms": 1.763917
+        }
+      }
+    },
+    {
+      "name": "common-literal-09",
+      "group": "common-literal",
+      "pattern": "mutex_unlock(\u0026",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 6673,
+          "lines": 34271
+        },
+        "trawl": {
+          "files": 6673,
+          "lines": 34271
+        },
+        "zoekt": {
+          "files": 6673,
+          "lines": 34271
+        },
+        "zoekt-limited": {
+          "files": 1515,
+          "lines": 7110
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49650.567333
+        ],
+        "trawl": [
+          2.714125,
+          2.682333,
+          2.951083
+        ],
+        "zoekt": [
+          5.26525,
+          5.408791,
+          7.007208
+        ],
+        "zoekt-limited": [
+          2.217333,
+          2.36475,
+          1.886958
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49650.567333,
+          "p50_ms": 49650.567333,
+          "p90_ms": 49650.567333,
+          "p99_ms": 49650.567333,
+          "p99_9_ms": 49650.567333,
+          "max_ms": 49650.567333
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.7825136666666666,
+          "p50_ms": 2.714125,
+          "p90_ms": 2.951083,
+          "p99_ms": 2.951083,
+          "p99_9_ms": 2.951083,
+          "max_ms": 2.951083
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 5.893749666666667,
+          "p50_ms": 5.408791,
+          "p90_ms": 7.007208,
+          "p99_ms": 7.007208,
+          "p99_9_ms": 7.007208,
+          "max_ms": 7.007208
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 2.156347,
+          "p50_ms": 2.217333,
+          "p90_ms": 2.36475,
+          "p99_ms": 2.36475,
+          "p99_9_ms": 2.36475,
+          "max_ms": 2.36475
+        }
+      }
+    },
+    {
+      "name": "common-literal-10",
+      "group": "common-literal",
+      "pattern": "dma_map_single",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 669,
+          "lines": 1471
+        },
+        "trawl": {
+          "files": 669,
+          "lines": 1471
+        },
+        "zoekt": {
+          "files": 669,
+          "lines": 1471
+        },
+        "zoekt-limited": {
+          "files": 519,
+          "lines": 1175
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50734.410959
+        ],
+        "trawl": [
+          1.301125,
+          1.612,
+          1.428083
+        ],
+        "zoekt": [
+          2.312542,
+          2.337375,
+          2.171792
+        ],
+        "zoekt-limited": [
+          1.926583,
+          1.896209,
+          1.986208
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50734.410959,
+          "p50_ms": 50734.410959,
+          "p90_ms": 50734.410959,
+          "p99_ms": 50734.410959,
+          "p99_9_ms": 50734.410959,
+          "max_ms": 50734.410959
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 1.4470693333333333,
+          "p50_ms": 1.428083,
+          "p90_ms": 1.612,
+          "p99_ms": 1.612,
+          "p99_9_ms": 1.612,
+          "max_ms": 1.612
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 2.2739030000000002,
+          "p50_ms": 2.312542,
+          "p90_ms": 2.337375,
+          "p99_ms": 2.337375,
+          "p99_9_ms": 2.337375,
+          "max_ms": 2.337375
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.9363333333333335,
+          "p50_ms": 1.926583,
+          "p90_ms": 1.986208,
+          "p99_ms": 1.986208,
+          "p99_9_ms": 1.986208,
+          "max_ms": 1.986208
+        }
+      }
+    },
+    {
+      "name": "very-common-literal-01",
+      "group": "very-common-literal",
+      "pattern": "return",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 1132827,
+          "lines": 20242994
+        },
+        "trawl": {
+          "files": 1132827,
+          "lines": 20242994
+        },
+        "zoekt": {
+          "files": 1132827,
+          "lines": 20242994
+        },
+        "zoekt-limited": {
+          "files": 5292,
+          "lines": 109786
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50375.735542
+        ],
+        "trawl": [
+          197.577958,
+          205.173,
+          217.050041
+        ],
+        "zoekt": [
+          1277.067208,
+          1287.313083,
+          1301.180041
+        ],
+        "zoekt-limited": [
+          10.21875,
+          8.030375,
+          8.898292
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50375.735542,
+          "p50_ms": 50375.735542,
+          "p90_ms": 50375.735542,
+          "p99_ms": 50375.735542,
+          "p99_9_ms": 50375.735542,
+          "max_ms": 50375.735542
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 206.600333,
+          "p50_ms": 205.173,
+          "p90_ms": 217.050041,
+          "p99_ms": 217.050041,
+          "p99_9_ms": 217.050041,
+          "max_ms": 217.050041
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1288.5201106666666,
+          "p50_ms": 1287.313083,
+          "p90_ms": 1301.180041,
+          "p99_ms": 1301.180041,
+          "p99_9_ms": 1301.180041,
+          "max_ms": 1301.180041
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 9.049139,
+          "p50_ms": 8.898292,
+          "p90_ms": 10.21875,
+          "p99_ms": 10.21875,
+          "p99_9_ms": 10.21875,
+          "max_ms": 10.21875
+        }
+      }
+    },
+    {
+      "name": "very-common-literal-02",
+      "group": "very-common-literal",
+      "pattern": "struct",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 615517,
+          "lines": 7198333
+        },
+        "trawl": {
+          "files": 615517,
+          "lines": 7198333
+        },
+        "zoekt": {
+          "files": 615517,
+          "lines": 7198333
+        },
+        "zoekt-limited": {
+          "files": 11780,
+          "lines": 90173
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49963.074708
+        ],
+        "trawl": [
+          88.123625,
+          92.664,
+          99.653833
+        ],
+        "zoekt": [
+          498.106541,
+          476.185667,
+          473.939458
+        ],
+        "zoekt-limited": [
+          10.765958,
+          8.749917,
+          9.890458
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49963.074708,
+          "p50_ms": 49963.074708,
+          "p90_ms": 49963.074708,
+          "p99_ms": 49963.074708,
+          "p99_9_ms": 49963.074708,
+          "max_ms": 49963.074708
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 93.480486,
+          "p50_ms": 92.664,
+          "p90_ms": 99.653833,
+          "p99_ms": 99.653833,
+          "p99_9_ms": 99.653833,
+          "max_ms": 99.653833
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 482.74388866666663,
+          "p50_ms": 476.185667,
+          "p90_ms": 498.106541,
+          "p99_ms": 498.106541,
+          "p99_9_ms": 498.106541,
+          "max_ms": 498.106541
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 9.802111,
+          "p50_ms": 9.890458,
+          "p90_ms": 10.765958,
+          "p99_ms": 10.765958,
+          "p99_9_ms": 10.765958,
+          "max_ms": 10.765958
+        }
+      }
+    },
+    {
+      "name": "very-common-literal-03",
+      "group": "very-common-literal",
+      "pattern": "include",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 851966,
+          "lines": 5742638
+        },
+        "trawl": {
+          "files": 851966,
+          "lines": 5742638
+        },
+        "zoekt": {
+          "files": 851966,
+          "lines": 5742638
+        },
+        "zoekt-limited": {
+          "files": 13420,
+          "lines": 70217
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50329.311917
+        ],
+        "trawl": [
+          75.109291,
+          75.802459,
+          74.7055
+        ],
+        "zoekt": [
+          452.740375,
+          428.836,
+          445.469958
+        ],
+        "zoekt-limited": [
+          5.727,
+          5.9775,
+          6.389417
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50329.311917,
+          "p50_ms": 50329.311917,
+          "p90_ms": 50329.311917,
+          "p99_ms": 50329.311917,
+          "p99_9_ms": 50329.311917,
+          "max_ms": 50329.311917
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 75.20575000000001,
+          "p50_ms": 75.109291,
+          "p90_ms": 75.802459,
+          "p99_ms": 75.802459,
+          "p99_9_ms": 75.802459,
+          "max_ms": 75.802459
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 442.34877766666665,
+          "p50_ms": 445.469958,
+          "p90_ms": 452.740375,
+          "p99_ms": 452.740375,
+          "p99_9_ms": 452.740375,
+          "max_ms": 452.740375
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 6.031305666666667,
+          "p50_ms": 5.9775,
+          "p90_ms": 6.389417,
+          "p99_ms": 6.389417,
+          "p99_9_ms": 6.389417,
+          "max_ms": 6.389417
+        }
+      }
+    },
+    {
+      "name": "very-common-literal-04",
+      "group": "very-common-literal",
+      "pattern": "static",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 627313,
+          "lines": 7034453
+        },
+        "trawl": {
+          "files": 627313,
+          "lines": 7034453
+        },
+        "zoekt": {
+          "files": 627313,
+          "lines": 7034453
+        },
+        "zoekt-limited": {
+          "files": 9801,
+          "lines": 72057
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50006.593334
+        ],
+        "trawl": [
+          113.775542,
+          119.998917,
+          132.76675
+        ],
+        "zoekt": [
+          484.451291,
+          476.031625,
+          450.510584
+        ],
+        "zoekt-limited": [
+          5.271708,
+          5.372417,
+          5.303833
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50006.593334,
+          "p50_ms": 50006.593334,
+          "p90_ms": 50006.593334,
+          "p99_ms": 50006.593334,
+          "p99_9_ms": 50006.593334,
+          "max_ms": 50006.593334
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 122.180403,
+          "p50_ms": 119.998917,
+          "p90_ms": 132.76675,
+          "p99_ms": 132.76675,
+          "p99_9_ms": 132.76675,
+          "max_ms": 132.76675
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 470.33116666666666,
+          "p50_ms": 476.031625,
+          "p90_ms": 484.451291,
+          "p99_ms": 484.451291,
+          "p99_9_ms": 484.451291,
+          "max_ms": 484.451291
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 5.315986,
+          "p50_ms": 5.303833,
+          "p90_ms": 5.372417,
+          "p99_ms": 5.372417,
+          "p99_9_ms": 5.372417,
+          "max_ms": 5.372417
+        }
+      }
+    },
+    {
+      "name": "very-common-literal-05",
+      "group": "very-common-literal",
+      "pattern": "unsigned",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 145150,
+          "lines": 1566388
+        },
+        "trawl": {
+          "files": 145150,
+          "lines": 1566388
+        },
+        "zoekt": {
+          "files": 145150,
+          "lines": 1566388
+        },
+        "zoekt-limited": {
+          "files": 8549,
+          "lines": 53477
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49611.030083
+        ],
+        "trawl": [
+          29.985167,
+          32.218875,
+          34.947292
+        ],
+        "zoekt": [
+          106.757291,
+          107.624167,
+          110.700875
+        ],
+        "zoekt-limited": [
+          7.605917,
+          5.531791,
+          5.700959
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49611.030083,
+          "p50_ms": 49611.030083,
+          "p90_ms": 49611.030083,
+          "p99_ms": 49611.030083,
+          "p99_9_ms": 49611.030083,
+          "max_ms": 49611.030083
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 32.383778,
+          "p50_ms": 32.218875,
+          "p90_ms": 34.947292,
+          "p99_ms": 34.947292,
+          "p99_9_ms": 34.947292,
+          "max_ms": 34.947292
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 108.36077766666666,
+          "p50_ms": 107.624167,
+          "p90_ms": 110.700875,
+          "p99_ms": 110.700875,
+          "p99_9_ms": 110.700875,
+          "max_ms": 110.700875
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 6.279555666666667,
+          "p50_ms": 5.700959,
+          "p90_ms": 7.605917,
+          "p99_ms": 7.605917,
+          "p99_9_ms": 7.605917,
+          "max_ms": 7.605917
+        }
+      }
+    },
+    {
+      "name": "very-common-literal-06",
+      "group": "very-common-literal",
+      "pattern": "define",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 658884,
+          "lines": 10070510
+        },
+        "trawl": {
+          "files": 658884,
+          "lines": 10070510
+        },
+        "zoekt": {
+          "files": 658884,
+          "lines": 10070510
+        },
+        "zoekt-limited": {
+          "files": 12984,
+          "lines": 80394
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49588.19725
+        ],
+        "trawl": [
+          88.083666,
+          97.115458,
+          103.579375
+        ],
+        "zoekt": [
+          592.083708,
+          577.827834,
+          584.109667
+        ],
+        "zoekt-limited": [
+          5.900375,
+          6.771042,
+          5.541042
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49588.19725,
+          "p50_ms": 49588.19725,
+          "p90_ms": 49588.19725,
+          "p99_ms": 49588.19725,
+          "p99_9_ms": 49588.19725,
+          "max_ms": 49588.19725
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 96.25949966666667,
+          "p50_ms": 97.115458,
+          "p90_ms": 103.579375,
+          "p99_ms": 103.579375,
+          "p99_9_ms": 103.579375,
+          "max_ms": 103.579375
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 584.6737363333333,
+          "p50_ms": 584.109667,
+          "p90_ms": 592.083708,
+          "p99_ms": 592.083708,
+          "p99_9_ms": 592.083708,
+          "max_ms": 592.083708
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 6.070819666666666,
+          "p50_ms": 5.900375,
+          "p90_ms": 6.771042,
+          "p99_ms": 6.771042,
+          "p99_9_ms": 6.771042,
+          "max_ms": 6.771042
+        }
+      }
+    },
+    {
+      "name": "very-common-literal-07",
+      "group": "very-common-literal",
+      "pattern": "NULL",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 118450,
+          "lines": 1843990
+        },
+        "trawl": {
+          "files": 118450,
+          "lines": 1843990
+        },
+        "zoekt": {
+          "files": 118450,
+          "lines": 1843990
+        },
+        "zoekt-limited": {
+          "files": 9251,
+          "lines": 54446
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49631.722875
+        ],
+        "trawl": [
+          70.275958,
+          74.294375,
+          76.421959
+        ],
+        "zoekt": [
+          377.081958,
+          349.906125,
+          344.314166
+        ],
+        "zoekt-limited": [
+          6.165583,
+          6.351042,
+          5.074166
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49631.722875,
+          "p50_ms": 49631.722875,
+          "p90_ms": 49631.722875,
+          "p99_ms": 49631.722875,
+          "p99_9_ms": 49631.722875,
+          "max_ms": 49631.722875
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 73.66409733333333,
+          "p50_ms": 74.294375,
+          "p90_ms": 76.421959,
+          "p99_ms": 76.421959,
+          "p99_9_ms": 76.421959,
+          "max_ms": 76.421959
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 357.1007496666667,
+          "p50_ms": 349.906125,
+          "p90_ms": 377.081958,
+          "p99_ms": 377.081958,
+          "p99_9_ms": 377.081958,
+          "max_ms": 377.081958
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 5.8635969999999995,
+          "p50_ms": 6.165583,
+          "p90_ms": 6.351042,
+          "p99_ms": 6.351042,
+          "p99_9_ms": 6.351042,
+          "max_ms": 6.351042
+        }
+      }
+    },
+    {
+      "name": "very-common-literal-08",
+      "group": "very-common-literal",
+      "pattern": "if (",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 681686,
+          "lines": 13240340
+        },
+        "trawl": {
+          "files": 681686,
+          "lines": 13240340
+        },
+        "zoekt": {
+          "files": 681686,
+          "lines": 13240340
+        },
+        "zoekt-limited": {
+          "files": 5940,
+          "lines": 86506
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50432.749917
+        ],
+        "trawl": [
+          106.069833,
+          111.199417,
+          114.825833
+        ],
+        "zoekt": [
+          811.702208,
+          782.131042,
+          911.742167
+        ],
+        "zoekt-limited": [
+          4.581,
+          6.484,
+          4.674917
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50432.749917,
+          "p50_ms": 50432.749917,
+          "p90_ms": 50432.749917,
+          "p99_ms": 50432.749917,
+          "p99_9_ms": 50432.749917,
+          "max_ms": 50432.749917
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 110.69836099999999,
+          "p50_ms": 111.199417,
+          "p90_ms": 114.825833,
+          "p99_ms": 114.825833,
+          "p99_9_ms": 114.825833,
+          "max_ms": 114.825833
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 835.1918056666667,
+          "p50_ms": 811.702208,
+          "p90_ms": 911.742167,
+          "p99_ms": 911.742167,
+          "p99_9_ms": 911.742167,
+          "max_ms": 911.742167
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 5.246639,
+          "p50_ms": 4.674917,
+          "p90_ms": 6.484,
+          "p99_ms": 6.484,
+          "p99_9_ms": 6.484,
+          "max_ms": 6.484
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-01",
+      "group": "regex-with-literal",
+      "pattern": "static int [a-z0-9_]+_probe\\(",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 9627,
+          "lines": 10818
+        },
+        "trawl": {
+          "files": 9627,
+          "lines": 10818
+        },
+        "zoekt": {
+          "files": 9627,
+          "lines": 10818
+        },
+        "zoekt-limited": {
+          "files": 2411,
+          "lines": 2793
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49856.599709
+        ],
+        "trawl": [
+          3.978709,
+          4.040042,
+          4.8865
+        ],
+        "zoekt": [
+          47.264167,
+          49.997875,
+          66.614042
+        ],
+        "zoekt-limited": [
+          15.095833,
+          15.283834,
+          18.719542
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49856.599709,
+          "p50_ms": 49856.599709,
+          "p90_ms": 49856.599709,
+          "p99_ms": 49856.599709,
+          "p99_9_ms": 49856.599709,
+          "max_ms": 49856.599709
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 4.301750333333334,
+          "p50_ms": 4.040042,
+          "p90_ms": 4.8865,
+          "p99_ms": 4.8865,
+          "p99_9_ms": 4.8865,
+          "max_ms": 4.8865
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 54.62536133333333,
+          "p50_ms": 49.997875,
+          "p90_ms": 66.614042,
+          "p99_ms": 66.614042,
+          "p99_9_ms": 66.614042,
+          "max_ms": 66.614042
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 16.366403000000002,
+          "p50_ms": 15.283834,
+          "p90_ms": 18.719542,
+          "p99_ms": 18.719542,
+          "p99_9_ms": 18.719542,
+          "max_ms": 18.719542
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-02",
+      "group": "regex-with-literal",
+      "pattern": "kmalloc\\([^,]+, GFP_ATOMIC\\)",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 130,
+          "lines": 173
+        },
+        "trawl": {
+          "files": 130,
+          "lines": 173
+        },
+        "zoekt": {
+          "files": 131,
+          "lines": 179
+        },
+        "zoekt-limited": {
+          "files": 131,
+          "lines": 179
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49407.164708
+        ],
+        "trawl": [
+          1.227792,
+          1.219125,
+          1.198791
+        ],
+        "zoekt": [
+          2.324375,
+          2.465625,
+          2.205542
+        ],
+        "zoekt-limited": [
+          2.90775,
+          2.754041,
+          3.423958
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49407.164708,
+          "p50_ms": 49407.164708,
+          "p90_ms": 49407.164708,
+          "p99_ms": 49407.164708,
+          "p99_9_ms": 49407.164708,
+          "max_ms": 49407.164708
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 1.215236,
+          "p50_ms": 1.219125,
+          "p90_ms": 1.227792,
+          "p99_ms": 1.227792,
+          "p99_9_ms": 1.227792,
+          "max_ms": 1.227792
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 2.3318473333333336,
+          "p50_ms": 2.324375,
+          "p90_ms": 2.465625,
+          "p99_ms": 2.465625,
+          "p99_9_ms": 2.465625,
+          "max_ms": 2.465625
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 3.028583,
+          "p50_ms": 2.90775,
+          "p90_ms": 3.423958,
+          "p99_ms": 3.423958,
+          "p99_9_ms": 3.423958,
+          "max_ms": 3.423958
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-03",
+      "group": "regex-with-literal",
+      "pattern": "EXPORT_SYMBOL_GPL\\(tcp_[a-z_]+\\);",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 8,
+          "lines": 27
+        },
+        "trawl": {
+          "files": 8,
+          "lines": 27
+        },
+        "zoekt": {
+          "files": 8,
+          "lines": 27
+        },
+        "zoekt-limited": {
+          "files": 8,
+          "lines": 27
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49663.149417
+        ],
+        "trawl": [
+          0.634917,
+          0.762084,
+          0.494833
+        ],
+        "zoekt": [
+          0.769334,
+          0.809792,
+          0.733792
+        ],
+        "zoekt-limited": [
+          1.183625,
+          1.045916,
+          0.972125
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49663.149417,
+          "p50_ms": 49663.149417,
+          "p90_ms": 49663.149417,
+          "p99_ms": 49663.149417,
+          "p99_9_ms": 49663.149417,
+          "max_ms": 49663.149417
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.6306113333333333,
+          "p50_ms": 0.634917,
+          "p90_ms": 0.762084,
+          "p99_ms": 0.762084,
+          "p99_9_ms": 0.762084,
+          "max_ms": 0.762084
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 0.7709726666666666,
+          "p50_ms": 0.769334,
+          "p90_ms": 0.809792,
+          "p99_ms": 0.809792,
+          "p99_9_ms": 0.809792,
+          "max_ms": 0.809792
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.067222,
+          "p50_ms": 1.045916,
+          "p90_ms": 1.183625,
+          "p99_ms": 1.183625,
+          "p99_9_ms": 1.183625,
+          "max_ms": 1.183625
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-04",
+      "group": "regex-with-literal",
+      "pattern": "#define [A-Z0-9_]+_MAX[ \\t]+[0-9]+",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 3889,
+          "lines": 7031
+        },
+        "trawl": {
+          "files": 3889,
+          "lines": 7031
+        },
+        "zoekt": {
+          "files": 3889,
+          "lines": 7031
+        },
+        "zoekt-limited": {
+          "files": 2799,
+          "lines": 5030
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49385.234375
+        ],
+        "trawl": [
+          11.963916,
+          12.205583,
+          14.838125
+        ],
+        "zoekt": [
+          1441.341958,
+          1351.468334,
+          1476.8235
+        ],
+        "zoekt-limited": [
+          1333.387458,
+          1383.860458,
+          1343.987834
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49385.234375,
+          "p50_ms": 49385.234375,
+          "p90_ms": 49385.234375,
+          "p99_ms": 49385.234375,
+          "p99_9_ms": 49385.234375,
+          "max_ms": 49385.234375
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 13.002541333333333,
+          "p50_ms": 12.205583,
+          "p90_ms": 14.838125,
+          "p99_ms": 14.838125,
+          "p99_9_ms": 14.838125,
+          "max_ms": 14.838125
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1423.2112639999998,
+          "p50_ms": 1441.341958,
+          "p90_ms": 1476.8235,
+          "p99_ms": 1476.8235,
+          "p99_9_ms": 1476.8235,
+          "max_ms": 1476.8235
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1353.74525,
+          "p50_ms": 1343.987834,
+          "p90_ms": 1383.860458,
+          "p99_ms": 1383.860458,
+          "p99_9_ms": 1383.860458,
+          "max_ms": 1383.860458
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-05",
+      "group": "regex-with-literal",
+      "pattern": "memcpy\\(.*sizeof\\(",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 9813,
+          "lines": 26608
+        },
+        "trawl": {
+          "files": 9813,
+          "lines": 26608
+        },
+        "zoekt": {
+          "files": 9813,
+          "lines": 26608
+        },
+        "zoekt-limited": {
+          "files": 6395,
+          "lines": 17768
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49304.173125
+        ],
+        "trawl": [
+          6.852208,
+          6.717292,
+          7.666709
+        ],
+        "zoekt": [
+          29.600167,
+          30.606708,
+          28.730917
+        ],
+        "zoekt-limited": [
+          20.095917,
+          21.624875,
+          20.110875
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49304.173125,
+          "p50_ms": 49304.173125,
+          "p90_ms": 49304.173125,
+          "p99_ms": 49304.173125,
+          "p99_9_ms": 49304.173125,
+          "max_ms": 49304.173125
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 7.078736333333333,
+          "p50_ms": 6.852208,
+          "p90_ms": 7.666709,
+          "p99_ms": 7.666709,
+          "p99_9_ms": 7.666709,
+          "max_ms": 7.666709
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 29.64593066666667,
+          "p50_ms": 29.600167,
+          "p90_ms": 30.606708,
+          "p99_ms": 30.606708,
+          "p99_9_ms": 30.606708,
+          "max_ms": 30.606708
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 20.610555666666666,
+          "p50_ms": 20.110875,
+          "p90_ms": 21.624875,
+          "p99_ms": 21.624875,
+          "p99_9_ms": 21.624875,
+          "max_ms": 21.624875
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-06",
+      "group": "regex-with-literal",
+      "pattern": "struct [a-z_]+_ops [a-z_]+ = \\{",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 5096,
+          "lines": 8054
+        },
+        "trawl": {
+          "files": 5096,
+          "lines": 8054
+        },
+        "zoekt": {
+          "files": 5096,
+          "lines": 8054
+        },
+        "zoekt-limited": {
+          "files": 1908,
+          "lines": 2903
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50265.65975
+        ],
+        "trawl": [
+          9.855791,
+          9.921292,
+          10.296792
+        ],
+        "zoekt": [
+          109.726542,
+          108.398667,
+          111.740875
+        ],
+        "zoekt-limited": [
+          58.034292,
+          55.040334,
+          54.952208
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50265.65975,
+          "p50_ms": 50265.65975,
+          "p90_ms": 50265.65975,
+          "p99_ms": 50265.65975,
+          "p99_9_ms": 50265.65975,
+          "max_ms": 50265.65975
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 10.024625,
+          "p50_ms": 9.921292,
+          "p90_ms": 10.296792,
+          "p99_ms": 10.296792,
+          "p99_9_ms": 10.296792,
+          "max_ms": 10.296792
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 109.95536133333333,
+          "p50_ms": 109.726542,
+          "p90_ms": 111.740875,
+          "p99_ms": 111.740875,
+          "p99_9_ms": 111.740875,
+          "max_ms": 111.740875
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 56.00894466666667,
+          "p50_ms": 55.040334,
+          "p90_ms": 58.034292,
+          "p99_ms": 58.034292,
+          "p99_9_ms": 58.034292,
+          "max_ms": 58.034292
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-07",
+      "group": "regex-with-literal",
+      "pattern": "^static inline .*rcu.*\\(",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 106,
+          "lines": 380
+        },
+        "trawl": {
+          "files": 106,
+          "lines": 380
+        },
+        "zoekt": {
+          "files": 106,
+          "lines": 380
+        },
+        "zoekt-limited": {
+          "files": 106,
+          "lines": 380
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49218.176709
+        ],
+        "trawl": [
+          2.4255,
+          2.281458,
+          2.332125
+        ],
+        "zoekt": [
+          302.552167,
+          306.940292,
+          301.825209
+        ],
+        "zoekt-limited": [
+          338.567166,
+          307.330041,
+          310.723708
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49218.176709,
+          "p50_ms": 49218.176709,
+          "p90_ms": 49218.176709,
+          "p99_ms": 49218.176709,
+          "p99_9_ms": 49218.176709,
+          "max_ms": 49218.176709
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.346361,
+          "p50_ms": 2.332125,
+          "p90_ms": 2.4255,
+          "p99_ms": 2.4255,
+          "p99_9_ms": 2.4255,
+          "max_ms": 2.4255
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 303.772556,
+          "p50_ms": 302.552167,
+          "p90_ms": 306.940292,
+          "p99_ms": 306.940292,
+          "p99_9_ms": 306.940292,
+          "max_ms": 306.940292
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 318.8736383333333,
+          "p50_ms": 310.723708,
+          "p90_ms": 338.567166,
+          "p99_ms": 338.567166,
+          "p99_9_ms": 338.567166,
+          "max_ms": 338.567166
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-08",
+      "group": "regex-with-literal",
+      "pattern": "goto err[a-z_]*;",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 10763,
+          "lines": 92838
+        },
+        "trawl": {
+          "files": 10763,
+          "lines": 92838
+        },
+        "zoekt": {
+          "files": 10763,
+          "lines": 92838
+        },
+        "zoekt-limited": {
+          "files": 1445,
+          "lines": 11950
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49255.840833
+        ],
+        "trawl": [
+          6.32675,
+          6.301167,
+          6.197292
+        ],
+        "zoekt": [
+          28.075125,
+          23.0895,
+          31.087666
+        ],
+        "zoekt-limited": [
+          4.431667,
+          4.04925,
+          3.609208
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49255.840833,
+          "p50_ms": 49255.840833,
+          "p90_ms": 49255.840833,
+          "p99_ms": 49255.840833,
+          "p99_9_ms": 49255.840833,
+          "max_ms": 49255.840833
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 6.275069666666667,
+          "p50_ms": 6.301167,
+          "p90_ms": 6.32675,
+          "p99_ms": 6.32675,
+          "p99_9_ms": 6.32675,
+          "max_ms": 6.32675
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 27.417430333333332,
+          "p50_ms": 28.075125,
+          "p90_ms": 31.087666,
+          "p99_ms": 31.087666,
+          "p99_9_ms": 31.087666,
+          "max_ms": 31.087666
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 4.0300416666666665,
+          "p50_ms": 4.04925,
+          "p90_ms": 4.431667,
+          "p99_ms": 4.431667,
+          "p99_9_ms": 4.431667,
+          "max_ms": 4.431667
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-09",
+      "group": "regex-with-literal",
+      "pattern": "printk\\(KERN_[A-Z]+",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 2278,
+          "lines": 13329
+        },
+        "trawl": {
+          "files": 2278,
+          "lines": 13329
+        },
+        "zoekt": {
+          "files": 2278,
+          "lines": 13329
+        },
+        "zoekt-limited": {
+          "files": 593,
+          "lines": 2802
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49363.680417
+        ],
+        "trawl": [
+          1.489458,
+          1.46575,
+          1.746625
+        ],
+        "zoekt": [
+          9.790291,
+          11.872,
+          9.51625
+        ],
+        "zoekt-limited": [
+          3.891792,
+          3.354459,
+          4.082334
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49363.680417,
+          "p50_ms": 49363.680417,
+          "p90_ms": 49363.680417,
+          "p99_ms": 49363.680417,
+          "p99_9_ms": 49363.680417,
+          "max_ms": 49363.680417
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 1.5672776666666666,
+          "p50_ms": 1.489458,
+          "p90_ms": 1.746625,
+          "p99_ms": 1.746625,
+          "p99_9_ms": 1.746625,
+          "max_ms": 1.746625
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 10.392847,
+          "p50_ms": 9.790291,
+          "p90_ms": 11.872,
+          "p99_ms": 11.872,
+          "p99_9_ms": 11.872,
+          "max_ms": 11.872
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 3.776195,
+          "p50_ms": 3.891792,
+          "p90_ms": 4.082334,
+          "p99_ms": 4.082334,
+          "p99_9_ms": 4.082334,
+          "max_ms": 4.082334
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-10",
+      "group": "regex-with-literal",
+      "pattern": "if \\(IS_ERR\\([a-z_]+\\)\\)",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 7662,
+          "lines": 20716
+        },
+        "trawl": {
+          "files": 7662,
+          "lines": 20716
+        },
+        "zoekt": {
+          "files": 7662,
+          "lines": 20716
+        },
+        "zoekt-limited": {
+          "files": 1268,
+          "lines": 3384
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49275.677292
+        ],
+        "trawl": [
+          3.961334,
+          3.970375,
+          4.295875
+        ],
+        "zoekt": [
+          23.841709,
+          23.823833,
+          25.621541
+        ],
+        "zoekt-limited": [
+          7.160792,
+          9.80025,
+          9.035292
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49275.677292,
+          "p50_ms": 49275.677292,
+          "p90_ms": 49275.677292,
+          "p99_ms": 49275.677292,
+          "p99_9_ms": 49275.677292,
+          "max_ms": 49275.677292
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 4.075861333333333,
+          "p50_ms": 3.970375,
+          "p90_ms": 4.295875,
+          "p99_ms": 4.295875,
+          "p99_9_ms": 4.295875,
+          "max_ms": 4.295875
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 24.429027666666666,
+          "p50_ms": 23.841709,
+          "p90_ms": 25.621541,
+          "p99_ms": 25.621541,
+          "p99_9_ms": 25.621541,
+          "max_ms": 25.621541
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 8.665444666666668,
+          "p50_ms": 9.035292,
+          "p90_ms": 9.80025,
+          "p99_ms": 9.80025,
+          "p99_9_ms": 9.80025,
+          "max_ms": 9.80025
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-11",
+      "group": "regex-with-literal",
+      "pattern": "spin_lock.*irq.*flags",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 3477,
+          "lines": 15888
+        },
+        "trawl": {
+          "files": 3477,
+          "lines": 15888
+        },
+        "zoekt": {
+          "files": 3477,
+          "lines": 15888
+        },
+        "zoekt-limited": {
+          "files": 686,
+          "lines": 3060
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49640.066334
+        ],
+        "trawl": [
+          2.807167,
+          2.883417,
+          3.071167
+        ],
+        "zoekt": [
+          41.603042,
+          36.257125,
+          38.76025
+        ],
+        "zoekt-limited": [
+          6.256083,
+          5.20475,
+          5.593084
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49640.066334,
+          "p50_ms": 49640.066334,
+          "p90_ms": 49640.066334,
+          "p99_ms": 49640.066334,
+          "p99_9_ms": 49640.066334,
+          "max_ms": 49640.066334
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.920583666666667,
+          "p50_ms": 2.883417,
+          "p90_ms": 3.071167,
+          "p99_ms": 3.071167,
+          "p99_9_ms": 3.071167,
+          "max_ms": 3.071167
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 38.87347233333333,
+          "p50_ms": 38.76025,
+          "p90_ms": 41.603042,
+          "p99_ms": 41.603042,
+          "p99_9_ms": 41.603042,
+          "max_ms": 41.603042
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 5.684639,
+          "p50_ms": 5.593084,
+          "p90_ms": 6.256083,
+          "p99_ms": 6.256083,
+          "p99_9_ms": 6.256083,
+          "max_ms": 6.256083
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal-12",
+      "group": "regex-with-literal",
+      "pattern": "TODO.*remove",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 6414,
+          "lines": 8611
+        },
+        "trawl": {
+          "files": 6414,
+          "lines": 8611
+        },
+        "zoekt": {
+          "files": 6414,
+          "lines": 8611
+        },
+        "zoekt-limited": {
+          "files": 6333,
+          "lines": 8510
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50249.481458
+        ],
+        "trawl": [
+          10.984667,
+          11.356042,
+          11.431625
+        ],
+        "zoekt": [
+          44.45175,
+          48.489834,
+          42.936
+        ],
+        "zoekt-limited": [
+          43.353958,
+          44.124125,
+          44.86
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50249.481458,
+          "p50_ms": 50249.481458,
+          "p90_ms": 50249.481458,
+          "p99_ms": 50249.481458,
+          "p99_9_ms": 50249.481458,
+          "max_ms": 50249.481458
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 11.257444666666666,
+          "p50_ms": 11.356042,
+          "p90_ms": 11.431625,
+          "p99_ms": 11.431625,
+          "p99_9_ms": 11.431625,
+          "max_ms": 11.431625
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 45.292528000000004,
+          "p50_ms": 44.45175,
+          "p90_ms": 48.489834,
+          "p99_ms": 48.489834,
+          "p99_9_ms": 48.489834,
+          "max_ms": 48.489834
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 44.11269433333334,
+          "p50_ms": 44.124125,
+          "p90_ms": 44.86,
+          "p99_ms": 44.86,
+          "p99_9_ms": 44.86,
+          "max_ms": 44.86
+        }
+      }
+    },
+    {
+      "name": "alternation-01",
+      "group": "alternation",
+      "pattern": "kmalloc|kzalloc|kcalloc|vmalloc",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 16613,
+          "lines": 45804
+        },
+        "trawl": {
+          "files": 16613,
+          "lines": 45804
+        },
+        "zoekt": {
+          "files": 16613,
+          "lines": 45804
+        },
+        "zoekt-limited": {
+          "files": 1369,
+          "lines": 4381
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49373.030209
+        ],
+        "trawl": [
+          9.333375,
+          10.877542,
+          11.303334
+        ],
+        "zoekt": [
+          12.486917,
+          12.330959,
+          11.309958
+        ],
+        "zoekt-limited": [
+          5.459208,
+          5.523625,
+          5.660792
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49373.030209,
+          "p50_ms": 49373.030209,
+          "p90_ms": 49373.030209,
+          "p99_ms": 49373.030209,
+          "p99_9_ms": 49373.030209,
+          "max_ms": 49373.030209
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 10.504750333333334,
+          "p50_ms": 10.877542,
+          "p90_ms": 11.303334,
+          "p99_ms": 11.303334,
+          "p99_9_ms": 11.303334,
+          "max_ms": 11.303334
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 12.042611333333333,
+          "p50_ms": 12.330959,
+          "p90_ms": 12.486917,
+          "p99_ms": 12.486917,
+          "p99_9_ms": 12.486917,
+          "max_ms": 12.486917
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 5.547875,
+          "p50_ms": 5.523625,
+          "p90_ms": 5.660792,
+          "p99_ms": 5.660792,
+          "p99_9_ms": 5.660792,
+          "max_ms": 5.660792
+        }
+      }
+    },
+    {
+      "name": "alternation-02",
+      "group": "alternation",
+      "pattern": "EINVAL|ENOMEM|EFAULT",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 130728,
+          "lines": 1042768
+        },
+        "trawl": {
+          "files": 130728,
+          "lines": 1042768
+        },
+        "zoekt": {
+          "files": 130728,
+          "lines": 1042768
+        },
+        "zoekt-limited": {
+          "files": 11637,
+          "lines": 70489
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49449.293833
+        ],
+        "trawl": [
+          120.972,
+          124.593833,
+          123.5465
+        ],
+        "zoekt": [
+          83.101958,
+          108.488625,
+          87.164417
+        ],
+        "zoekt-limited": [
+          7.34325,
+          7.127,
+          9.073875
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49449.293833,
+          "p50_ms": 49449.293833,
+          "p90_ms": 49449.293833,
+          "p99_ms": 49449.293833,
+          "p99_9_ms": 49449.293833,
+          "max_ms": 49449.293833
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 123.03744433333333,
+          "p50_ms": 123.5465,
+          "p90_ms": 124.593833,
+          "p99_ms": 124.593833,
+          "p99_9_ms": 124.593833,
+          "max_ms": 124.593833
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 92.91833333333334,
+          "p50_ms": 87.164417,
+          "p90_ms": 108.488625,
+          "p99_ms": 108.488625,
+          "p99_9_ms": 108.488625,
+          "max_ms": 108.488625
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 7.848041666666667,
+          "p50_ms": 7.34325,
+          "p90_ms": 9.073875,
+          "p99_ms": 9.073875,
+          "p99_9_ms": 9.073875,
+          "max_ms": 9.073875
+        }
+      }
+    },
+    {
+      "name": "alternation-03",
+      "group": "alternation",
+      "pattern": "(mutex|spin|read|write)_lock\\(",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 10698,
+          "lines": 50797
+        },
+        "trawl": {
+          "files": 10698,
+          "lines": 50797
+        },
+        "zoekt": {
+          "files": 10698,
+          "lines": 50797
+        },
+        "zoekt-limited": {
+          "files": 2269,
+          "lines": 8899
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49670.936833
+        ],
+        "trawl": [
+          14.240459,
+          15.06225,
+          14.2975
+        ],
+        "zoekt": [
+          18.277833,
+          16.883209,
+          15.73875
+        ],
+        "zoekt-limited": [
+          13.181584,
+          10.065208,
+          13.099084
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49670.936833,
+          "p50_ms": 49670.936833,
+          "p90_ms": 49670.936833,
+          "p99_ms": 49670.936833,
+          "p99_9_ms": 49670.936833,
+          "max_ms": 49670.936833
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 14.533403,
+          "p50_ms": 14.2975,
+          "p90_ms": 15.06225,
+          "p99_ms": 15.06225,
+          "p99_9_ms": 15.06225,
+          "max_ms": 15.06225
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 16.966597333333333,
+          "p50_ms": 16.883209,
+          "p90_ms": 18.277833,
+          "p99_ms": 18.277833,
+          "p99_9_ms": 18.277833,
+          "max_ms": 18.277833
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 12.115291999999998,
+          "p50_ms": 13.099084,
+          "p90_ms": 13.181584,
+          "p99_ms": 13.181584,
+          "p99_9_ms": 13.181584,
+          "max_ms": 13.181584
+        }
+      }
+    },
+    {
+      "name": "alternation-04",
+      "group": "alternation",
+      "pattern": "tcp_sendmsg|udp_sendmsg|raw_sendmsg",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 42,
+          "lines": 121
+        },
+        "trawl": {
+          "files": 42,
+          "lines": 121
+        },
+        "zoekt": {
+          "files": 42,
+          "lines": 121
+        },
+        "zoekt-limited": {
+          "files": 42,
+          "lines": 121
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49417.073709
+        ],
+        "trawl": [
+          1.545417,
+          1.729167,
+          1.6735
+        ],
+        "zoekt": [
+          2.372167,
+          2.108125,
+          2.425917
+        ],
+        "zoekt-limited": [
+          2.385792,
+          2.300167,
+          2.319958
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49417.073709,
+          "p50_ms": 49417.073709,
+          "p90_ms": 49417.073709,
+          "p99_ms": 49417.073709,
+          "p99_9_ms": 49417.073709,
+          "max_ms": 49417.073709
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 1.6493613333333332,
+          "p50_ms": 1.6735,
+          "p90_ms": 1.729167,
+          "p99_ms": 1.729167,
+          "p99_9_ms": 1.729167,
+          "max_ms": 1.729167
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 2.3020696666666667,
+          "p50_ms": 2.372167,
+          "p90_ms": 2.425917,
+          "p99_ms": 2.425917,
+          "p99_9_ms": 2.425917,
+          "max_ms": 2.425917
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 2.3353056666666667,
+          "p50_ms": 2.319958,
+          "p90_ms": 2.385792,
+          "p99_ms": 2.385792,
+          "p99_9_ms": 2.385792,
+          "max_ms": 2.385792
+        }
+      }
+    },
+    {
+      "name": "alternation-05",
+      "group": "alternation",
+      "pattern": "TODO|FIXME|XXX|HACK",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 150416,
+          "lines": 423841
+        },
+        "trawl": {
+          "files": 150416,
+          "lines": 423841
+        },
+        "zoekt": {
+          "files": 150416,
+          "lines": 423841
+        },
+        "zoekt-limited": {
+          "files": 22926,
+          "lines": 55609
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49638.124083
+        ],
+        "trawl": [
+          36.845458,
+          36.702666,
+          35.730875
+        ],
+        "zoekt": [
+          89.104417,
+          56.090208,
+          55.852042
+        ],
+        "zoekt-limited": [
+          10.478417,
+          8.33225,
+          11.004333
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49638.124083,
+          "p50_ms": 49638.124083,
+          "p90_ms": 49638.124083,
+          "p99_ms": 49638.124083,
+          "p99_9_ms": 49638.124083,
+          "max_ms": 49638.124083
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 36.426333,
+          "p50_ms": 36.702666,
+          "p90_ms": 36.845458,
+          "p99_ms": 36.845458,
+          "p99_9_ms": 36.845458,
+          "max_ms": 36.845458
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 67.01555566666667,
+          "p50_ms": 56.090208,
+          "p90_ms": 89.104417,
+          "p99_ms": 89.104417,
+          "p99_9_ms": 89.104417,
+          "max_ms": 89.104417
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 9.938333333333334,
+          "p50_ms": 10.478417,
+          "p90_ms": 11.004333,
+          "p99_ms": 11.004333,
+          "p99_9_ms": 11.004333,
+          "max_ms": 11.004333
+        }
+      }
+    },
+    {
+      "name": "alternation-06",
+      "group": "alternation",
+      "pattern": "pci_(read|write)_config_(byte|word|dword)",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 724,
+          "lines": 5430
+        },
+        "trawl": {
+          "files": 724,
+          "lines": 5430
+        },
+        "zoekt": {
+          "files": 724,
+          "lines": 5430
+        },
+        "zoekt-limited": {
+          "files": 351,
+          "lines": 2459
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          52230.74625
+        ],
+        "trawl": [
+          2.066166,
+          1.865334,
+          2.465
+        ],
+        "zoekt": [
+          6.519208,
+          3.922291,
+          3.871958
+        ],
+        "zoekt-limited": [
+          4.171917,
+          4.148875,
+          4.630792
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 52230.74625,
+          "p50_ms": 52230.74625,
+          "p90_ms": 52230.74625,
+          "p99_ms": 52230.74625,
+          "p99_9_ms": 52230.74625,
+          "max_ms": 52230.74625
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.1321666666666665,
+          "p50_ms": 2.066166,
+          "p90_ms": 2.465,
+          "p99_ms": 2.465,
+          "p99_9_ms": 2.465,
+          "max_ms": 2.465
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 4.771152333333333,
+          "p50_ms": 3.922291,
+          "p90_ms": 6.519208,
+          "p99_ms": 6.519208,
+          "p99_9_ms": 6.519208,
+          "max_ms": 6.519208
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 4.3171946666666665,
+          "p50_ms": 4.171917,
+          "p90_ms": 4.630792,
+          "p99_ms": 4.630792,
+          "p99_9_ms": 4.630792,
+          "max_ms": 4.630792
+        }
+      }
+    },
+    {
+      "name": "alternation-07",
+      "group": "alternation",
+      "pattern": "cmpxchg_(acquire|release|relaxed)",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 105,
+          "lines": 537
+        },
+        "trawl": {
+          "files": 105,
+          "lines": 537
+        },
+        "zoekt": {
+          "files": 105,
+          "lines": 537
+        },
+        "zoekt-limited": {
+          "files": 105,
+          "lines": 537
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49130.433292
+        ],
+        "trawl": [
+          1.275041,
+          1.27,
+          1.455875
+        ],
+        "zoekt": [
+          1.442459,
+          1.671958,
+          1.563208
+        ],
+        "zoekt-limited": [
+          2.034041,
+          1.369042,
+          1.859542
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49130.433292,
+          "p50_ms": 49130.433292,
+          "p90_ms": 49130.433292,
+          "p99_ms": 49130.433292,
+          "p99_9_ms": 49130.433292,
+          "max_ms": 49130.433292
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 1.3336386666666666,
+          "p50_ms": 1.275041,
+          "p90_ms": 1.455875,
+          "p99_ms": 1.455875,
+          "p99_9_ms": 1.455875,
+          "max_ms": 1.455875
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1.5592083333333333,
+          "p50_ms": 1.563208,
+          "p90_ms": 1.671958,
+          "p99_ms": 1.671958,
+          "p99_9_ms": 1.671958,
+          "max_ms": 1.671958
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.7542083333333334,
+          "p50_ms": 1.859542,
+          "p90_ms": 2.034041,
+          "p99_ms": 2.034041,
+          "p99_9_ms": 2.034041,
+          "max_ms": 2.034041
+        }
+      }
+    },
+    {
+      "name": "alternation-08",
+      "group": "alternation",
+      "pattern": "(in|out)[bwl]_p\\(",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 127,
+          "lines": 1330
+        },
+        "trawl": {
+          "files": 127,
+          "lines": 1330
+        },
+        "zoekt": {
+          "files": 127,
+          "lines": 1330
+        },
+        "zoekt-limited": {
+          "files": 109,
+          "lines": 1072
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49230.833708
+        ],
+        "trawl": [
+          2.583917,
+          2.4445,
+          3.173125
+        ],
+        "zoekt": [
+          3.348667,
+          3.881875,
+          2.791917
+        ],
+        "zoekt-limited": [
+          3.158875,
+          3.087041,
+          4.035791
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49230.833708,
+          "p50_ms": 49230.833708,
+          "p90_ms": 49230.833708,
+          "p99_ms": 49230.833708,
+          "p99_9_ms": 49230.833708,
+          "max_ms": 49230.833708
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.7338473333333333,
+          "p50_ms": 2.583917,
+          "p90_ms": 3.173125,
+          "p99_ms": 3.173125,
+          "p99_9_ms": 3.173125,
+          "max_ms": 3.173125
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 3.3408196666666665,
+          "p50_ms": 3.348667,
+          "p90_ms": 3.881875,
+          "p99_ms": 3.881875,
+          "p99_9_ms": 3.881875,
+          "max_ms": 3.881875
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 3.427235666666667,
+          "p50_ms": 3.158875,
+          "p90_ms": 4.035791,
+          "p99_ms": 4.035791,
+          "p99_9_ms": 4.035791,
+          "max_ms": 4.035791
+        }
+      }
+    },
+    {
+      "name": "alternation-09",
+      "group": "alternation",
+      "pattern": "sched_(setaffinity|getaffinity|yield)",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 1051,
+          "lines": 3055
+        },
+        "trawl": {
+          "files": 1051,
+          "lines": 3055
+        },
+        "zoekt": {
+          "files": 1051,
+          "lines": 3055
+        },
+        "zoekt-limited": {
+          "files": 1051,
+          "lines": 3055
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49531.262084
+        ],
+        "trawl": [
+          10.958542,
+          10.578334,
+          9.657125
+        ],
+        "zoekt": [
+          6.977583,
+          6.279708,
+          5.892459
+        ],
+        "zoekt-limited": [
+          6.016167,
+          6.803208,
+          6.34675
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49531.262084,
+          "p50_ms": 49531.262084,
+          "p90_ms": 49531.262084,
+          "p99_ms": 49531.262084,
+          "p99_9_ms": 49531.262084,
+          "max_ms": 49531.262084
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 10.398000333333334,
+          "p50_ms": 10.578334,
+          "p90_ms": 10.958542,
+          "p99_ms": 10.958542,
+          "p99_9_ms": 10.958542,
+          "max_ms": 10.958542
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 6.38325,
+          "p50_ms": 6.279708,
+          "p90_ms": 6.977583,
+          "p99_ms": 6.977583,
+          "p99_9_ms": 6.977583,
+          "max_ms": 6.977583
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 6.388708333333334,
+          "p50_ms": 6.34675,
+          "p90_ms": 6.803208,
+          "p99_ms": 6.803208,
+          "p99_9_ms": 6.803208,
+          "max_ms": 6.803208
+        }
+      }
+    },
+    {
+      "name": "case-insensitive-01",
+      "group": "case-insensitive",
+      "pattern": "deadlock",
+      "literal": true,
+      "case_insensitive": true,
+      "answers": {
+        "ripgrep": {
+          "files": 7716,
+          "lines": 20832
+        },
+        "trawl": {
+          "files": 7716,
+          "lines": 20832
+        },
+        "zoekt": {
+          "files": 7716,
+          "lines": 20832
+        },
+        "zoekt-limited": {
+          "files": 6505,
+          "lines": 15993
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49008.52475
+        ],
+        "trawl": [
+          3.274334,
+          3.262125,
+          3.420833
+        ],
+        "zoekt": [
+          5.422334,
+          5.844709,
+          6.666875
+        ],
+        "zoekt-limited": [
+          4.746083,
+          5.9895,
+          4.693459
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49008.52475,
+          "p50_ms": 49008.52475,
+          "p90_ms": 49008.52475,
+          "p99_ms": 49008.52475,
+          "p99_9_ms": 49008.52475,
+          "max_ms": 49008.52475
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 3.3190973333333336,
+          "p50_ms": 3.274334,
+          "p90_ms": 3.420833,
+          "p99_ms": 3.420833,
+          "p99_9_ms": 3.420833,
+          "max_ms": 3.420833
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 5.977972666666666,
+          "p50_ms": 5.844709,
+          "p90_ms": 6.666875,
+          "p99_ms": 6.666875,
+          "p99_9_ms": 6.666875,
+          "max_ms": 6.666875
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 5.143014,
+          "p50_ms": 4.746083,
+          "p90_ms": 5.9895,
+          "p99_ms": 5.9895,
+          "p99_9_ms": 5.9895,
+          "max_ms": 5.9895
+        }
+      }
+    },
+    {
+      "name": "case-insensitive-02",
+      "group": "case-insensitive",
+      "pattern": "use after free",
+      "literal": true,
+      "case_insensitive": true,
+      "answers": {
+        "ripgrep": {
+          "files": 302,
+          "lines": 411
+        },
+        "trawl": {
+          "files": 302,
+          "lines": 411
+        },
+        "zoekt": {
+          "files": 302,
+          "lines": 411
+        },
+        "zoekt-limited": {
+          "files": 302,
+          "lines": 411
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50633.907792
+        ],
+        "trawl": [
+          9.813666,
+          9.3855,
+          9.949875
+        ],
+        "zoekt": [
+          6.060791,
+          5.93925,
+          6.177958
+        ],
+        "zoekt-limited": [
+          6.079875,
+          6.48575,
+          6.225458
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50633.907792,
+          "p50_ms": 50633.907792,
+          "p90_ms": 50633.907792,
+          "p99_ms": 50633.907792,
+          "p99_9_ms": 50633.907792,
+          "max_ms": 50633.907792
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 9.716347,
+          "p50_ms": 9.813666,
+          "p90_ms": 9.949875,
+          "p99_ms": 9.949875,
+          "p99_9_ms": 9.949875,
+          "max_ms": 9.949875
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 6.059333,
+          "p50_ms": 6.060791,
+          "p90_ms": 6.177958,
+          "p99_ms": 6.177958,
+          "p99_9_ms": 6.177958,
+          "max_ms": 6.177958
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 6.2636943333333335,
+          "p50_ms": 6.225458,
+          "p90_ms": 6.48575,
+          "p99_ms": 6.48575,
+          "p99_9_ms": 6.48575,
+          "max_ms": 6.48575
+        }
+      }
+    },
+    {
+      "name": "case-insensitive-03",
+      "group": "case-insensitive",
+      "pattern": "copyright.*intel",
+      "literal": false,
+      "case_insensitive": true,
+      "answers": {
+        "ripgrep": {
+          "files": 9983,
+          "lines": 11160
+        },
+        "trawl": {
+          "files": 9983,
+          "lines": 11160
+        },
+        "zoekt": {
+          "files": 9983,
+          "lines": 11160
+        },
+        "zoekt-limited": {
+          "files": 4750,
+          "lines": 5246
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49750.111875
+        ],
+        "trawl": [
+          25.818625,
+          26.35725,
+          26.025458
+        ],
+        "zoekt": [
+          145.19925,
+          159.490292,
+          144.979875
+        ],
+        "zoekt-limited": [
+          124.368125,
+          120.3555,
+          124.490125
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49750.111875,
+          "p50_ms": 49750.111875,
+          "p90_ms": 49750.111875,
+          "p99_ms": 49750.111875,
+          "p99_9_ms": 49750.111875,
+          "max_ms": 49750.111875
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 26.067111,
+          "p50_ms": 26.025458,
+          "p90_ms": 26.35725,
+          "p99_ms": 26.35725,
+          "p99_9_ms": 26.35725,
+          "max_ms": 26.35725
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 149.88980566666666,
+          "p50_ms": 145.19925,
+          "p90_ms": 159.490292,
+          "p99_ms": 159.490292,
+          "p99_9_ms": 159.490292,
+          "max_ms": 159.490292
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 123.07125,
+          "p50_ms": 124.368125,
+          "p90_ms": 124.490125,
+          "p99_ms": 124.490125,
+          "p99_9_ms": 124.490125,
+          "max_ms": 124.490125
+        }
+      }
+    },
+    {
+      "name": "case-insensitive-04",
+      "group": "case-insensitive",
+      "pattern": "kernel panic",
+      "literal": true,
+      "case_insensitive": true,
+      "answers": {
+        "ripgrep": {
+          "files": 232,
+          "lines": 352
+        },
+        "trawl": {
+          "files": 232,
+          "lines": 352
+        },
+        "zoekt": {
+          "files": 232,
+          "lines": 352
+        },
+        "zoekt-limited": {
+          "files": 232,
+          "lines": 352
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50636.051625
+        ],
+        "trawl": [
+          3.745042,
+          3.771875,
+          3.346292
+        ],
+        "zoekt": [
+          3.502208,
+          3.287125,
+          3.203125
+        ],
+        "zoekt-limited": [
+          3.496459,
+          3.415875,
+          3.436417
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50636.051625,
+          "p50_ms": 50636.051625,
+          "p90_ms": 50636.051625,
+          "p99_ms": 50636.051625,
+          "p99_9_ms": 50636.051625,
+          "max_ms": 50636.051625
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 3.6210696666666666,
+          "p50_ms": 3.745042,
+          "p90_ms": 3.771875,
+          "p99_ms": 3.771875,
+          "p99_9_ms": 3.771875,
+          "max_ms": 3.771875
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 3.330819333333333,
+          "p50_ms": 3.287125,
+          "p90_ms": 3.502208,
+          "p99_ms": 3.502208,
+          "p99_9_ms": 3.502208,
+          "max_ms": 3.502208
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 3.449583666666667,
+          "p50_ms": 3.436417,
+          "p90_ms": 3.496459,
+          "p99_ms": 3.496459,
+          "p99_9_ms": 3.496459,
+          "max_ms": 3.496459
+        }
+      }
+    },
+    {
+      "name": "case-insensitive-05",
+      "group": "case-insensitive",
+      "pattern": "mutex_lock",
+      "literal": true,
+      "case_insensitive": true,
+      "answers": {
+        "ripgrep": {
+          "files": 8370,
+          "lines": 36012
+        },
+        "trawl": {
+          "files": 8370,
+          "lines": 36012
+        },
+        "zoekt": {
+          "files": 8370,
+          "lines": 36012
+        },
+        "zoekt-limited": {
+          "files": 2612,
+          "lines": 10198
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49813.368625
+        ],
+        "trawl": [
+          3.45725,
+          3.360291,
+          3.300333
+        ],
+        "zoekt": [
+          7.027459,
+          7.205375,
+          9.306125
+        ],
+        "zoekt-limited": [
+          5.606,
+          6.1585,
+          5.539208
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49813.368625,
+          "p50_ms": 49813.368625,
+          "p90_ms": 49813.368625,
+          "p99_ms": 49813.368625,
+          "p99_9_ms": 49813.368625,
+          "max_ms": 49813.368625
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 3.372624666666667,
+          "p50_ms": 3.360291,
+          "p90_ms": 3.45725,
+          "p99_ms": 3.45725,
+          "p99_9_ms": 3.45725,
+          "max_ms": 3.45725
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 7.846319666666666,
+          "p50_ms": 7.205375,
+          "p90_ms": 9.306125,
+          "p99_ms": 9.306125,
+          "p99_9_ms": 9.306125,
+          "max_ms": 9.306125
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 5.767902666666667,
+          "p50_ms": 5.606,
+          "p90_ms": 6.1585,
+          "p99_ms": 6.1585,
+          "p99_9_ms": 6.1585,
+          "max_ms": 6.1585
+        }
+      }
+    },
+    {
+      "name": "case-insensitive-06",
+      "group": "case-insensitive",
+      "pattern": "workaround",
+      "literal": true,
+      "case_insensitive": true,
+      "answers": {
+        "ripgrep": {
+          "files": 16022,
+          "lines": 43309
+        },
+        "trawl": {
+          "files": 16022,
+          "lines": 43309
+        },
+        "zoekt": {
+          "files": 16022,
+          "lines": 43309
+        },
+        "zoekt-limited": {
+          "files": 11829,
+          "lines": 23529
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49444.229791
+        ],
+        "trawl": [
+          4.602542,
+          4.659,
+          5.547375
+        ],
+        "zoekt": [
+          12.833125,
+          10.943,
+          14.15075
+        ],
+        "zoekt-limited": [
+          9.820542,
+          7.673166,
+          8.350417
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49444.229791,
+          "p50_ms": 49444.229791,
+          "p90_ms": 49444.229791,
+          "p99_ms": 49444.229791,
+          "p99_9_ms": 49444.229791,
+          "max_ms": 49444.229791
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 4.936305666666667,
+          "p50_ms": 4.659,
+          "p90_ms": 5.547375,
+          "p99_ms": 5.547375,
+          "p99_9_ms": 5.547375,
+          "max_ms": 5.547375
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 12.642291666666667,
+          "p50_ms": 12.833125,
+          "p90_ms": 14.15075,
+          "p99_ms": 14.15075,
+          "p99_9_ms": 14.15075,
+          "max_ms": 14.15075
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 8.614708333333333,
+          "p50_ms": 8.350417,
+          "p90_ms": 9.820542,
+          "p99_ms": 9.820542,
+          "p99_9_ms": 9.820542,
+          "max_ms": 9.820542
+        }
+      }
+    },
+    {
+      "name": "case-insensitive-07",
+      "group": "case-insensitive",
+      "pattern": "race condition",
+      "literal": true,
+      "case_insensitive": true,
+      "answers": {
+        "ripgrep": {
+          "files": 4395,
+          "lines": 6053
+        },
+        "trawl": {
+          "files": 4395,
+          "lines": 6053
+        },
+        "zoekt": {
+          "files": 4395,
+          "lines": 6053
+        },
+        "zoekt-limited": {
+          "files": 4395,
+          "lines": 6053
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          51736.830459
+        ],
+        "trawl": [
+          24.833334,
+          26.460958,
+          30.4895
+        ],
+        "zoekt": [
+          36.48175,
+          31.959541,
+          44.326083
+        ],
+        "zoekt-limited": [
+          34.383458,
+          33.416541,
+          36.770666
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 51736.830459,
+          "p50_ms": 51736.830459,
+          "p90_ms": 51736.830459,
+          "p99_ms": 51736.830459,
+          "p99_9_ms": 51736.830459,
+          "max_ms": 51736.830459
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 27.261264,
+          "p50_ms": 26.460958,
+          "p90_ms": 30.4895,
+          "p99_ms": 30.4895,
+          "p99_9_ms": 30.4895,
+          "max_ms": 30.4895
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 37.58912466666667,
+          "p50_ms": 36.48175,
+          "p90_ms": 44.326083,
+          "p99_ms": 44.326083,
+          "p99_9_ms": 44.326083,
+          "max_ms": 44.326083
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 34.85688833333334,
+          "p50_ms": 34.383458,
+          "p90_ms": 36.770666,
+          "p99_ms": 36.770666,
+          "p99_9_ms": 36.770666,
+          "max_ms": 36.770666
+        }
+      }
+    },
+    {
+      "name": "case-insensitive-08",
+      "group": "case-insensitive",
+      "pattern": "errata|erratum",
+      "literal": false,
+      "case_insensitive": true,
+      "answers": {
+        "ripgrep": {
+          "files": 2283,
+          "lines": 8710
+        },
+        "trawl": {
+          "files": 2283,
+          "lines": 8710
+        },
+        "zoekt": {
+          "files": 2283,
+          "lines": 8710
+        },
+        "zoekt-limited": {
+          "files": 1659,
+          "lines": 6058
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49619.2015
+        ],
+        "trawl": [
+          29.274,
+          30.101708,
+          34.019167
+        ],
+        "zoekt": [
+          22.643208,
+          21.7455,
+          21.431625
+        ],
+        "zoekt-limited": [
+          21.194792,
+          22.378708,
+          20.982833
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49619.2015,
+          "p50_ms": 49619.2015,
+          "p90_ms": 49619.2015,
+          "p99_ms": 49619.2015,
+          "p99_9_ms": 49619.2015,
+          "max_ms": 49619.2015
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 31.131625,
+          "p50_ms": 30.101708,
+          "p90_ms": 34.019167,
+          "p99_ms": 34.019167,
+          "p99_9_ms": 34.019167,
+          "max_ms": 34.019167
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 21.940111,
+          "p50_ms": 21.7455,
+          "p90_ms": 22.643208,
+          "p99_ms": 22.643208,
+          "p99_9_ms": 22.643208,
+          "max_ms": 22.643208
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 21.518777666666665,
+          "p50_ms": 21.194792,
+          "p90_ms": 22.378708,
+          "p99_ms": 22.378708,
+          "p99_9_ms": 22.378708,
+          "max_ms": 22.378708
+        }
+      }
+    },
+    {
+      "name": "case-insensitive-09",
+      "group": "case-insensitive",
+      "pattern": "tcp_nodelay",
+      "literal": true,
+      "case_insensitive": true,
+      "answers": {
+        "ripgrep": {
+          "files": 525,
+          "lines": 896
+        },
+        "trawl": {
+          "files": 525,
+          "lines": 896
+        },
+        "zoekt": {
+          "files": 525,
+          "lines": 896
+        },
+        "zoekt-limited": {
+          "files": 525,
+          "lines": 896
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49444.625416
+        ],
+        "trawl": [
+          1.236917,
+          1.36825,
+          1.189875
+        ],
+        "zoekt": [
+          2.497541,
+          2.308167,
+          2.711875
+        ],
+        "zoekt-limited": [
+          2.66875,
+          2.449417,
+          2.5385
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49444.625416,
+          "p50_ms": 49444.625416,
+          "p90_ms": 49444.625416,
+          "p99_ms": 49444.625416,
+          "p99_9_ms": 49444.625416,
+          "max_ms": 49444.625416
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 1.265014,
+          "p50_ms": 1.236917,
+          "p90_ms": 1.36825,
+          "p99_ms": 1.36825,
+          "p99_9_ms": 1.36825,
+          "max_ms": 1.36825
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 2.505861,
+          "p50_ms": 2.497541,
+          "p90_ms": 2.711875,
+          "p99_ms": 2.711875,
+          "p99_9_ms": 2.711875,
+          "max_ms": 2.711875
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 2.5522223333333334,
+          "p50_ms": 2.5385,
+          "p90_ms": 2.66875,
+          "p99_ms": 2.66875,
+          "p99_9_ms": 2.66875,
+          "max_ms": 2.66875
+        }
+      }
+    },
+    {
+      "name": "case-insensitive-10",
+      "group": "case-insensitive",
+      "pattern": "spectre",
+      "literal": true,
+      "case_insensitive": true,
+      "answers": {
+        "ripgrep": {
+          "files": 718,
+          "lines": 4781
+        },
+        "trawl": {
+          "files": 718,
+          "lines": 4781
+        },
+        "zoekt": {
+          "files": 718,
+          "lines": 4781
+        },
+        "zoekt-limited": {
+          "files": 550,
+          "lines": 3496
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49132.942
+        ],
+        "trawl": [
+          6.780292,
+          6.808666,
+          6.519458
+        ],
+        "zoekt": [
+          7.107958,
+          6.70475,
+          7.044292
+        ],
+        "zoekt-limited": [
+          8.271667,
+          7.198667,
+          6.926625
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49132.942,
+          "p50_ms": 49132.942,
+          "p90_ms": 49132.942,
+          "p99_ms": 49132.942,
+          "p99_9_ms": 49132.942,
+          "max_ms": 49132.942
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 6.702805333333333,
+          "p50_ms": 6.780292,
+          "p90_ms": 6.808666,
+          "p99_ms": 6.808666,
+          "p99_9_ms": 6.808666,
+          "max_ms": 6.808666
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 6.952333333333333,
+          "p50_ms": 7.044292,
+          "p90_ms": 7.107958,
+          "p99_ms": 7.107958,
+          "p99_9_ms": 7.107958,
+          "max_ms": 7.107958
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 7.465653,
+          "p50_ms": 7.198667,
+          "p90_ms": 8.271667,
+          "p99_ms": 8.271667,
+          "p99_9_ms": 8.271667,
+          "max_ms": 8.271667
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex-01",
+      "group": "class-heavy-regex",
+      "pattern": "[a-z]+_[a-z]+_[a-z]+_lock\\(",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 2290,
+          "lines": 8442
+        },
+        "trawl": {
+          "files": 2290,
+          "lines": 8442
+        },
+        "zoekt": {
+          "files": 2290,
+          "lines": 8442
+        },
+        "zoekt-limited": {
+          "files": 1653,
+          "lines": 5787
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49318.100333
+        ],
+        "trawl": [
+          14.750625,
+          15.065167,
+          18.034584
+        ],
+        "zoekt": [
+          1483.339208,
+          1354.753625,
+          1520.964291
+        ],
+        "zoekt-limited": [
+          1365.710959,
+          1291.038333,
+          1322.879667
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49318.100333,
+          "p50_ms": 49318.100333,
+          "p90_ms": 49318.100333,
+          "p99_ms": 49318.100333,
+          "p99_9_ms": 49318.100333,
+          "max_ms": 49318.100333
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 15.950125333333332,
+          "p50_ms": 15.065167,
+          "p90_ms": 18.034584,
+          "p99_ms": 18.034584,
+          "p99_9_ms": 18.034584,
+          "max_ms": 18.034584
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1453.0190413333332,
+          "p50_ms": 1483.339208,
+          "p90_ms": 1520.964291,
+          "p99_ms": 1520.964291,
+          "p99_9_ms": 1520.964291,
+          "max_ms": 1520.964291
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1326.5429863333334,
+          "p50_ms": 1322.879667,
+          "p90_ms": 1365.710959,
+          "p99_ms": 1365.710959,
+          "p99_9_ms": 1365.710959,
+          "max_ms": 1365.710959
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex-02",
+      "group": "class-heavy-regex",
+      "pattern": "0x[0-9a-fA-F]{16}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 15883,
+          "lines": 675304
+        },
+        "trawl": {
+          "files": 15883,
+          "lines": 675304
+        },
+        "zoekt": {
+          "files": 15883,
+          "lines": 675304
+        },
+        "zoekt-limited": {
+          "files": 4627,
+          "lines": 93075
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49753.965792
+        ],
+        "trawl": [
+          149.833541,
+          156.47175,
+          165.394542
+        ],
+        "zoekt": [
+          1195.461667,
+          1188.371917,
+          1255.129667
+        ],
+        "zoekt-limited": [
+          575.015917,
+          584.685334,
+          608.22075
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49753.965792,
+          "p50_ms": 49753.965792,
+          "p90_ms": 49753.965792,
+          "p99_ms": 49753.965792,
+          "p99_9_ms": 49753.965792,
+          "max_ms": 49753.965792
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 157.23327766666668,
+          "p50_ms": 156.47175,
+          "p90_ms": 165.394542,
+          "p99_ms": 165.394542,
+          "p99_9_ms": 165.394542,
+          "max_ms": 165.394542
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1212.9877503333335,
+          "p50_ms": 1195.461667,
+          "p90_ms": 1255.129667,
+          "p99_ms": 1255.129667,
+          "p99_9_ms": 1255.129667,
+          "max_ms": 1255.129667
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 589.3073336666666,
+          "p50_ms": 584.685334,
+          "p90_ms": 608.22075,
+          "p99_ms": 608.22075,
+          "p99_9_ms": 608.22075,
+          "max_ms": 608.22075
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex-03",
+      "group": "class-heavy-regex",
+      "pattern": "[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 93361,
+          "lines": 306508
+        },
+        "trawl": {
+          "files": 93361,
+          "lines": 306508
+        },
+        "zoekt": {
+          "files": 93361,
+          "lines": 306508
+        },
+        "zoekt-limited": {
+          "files": 12247,
+          "lines": 62883
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49819.250834
+        ],
+        "trawl": [
+          232.793667,
+          241.14775,
+          243.43375
+        ],
+        "zoekt": [
+          31894.451416,
+          30225.755833,
+          30422.867542
+        ],
+        "zoekt-limited": [
+          21510.066042,
+          20430.503208,
+          20300.620375
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49819.250834,
+          "p50_ms": 49819.250834,
+          "p90_ms": 49819.250834,
+          "p99_ms": 49819.250834,
+          "p99_9_ms": 49819.250834,
+          "max_ms": 49819.250834
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 239.12505566666667,
+          "p50_ms": 241.14775,
+          "p90_ms": 243.43375,
+          "p99_ms": 243.43375,
+          "p99_9_ms": 243.43375,
+          "max_ms": 243.43375
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 30847.691597,
+          "p50_ms": 30422.867542,
+          "p90_ms": 31894.451416,
+          "p99_ms": 31894.451416,
+          "p99_9_ms": 31894.451416,
+          "max_ms": 31894.451416
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 20747.063208333333,
+          "p50_ms": 20430.503208,
+          "p90_ms": 21510.066042,
+          "p99_ms": 21510.066042,
+          "p99_9_ms": 21510.066042,
+          "max_ms": 21510.066042
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex-04",
+      "group": "class-heavy-regex",
+      "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[a-z]{2,4}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 197305,
+          "lines": 712249
+        },
+        "trawl": {
+          "files": 197305,
+          "lines": 712249
+        },
+        "zoekt": {
+          "files": 197305,
+          "lines": 712249
+        },
+        "zoekt-limited": {
+          "files": 17369,
+          "lines": 75307
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49574.856083
+        ],
+        "trawl": [
+          308.697291,
+          318.054042,
+          320.717792
+        ],
+        "zoekt": [
+          41342.157208,
+          41364.750833,
+          41159.543292
+        ],
+        "zoekt-limited": [
+          21991.265334,
+          22154.439791,
+          21749.137375
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49574.856083,
+          "p50_ms": 49574.856083,
+          "p90_ms": 49574.856083,
+          "p99_ms": 49574.856083,
+          "p99_9_ms": 49574.856083,
+          "max_ms": 49574.856083
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 315.82304166666665,
+          "p50_ms": 318.054042,
+          "p90_ms": 320.717792,
+          "p99_ms": 320.717792,
+          "p99_9_ms": 320.717792,
+          "max_ms": 320.717792
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 41288.817111000004,
+          "p50_ms": 41342.157208,
+          "p90_ms": 41364.750833,
+          "p99_ms": 41364.750833,
+          "p99_9_ms": 41364.750833,
+          "max_ms": 41364.750833
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 21964.9475,
+          "p50_ms": 21991.265334,
+          "p90_ms": 22154.439791,
+          "p99_ms": 22154.439791,
+          "p99_9_ms": 22154.439791,
+          "max_ms": 22154.439791
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex-05",
+      "group": "class-heavy-regex",
+      "pattern": "[A-Z][a-z]+[A-Z][a-z]+[A-Z][a-z]+",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 1476643,
+          "lines": 52254758
+        },
+        "trawl": {
+          "files": 1476643,
+          "lines": 52254758
+        },
+        "zoekt": {
+          "files": 1476643,
+          "lines": 52254758
+        },
+        "zoekt-limited": {
+          "files": 5026,
+          "lines": 107933
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          51659.22175
+        ],
+        "trawl": [
+          1792.502791,
+          1799.265,
+          1884.518083
+        ],
+        "zoekt": [
+          37090.725042,
+          37273.924166,
+          36971.11725
+        ],
+        "zoekt-limited": [
+          895.916541,
+          935.900167,
+          883.302584
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 51659.22175,
+          "p50_ms": 51659.22175,
+          "p90_ms": 51659.22175,
+          "p99_ms": 51659.22175,
+          "p99_9_ms": 51659.22175,
+          "max_ms": 51659.22175
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 1825.4286246666668,
+          "p50_ms": 1799.265,
+          "p90_ms": 1884.518083,
+          "p99_ms": 1884.518083,
+          "p99_9_ms": 1884.518083,
+          "max_ms": 1884.518083
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 37111.922152666666,
+          "p50_ms": 37090.725042,
+          "p90_ms": 37273.924166,
+          "p99_ms": 37273.924166,
+          "p99_9_ms": 37273.924166,
+          "max_ms": 37273.924166
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 905.039764,
+          "p50_ms": 895.916541,
+          "p90_ms": 935.900167,
+          "p99_ms": 935.900167,
+          "p99_9_ms": 935.900167,
+          "max_ms": 935.900167
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex-06",
+      "group": "class-heavy-regex",
+      "pattern": "[a-z_]+-\u003e[a-z_]+-\u003e[a-z_]+-\u003e[a-z_]+-\u003e",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 638,
+          "lines": 2080
+        },
+        "trawl": {
+          "files": 638,
+          "lines": 2080
+        },
+        "zoekt": {
+          "files": 638,
+          "lines": 2080
+        },
+        "zoekt-limited": {
+          "files": 603,
+          "lines": 1727
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49710.786625
+        ],
+        "trawl": [
+          315.203125,
+          328.525292,
+          326.065542
+        ],
+        "zoekt": [
+          36500.882583,
+          35680.80625,
+          35986.607208
+        ],
+        "zoekt-limited": [
+          37210.408875,
+          35320.385208,
+          37017.799291
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49710.786625,
+          "p50_ms": 49710.786625,
+          "p90_ms": 49710.786625,
+          "p99_ms": 49710.786625,
+          "p99_9_ms": 49710.786625,
+          "max_ms": 49710.786625
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 323.264653,
+          "p50_ms": 326.065542,
+          "p90_ms": 328.525292,
+          "p99_ms": 328.525292,
+          "p99_9_ms": 328.525292,
+          "max_ms": 328.525292
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 36056.09868033333,
+          "p50_ms": 35986.607208,
+          "p90_ms": 36500.882583,
+          "p99_ms": 36500.882583,
+          "p99_9_ms": 36500.882583,
+          "max_ms": 36500.882583
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 36516.19779133333,
+          "p50_ms": 37017.799291,
+          "p90_ms": 37210.408875,
+          "p99_ms": 37210.408875,
+          "p99_9_ms": 37210.408875,
+          "max_ms": 37210.408875
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex-07",
+      "group": "class-heavy-regex",
+      "pattern": "\"[^\"]*%[0-9]*l?[du][^\"]*\"",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 68903,
+          "lines": 552712
+        },
+        "trawl": {
+          "files": 68903,
+          "lines": 552712
+        },
+        "zoekt": {
+          "files": 74781,
+          "lines": 2483881
+        },
+        "zoekt-limited": {
+          "files": 5875,
+          "lines": 96426
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49278.476667
+        ],
+        "trawl": [
+          299.80325,
+          307.537833,
+          309.27625
+        ],
+        "zoekt": [
+          37290.880416,
+          37608.606875,
+          37361.049583
+        ],
+        "zoekt-limited": [
+          12599.855667,
+          13715.741542,
+          12496.186292
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49278.476667,
+          "p50_ms": 49278.476667,
+          "p90_ms": 49278.476667,
+          "p99_ms": 49278.476667,
+          "p99_9_ms": 49278.476667,
+          "max_ms": 49278.476667
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 305.539111,
+          "p50_ms": 307.537833,
+          "p90_ms": 309.27625,
+          "p99_ms": 309.27625,
+          "p99_9_ms": 309.27625,
+          "max_ms": 309.27625
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 37420.178958,
+          "p50_ms": 37361.049583,
+          "p90_ms": 37608.606875,
+          "p99_ms": 37608.606875,
+          "p99_9_ms": 37608.606875,
+          "max_ms": 37608.606875
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 12937.261166999999,
+          "p50_ms": 12599.855667,
+          "p90_ms": 13715.741542,
+          "p99_ms": 13715.741542,
+          "p99_9_ms": 13715.741542,
+          "max_ms": 13715.741542
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex-08",
+      "group": "class-heavy-regex",
+      "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 54690,
+          "lines": 935278
+        },
+        "trawl": {
+          "files": 54690,
+          "lines": 935278
+        },
+        "zoekt": {
+          "files": 54690,
+          "lines": 935278
+        },
+        "zoekt-limited": {
+          "files": 9016,
+          "lines": 71205
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49978.290125
+        ],
+        "trawl": [
+          40.915583,
+          38.918667,
+          42.198042
+        ],
+        "zoekt": [
+          27188.080291,
+          28110.696708,
+          28275.9015
+        ],
+        "zoekt-limited": [
+          16268.318334,
+          16185.346834,
+          16392.219083
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49978.290125,
+          "p50_ms": 49978.290125,
+          "p90_ms": 49978.290125,
+          "p99_ms": 49978.290125,
+          "p99_9_ms": 49978.290125,
+          "max_ms": 49978.290125
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 40.677430666666666,
+          "p50_ms": 40.915583,
+          "p90_ms": 42.198042,
+          "p99_ms": 42.198042,
+          "p99_9_ms": 42.198042,
+          "max_ms": 42.198042
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 27858.226166333334,
+          "p50_ms": 28110.696708,
+          "p90_ms": 28275.9015,
+          "p99_ms": 28275.9015,
+          "p99_9_ms": 28275.9015,
+          "max_ms": 28275.9015
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 16281.961417,
+          "p50_ms": 16268.318334,
+          "p90_ms": 16392.219083,
+          "p99_ms": 16392.219083,
+          "p99_9_ms": 16392.219083,
+          "max_ms": 16392.219083
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex-09",
+      "group": "class-heavy-regex",
+      "pattern": "[A-Z_]{30,}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 292690,
+          "lines": 4059371
+        },
+        "trawl": {
+          "files": 292690,
+          "lines": 4059371
+        },
+        "zoekt": {
+          "files": 292690,
+          "lines": 4059371
+        },
+        "zoekt-limited": {
+          "files": 9702,
+          "lines": 96949
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          51005.682125
+        ],
+        "trawl": [
+          462.594625,
+          556.124375,
+          493.725917
+        ],
+        "zoekt": [
+          34924.202917,
+          34916.113,
+          35773.275334
+        ],
+        "zoekt-limited": [
+          5575.150167,
+          5636.252166,
+          5592.62925
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 51005.682125,
+          "p50_ms": 51005.682125,
+          "p90_ms": 51005.682125,
+          "p99_ms": 51005.682125,
+          "p99_9_ms": 51005.682125,
+          "max_ms": 51005.682125
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 504.14830566666666,
+          "p50_ms": 493.725917,
+          "p90_ms": 556.124375,
+          "p99_ms": 556.124375,
+          "p99_9_ms": 556.124375,
+          "max_ms": 556.124375
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 35204.530417,
+          "p50_ms": 34924.202917,
+          "p90_ms": 35773.275334,
+          "p99_ms": 35773.275334,
+          "p99_9_ms": 35773.275334,
+          "max_ms": 35773.275334
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 5601.343861,
+          "p50_ms": 5592.62925,
+          "p90_ms": 5636.252166,
+          "p99_ms": 5636.252166,
+          "p99_9_ms": 5636.252166,
+          "max_ms": 5636.252166
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex-10",
+      "group": "class-heavy-regex",
+      "pattern": "^[ \\t]*[a-z_]+\\([^()]*\\);$",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 399978,
+          "lines": 3987869
+        },
+        "trawl": {
+          "files": 399978,
+          "lines": 3987869
+        },
+        "zoekt": {
+          "files": 416202,
+          "lines": 5148658
+        },
+        "zoekt-limited": {
+          "files": 10424,
+          "lines": 69204
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50388.878375
+        ],
+        "trawl": [
+          887.029459,
+          891.883167,
+          887.587958
+        ],
+        "zoekt": [
+          25464.351041,
+          24074.339417,
+          23864.807125
+        ],
+        "zoekt-limited": [
+          4445.456833,
+          4099.9465,
+          4187.827791
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50388.878375,
+          "p50_ms": 50388.878375,
+          "p90_ms": 50388.878375,
+          "p99_ms": 50388.878375,
+          "p99_9_ms": 50388.878375,
+          "max_ms": 50388.878375
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 888.833528,
+          "p50_ms": 887.587958,
+          "p90_ms": 891.883167,
+          "p99_ms": 891.883167,
+          "p99_9_ms": 891.883167,
+          "max_ms": 891.883167
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 24467.83252766667,
+          "p50_ms": 24074.339417,
+          "p90_ms": 25464.351041,
+          "p99_ms": 25464.351041,
+          "p99_9_ms": 25464.351041,
+          "max_ms": 25464.351041
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 4244.410374666667,
+          "p50_ms": 4187.827791,
+          "p90_ms": 4445.456833,
+          "p99_ms": 4445.456833,
+          "p99_9_ms": 4445.456833,
+          "max_ms": 4445.456833
+        }
+      }
+    },
+    {
+      "name": "no-usable-trigram-01",
+      "group": "no-usable-trigram",
+      "pattern": "if",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 1895830,
+          "lines": 32214660
+        },
+        "trawl": {
+          "files": 1895830,
+          "lines": 32214660
+        },
+        "zoekt": {
+          "files": 1895830,
+          "lines": 32214660
+        },
+        "zoekt-limited": {
+          "files": 5338,
+          "lines": 88846
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50649.423625
+        ],
+        "trawl": [
+          268.006792,
+          271.745791,
+          277.533833
+        ],
+        "zoekt": [
+          3167.324958,
+          3235.62725,
+          3225.632125
+        ],
+        "zoekt-limited": [
+          18.116916,
+          16.438959,
+          15.928375
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50649.423625,
+          "p50_ms": 50649.423625,
+          "p90_ms": 50649.423625,
+          "p99_ms": 50649.423625,
+          "p99_9_ms": 50649.423625,
+          "max_ms": 50649.423625
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 272.42880533333334,
+          "p50_ms": 271.745791,
+          "p90_ms": 277.533833,
+          "p99_ms": 277.533833,
+          "p99_9_ms": 277.533833,
+          "max_ms": 277.533833
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 3209.528111,
+          "p50_ms": 3225.632125,
+          "p90_ms": 3235.62725,
+          "p99_ms": 3235.62725,
+          "p99_9_ms": 3235.62725,
+          "max_ms": 3235.62725
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 16.828083333333336,
+          "p50_ms": 16.438959,
+          "p90_ms": 18.116916,
+          "p99_ms": 18.116916,
+          "p99_9_ms": 18.116916,
+          "max_ms": 18.116916
+        }
+      }
+    },
+    {
+      "name": "no-usable-trigram-02",
+      "group": "no-usable-trigram",
+      "pattern": "-\u003e",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 635413,
+          "lines": 16368522
+        },
+        "trawl": {
+          "files": 635413,
+          "lines": 16368522
+        },
+        "zoekt": {
+          "files": 635413,
+          "lines": 16368522
+        },
+        "zoekt-limited": {
+          "files": 7391,
+          "lines": 89910
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50025.427333
+        ],
+        "trawl": [
+          218.930708,
+          223.253542,
+          221.483292
+        ],
+        "zoekt": [
+          1406.654584,
+          1561.793709,
+          1437.660084
+        ],
+        "zoekt-limited": [
+          50.946917,
+          52.012958,
+          51.397041
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50025.427333,
+          "p50_ms": 50025.427333,
+          "p90_ms": 50025.427333,
+          "p99_ms": 50025.427333,
+          "p99_9_ms": 50025.427333,
+          "max_ms": 50025.427333
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 221.22251400000002,
+          "p50_ms": 221.483292,
+          "p90_ms": 223.253542,
+          "p99_ms": 223.253542,
+          "p99_9_ms": 223.253542,
+          "max_ms": 223.253542
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1468.7027923333333,
+          "p50_ms": 1437.660084,
+          "p90_ms": 1561.793709,
+          "p99_ms": 1561.793709,
+          "p99_9_ms": 1561.793709,
+          "max_ms": 1561.793709
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 51.452305333333335,
+          "p50_ms": 51.397041,
+          "p90_ms": 52.012958,
+          "p99_ms": 52.012958,
+          "p99_9_ms": 52.012958,
+          "max_ms": 52.012958
+        }
+      }
+    },
+    {
+      "name": "no-usable-trigram-03",
+      "group": "no-usable-trigram",
+      "pattern": ";;",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 23979,
+          "lines": 882003
+        },
+        "trawl": {
+          "files": 23979,
+          "lines": 882003
+        },
+        "zoekt": {
+          "files": 23979,
+          "lines": 882003
+        },
+        "zoekt-limited": {
+          "files": 9533,
+          "lines": 280514
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49287.347542
+        ],
+        "trawl": [
+          148.0325,
+          159.956458,
+          158.23675
+        ],
+        "zoekt": [
+          317.865291,
+          320.362041,
+          338.202708
+        ],
+        "zoekt-limited": [
+          219.024417,
+          206.764875,
+          201.560375
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49287.347542,
+          "p50_ms": 49287.347542,
+          "p90_ms": 49287.347542,
+          "p99_ms": 49287.347542,
+          "p99_9_ms": 49287.347542,
+          "max_ms": 49287.347542
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 155.40856933333333,
+          "p50_ms": 158.23675,
+          "p90_ms": 159.956458,
+          "p99_ms": 159.956458,
+          "p99_9_ms": 159.956458,
+          "max_ms": 159.956458
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 325.47668,
+          "p50_ms": 320.362041,
+          "p90_ms": 338.202708,
+          "p99_ms": 338.202708,
+          "p99_9_ms": 338.202708,
+          "max_ms": 338.202708
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 209.11655566666664,
+          "p50_ms": 206.764875,
+          "p90_ms": 219.024417,
+          "p99_ms": 219.024417,
+          "p99_9_ms": 219.024417,
+          "max_ms": 219.024417
+        }
+      }
+    },
+    {
+      "name": "no-usable-trigram-04",
+      "group": "no-usable-trigram",
+      "pattern": "[0-9]{8}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 297922,
+          "lines": 13434372
+        },
+        "trawl": {
+          "files": 297922,
+          "lines": 13434372
+        },
+        "zoekt": {
+          "files": 297922,
+          "lines": 13434372
+        },
+        "zoekt-limited": {
+          "files": 9597,
+          "lines": 197063
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49878.180709
+        ],
+        "trawl": [
+          325.795333,
+          344.271208,
+          338.6845
+        ],
+        "zoekt": [
+          28961.588625,
+          28879.794833,
+          29006.597834
+        ],
+        "zoekt-limited": [
+          1653.091542,
+          1684.385166,
+          1743.878833
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49878.180709,
+          "p50_ms": 49878.180709,
+          "p90_ms": 49878.180709,
+          "p99_ms": 49878.180709,
+          "p99_9_ms": 49878.180709,
+          "max_ms": 49878.180709
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 336.250347,
+          "p50_ms": 338.6845,
+          "p90_ms": 344.271208,
+          "p99_ms": 344.271208,
+          "p99_9_ms": 344.271208,
+          "max_ms": 344.271208
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 28949.32709733333,
+          "p50_ms": 28961.588625,
+          "p90_ms": 29006.597834,
+          "p99_ms": 29006.597834,
+          "p99_9_ms": 29006.597834,
+          "max_ms": 29006.597834
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1693.7851803333333,
+          "p50_ms": 1684.385166,
+          "p90_ms": 1743.878833,
+          "p99_ms": 1743.878833,
+          "p99_9_ms": 1743.878833,
+          "max_ms": 1743.878833
+        }
+      }
+    },
+    {
+      "name": "no-usable-trigram-05",
+      "group": "no-usable-trigram",
+      "pattern": "[A-Z]{20}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 16073,
+          "lines": 180568
+        },
+        "trawl": {
+          "files": 16073,
+          "lines": 180568
+        },
+        "zoekt": {
+          "files": 16073,
+          "lines": 180568
+        },
+        "zoekt-limited": {
+          "files": 8707,
+          "lines": 61941
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50385.077166
+        ],
+        "trawl": [
+          408.369625,
+          418.460917,
+          430.476042
+        ],
+        "zoekt": [
+          30540.73125,
+          30539.922625,
+          30607.670166
+        ],
+        "zoekt-limited": [
+          24679.2635,
+          25312.730375,
+          24526.48275
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50385.077166,
+          "p50_ms": 50385.077166,
+          "p90_ms": 50385.077166,
+          "p99_ms": 50385.077166,
+          "p99_9_ms": 50385.077166,
+          "max_ms": 50385.077166
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 419.10219466666666,
+          "p50_ms": 418.460917,
+          "p90_ms": 430.476042,
+          "p99_ms": 430.476042,
+          "p99_9_ms": 430.476042,
+          "max_ms": 430.476042
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 30562.774680333332,
+          "p50_ms": 30540.73125,
+          "p90_ms": 30607.670166,
+          "p99_ms": 30607.670166,
+          "p99_9_ms": 30607.670166,
+          "max_ms": 30607.670166
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 24839.492208333333,
+          "p50_ms": 24679.2635,
+          "p90_ms": 25312.730375,
+          "p99_ms": 25312.730375,
+          "p99_9_ms": 25312.730375,
+          "max_ms": 25312.730375
+        }
+      }
+    },
+    {
+      "name": "no-usable-trigram-06",
+      "group": "no-usable-trigram",
+      "pattern": "^.{200}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 214531,
+          "lines": 2989386
+        },
+        "trawl": {
+          "files": 214531,
+          "lines": 2989386
+        },
+        "zoekt": {
+          "files": 214646,
+          "lines": 2990185
+        },
+        "zoekt-limited": {
+          "files": 8647,
+          "lines": 117706
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50966.670375
+        ],
+        "trawl": [
+          3011.908709,
+          3020.261166,
+          3014.492917
+        ],
+        "zoekt": [
+          27634.289792,
+          27355.758,
+          27519.452875
+        ],
+        "zoekt-limited": [
+          5563.259584,
+          5723.486125,
+          5455.309708
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50966.670375,
+          "p50_ms": 50966.670375,
+          "p90_ms": 50966.670375,
+          "p99_ms": 50966.670375,
+          "p99_9_ms": 50966.670375,
+          "max_ms": 50966.670375
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 3015.554264,
+          "p50_ms": 3014.492917,
+          "p90_ms": 3020.261166,
+          "p99_ms": 3020.261166,
+          "p99_9_ms": 3020.261166,
+          "max_ms": 3020.261166
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 27503.166889,
+          "p50_ms": 27519.452875,
+          "p90_ms": 27634.289792,
+          "p99_ms": 27634.289792,
+          "p99_9_ms": 27634.289792,
+          "max_ms": 27634.289792
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 5580.685139,
+          "p50_ms": 5563.259584,
+          "p90_ms": 5723.486125,
+          "p99_ms": 5723.486125,
+          "p99_9_ms": 5723.486125,
+          "max_ms": 5723.486125
+        }
+      }
+    },
+    {
+      "name": "no-usable-trigram-07",
+      "group": "no-usable-trigram",
+      "pattern": "[0-9a-f]{40}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 53450,
+          "lines": 1399343
+        },
+        "trawl": {
+          "files": 53450,
+          "lines": 1399343
+        },
+        "zoekt": {
+          "files": 53450,
+          "lines": 1399343
+        },
+        "zoekt-limited": {
+          "files": 9111,
+          "lines": 177102
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50593.07975
+        ],
+        "trawl": [
+          795.284459,
+          879.395542,
+          876.8125
+        ],
+        "zoekt": [
+          41240.676875,
+          41526.381375,
+          42083.572125
+        ],
+        "zoekt-limited": [
+          18547.617917,
+          18257.678875,
+          18244.9895
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50593.07975,
+          "p50_ms": 50593.07975,
+          "p90_ms": 50593.07975,
+          "p99_ms": 50593.07975,
+          "p99_9_ms": 50593.07975,
+          "max_ms": 50593.07975
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 850.4975003333334,
+          "p50_ms": 876.8125,
+          "p90_ms": 879.395542,
+          "p99_ms": 879.395542,
+          "p99_9_ms": 879.395542,
+          "max_ms": 879.395542
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 41616.87679166666,
+          "p50_ms": 41526.381375,
+          "p90_ms": 42083.572125,
+          "p99_ms": 42083.572125,
+          "p99_9_ms": 42083.572125,
+          "max_ms": 42083.572125
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 18350.095430666664,
+          "p50_ms": 18257.678875,
+          "p90_ms": 18547.617917,
+          "p99_ms": 18547.617917,
+          "p99_9_ms": 18547.617917,
+          "max_ms": 18547.617917
+        }
+      }
+    },
+    {
+      "name": "no-usable-trigram-08",
+      "group": "no-usable-trigram",
+      "pattern": "[aeiou]{6}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 6076,
+          "lines": 38077
+        },
+        "trawl": {
+          "files": 6076,
+          "lines": 38077
+        },
+        "zoekt": {
+          "files": 6076,
+          "lines": 38077
+        },
+        "zoekt-limited": {
+          "files": 4305,
+          "lines": 24551
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50717.991125
+        ],
+        "trawl": [
+          325.417833,
+          341.607042,
+          355.550708
+        ],
+        "zoekt": [
+          34855.671333,
+          34259.297042,
+          33666.259792
+        ],
+        "zoekt-limited": [
+          31450.054,
+          32566.107292,
+          32758.323958
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50717.991125,
+          "p50_ms": 50717.991125,
+          "p90_ms": 50717.991125,
+          "p99_ms": 50717.991125,
+          "p99_9_ms": 50717.991125,
+          "max_ms": 50717.991125
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 340.8585276666667,
+          "p50_ms": 341.607042,
+          "p90_ms": 355.550708,
+          "p99_ms": 355.550708,
+          "p99_9_ms": 355.550708,
+          "max_ms": 355.550708
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 34260.409389,
+          "p50_ms": 34259.297042,
+          "p90_ms": 34855.671333,
+          "p99_ms": 34855.671333,
+          "p99_9_ms": 34855.671333,
+          "max_ms": 34855.671333
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 32258.16175,
+          "p50_ms": 32566.107292,
+          "p90_ms": 32758.323958,
+          "p99_ms": 32758.323958,
+          "p99_9_ms": 32758.323958,
+          "max_ms": 32758.323958
+        }
+      }
+    },
+    {
+      "name": "no-usable-trigram-09",
+      "group": "no-usable-trigram",
+      "pattern": "^[^ \\t#/*]",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 3130440,
+          "lines": 116413392
+        },
+        "trawl": {
+          "files": 3130440,
+          "lines": 116413392
+        },
+        "zoekt": {
+          "files": 3171939,
+          "lines": 116433339
+        },
+        "zoekt-limited": {
+          "files": 3305,
+          "lines": 148837
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          51504.87725
+        ],
+        "trawl": [
+          3108.266,
+          3261.093084,
+          3143.789209
+        ],
+        "zoekt": [
+          25847.035833,
+          25760.871291,
+          25677.294583
+        ],
+        "zoekt-limited": [
+          699.753042,
+          690.834417,
+          711.851375
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 51504.87725,
+          "p50_ms": 51504.87725,
+          "p90_ms": 51504.87725,
+          "p99_ms": 51504.87725,
+          "p99_9_ms": 51504.87725,
+          "max_ms": 51504.87725
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 3171.049431,
+          "p50_ms": 3143.789209,
+          "p90_ms": 3261.093084,
+          "p99_ms": 3261.093084,
+          "p99_9_ms": 3261.093084,
+          "max_ms": 3261.093084
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 25761.733902333333,
+          "p50_ms": 25760.871291,
+          "p90_ms": 25847.035833,
+          "p99_ms": 25847.035833,
+          "p99_9_ms": 25847.035833,
+          "max_ms": 25847.035833
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 700.8129446666667,
+          "p50_ms": 699.753042,
+          "p90_ms": 711.851375,
+          "p99_ms": 711.851375,
+          "p99_9_ms": 711.851375,
+          "max_ms": 711.851375
+        }
+      }
+    },
+    {
+      "name": "no-match-01",
+      "group": "no-match",
+      "pattern": "spin_lock_irqsave_and_dance",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 0,
+          "lines": 0
+        },
+        "trawl": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt-limited": {
+          "files": 0,
+          "lines": 0
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49456.095125
+        ],
+        "trawl": [
+          0.744083,
+          0.74225,
+          0.808083
+        ],
+        "zoekt": [
+          0.7175,
+          0.665583,
+          0.739959
+        ],
+        "zoekt-limited": [
+          0.986334,
+          1.054041,
+          1.096959
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49456.095125,
+          "p50_ms": 49456.095125,
+          "p90_ms": 49456.095125,
+          "p99_ms": 49456.095125,
+          "p99_9_ms": 49456.095125,
+          "max_ms": 49456.095125
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.7648053333333333,
+          "p50_ms": 0.744083,
+          "p90_ms": 0.808083,
+          "p99_ms": 0.808083,
+          "p99_9_ms": 0.808083,
+          "max_ms": 0.808083
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 0.7076806666666666,
+          "p50_ms": 0.7175,
+          "p90_ms": 0.739959,
+          "p99_ms": 0.739959,
+          "p99_9_ms": 0.739959,
+          "max_ms": 0.739959
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.045778,
+          "p50_ms": 1.054041,
+          "p90_ms": 1.096959,
+          "p99_ms": 1.096959,
+          "p99_9_ms": 1.096959,
+          "max_ms": 1.096959
+        }
+      }
+    },
+    {
+      "name": "no-match-02",
+      "group": "no-match",
+      "pattern": "EXPORT_SYMBOL_TRAWL(",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 0,
+          "lines": 0
+        },
+        "trawl": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt-limited": {
+          "files": 0,
+          "lines": 0
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49007.452708
+        ],
+        "trawl": [
+          0.357625,
+          0.531291,
+          0.542333
+        ],
+        "zoekt": [
+          0.726958,
+          0.599708,
+          0.716625
+        ],
+        "zoekt-limited": [
+          0.693041,
+          0.764,
+          0.722708
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49007.452708,
+          "p50_ms": 49007.452708,
+          "p90_ms": 49007.452708,
+          "p99_ms": 49007.452708,
+          "p99_9_ms": 49007.452708,
+          "max_ms": 49007.452708
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.477083,
+          "p50_ms": 0.531291,
+          "p90_ms": 0.542333,
+          "p99_ms": 0.542333,
+          "p99_9_ms": 0.542333,
+          "max_ms": 0.542333
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 0.681097,
+          "p50_ms": 0.716625,
+          "p90_ms": 0.726958,
+          "p99_ms": 0.726958,
+          "p99_9_ms": 0.726958,
+          "max_ms": 0.726958
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 0.7265830000000001,
+          "p50_ms": 0.722708,
+          "p90_ms": 0.764,
+          "p99_ms": 0.764,
+          "p99_9_ms": 0.764,
+          "max_ms": 0.764
+        }
+      }
+    },
+    {
+      "name": "no-match-03",
+      "group": "no-match",
+      "pattern": "zqxjkvbwpzqxjk",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 0,
+          "lines": 0
+        },
+        "trawl": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt-limited": {
+          "files": 0,
+          "lines": 0
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49495.927625
+        ],
+        "trawl": [
+          0.755125,
+          0.681875,
+          0.558666
+        ],
+        "zoekt": [
+          0.549375,
+          0.604042,
+          0.489667
+        ],
+        "zoekt-limited": [
+          0.90725,
+          0.746291,
+          1.239542
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49495.927625,
+          "p50_ms": 49495.927625,
+          "p90_ms": 49495.927625,
+          "p99_ms": 49495.927625,
+          "p99_9_ms": 49495.927625,
+          "max_ms": 49495.927625
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.665222,
+          "p50_ms": 0.681875,
+          "p90_ms": 0.755125,
+          "p99_ms": 0.755125,
+          "p99_9_ms": 0.755125,
+          "max_ms": 0.755125
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 0.5476946666666667,
+          "p50_ms": 0.549375,
+          "p90_ms": 0.604042,
+          "p99_ms": 0.604042,
+          "p99_9_ms": 0.604042,
+          "max_ms": 0.604042
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 0.9643609999999999,
+          "p50_ms": 0.90725,
+          "p90_ms": 1.239542,
+          "p99_ms": 1.239542,
+          "p99_9_ms": 1.239542,
+          "max_ms": 1.239542
+        }
+      }
+    },
+    {
+      "name": "no-match-04",
+      "group": "no-match",
+      "pattern": "static struct return int",
+      "literal": true,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 0,
+          "lines": 0
+        },
+        "trawl": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt-limited": {
+          "files": 0,
+          "lines": 0
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          48775.114709
+        ],
+        "trawl": [
+          22.788,
+          24.34075,
+          22.380166
+        ],
+        "zoekt": [
+          7.732042,
+          6.717542,
+          6.817292
+        ],
+        "zoekt-limited": [
+          6.945375,
+          8.610458,
+          7.088625
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 48775.114709,
+          "p50_ms": 48775.114709,
+          "p90_ms": 48775.114709,
+          "p99_ms": 48775.114709,
+          "p99_9_ms": 48775.114709,
+          "max_ms": 48775.114709
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 23.169638666666668,
+          "p50_ms": 22.788,
+          "p90_ms": 24.34075,
+          "p99_ms": 24.34075,
+          "p99_9_ms": 24.34075,
+          "max_ms": 24.34075
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 7.088958666666667,
+          "p50_ms": 6.817292,
+          "p90_ms": 7.732042,
+          "p99_ms": 7.732042,
+          "p99_9_ms": 7.732042,
+          "max_ms": 7.732042
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 7.548152666666667,
+          "p50_ms": 7.088625,
+          "p90_ms": 8.610458,
+          "p99_ms": 8.610458,
+          "p99_9_ms": 8.610458,
+          "max_ms": 8.610458
+        }
+      }
+    },
+    {
+      "name": "no-match-05",
+      "group": "no-match",
+      "pattern": "struct trawl_[a-z]+_ops",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 0,
+          "lines": 0
+        },
+        "trawl": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt-limited": {
+          "files": 0,
+          "lines": 0
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49387.867833
+        ],
+        "trawl": [
+          0.429958,
+          0.642708,
+          0.404667
+        ],
+        "zoekt": [
+          2.961625,
+          2.76825,
+          2.513583
+        ],
+        "zoekt-limited": [
+          3.2915,
+          2.764584,
+          4.067584
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49387.867833,
+          "p50_ms": 49387.867833,
+          "p90_ms": 49387.867833,
+          "p99_ms": 49387.867833,
+          "p99_9_ms": 49387.867833,
+          "max_ms": 49387.867833
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.4924443333333333,
+          "p50_ms": 0.429958,
+          "p90_ms": 0.642708,
+          "p99_ms": 0.642708,
+          "p99_9_ms": 0.642708,
+          "max_ms": 0.642708
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 2.7478193333333336,
+          "p50_ms": 2.76825,
+          "p90_ms": 2.961625,
+          "p99_ms": 2.961625,
+          "p99_9_ms": 2.961625,
+          "max_ms": 2.961625
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 3.374556,
+          "p50_ms": 3.2915,
+          "p90_ms": 4.067584,
+          "p99_ms": 4.067584,
+          "p99_9_ms": 4.067584,
+          "max_ms": 4.067584
+        }
+      }
+    },
+    {
+      "name": "no-match-06",
+      "group": "no-match",
+      "pattern": "return -ENOTREALLY[0-9]*;",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 0,
+          "lines": 0
+        },
+        "trawl": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt-limited": {
+          "files": 0,
+          "lines": 0
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          49289.050209
+        ],
+        "trawl": [
+          0.582458,
+          0.64925,
+          0.7515
+        ],
+        "zoekt": [
+          1.439625,
+          1.462292,
+          1.830458
+        ],
+        "zoekt-limited": [
+          1.969083,
+          1.540959,
+          2.084917
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 49289.050209,
+          "p50_ms": 49289.050209,
+          "p90_ms": 49289.050209,
+          "p99_ms": 49289.050209,
+          "p99_9_ms": 49289.050209,
+          "max_ms": 49289.050209
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.6610693333333334,
+          "p50_ms": 0.64925,
+          "p90_ms": 0.7515,
+          "p99_ms": 0.7515,
+          "p99_9_ms": 0.7515,
+          "max_ms": 0.7515
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 1.5774583333333334,
+          "p50_ms": 1.462292,
+          "p90_ms": 1.830458,
+          "p99_ms": 1.830458,
+          "p99_9_ms": 1.830458,
+          "max_ms": 1.830458
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 1.8649863333333334,
+          "p50_ms": 1.969083,
+          "p90_ms": 2.084917,
+          "p99_ms": 2.084917,
+          "p99_9_ms": 2.084917,
+          "max_ms": 2.084917
+        }
+      }
+    },
+    {
+      "name": "no-match-07",
+      "group": "no-match",
+      "pattern": "mutex_lock\\(\u0026xyzzy[0-9]+\\)",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 0,
+          "lines": 0
+        },
+        "trawl": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt-limited": {
+          "files": 0,
+          "lines": 0
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          48915.83425
+        ],
+        "trawl": [
+          0.572625,
+          0.431458,
+          0.525625
+        ],
+        "zoekt": [
+          0.547292,
+          0.60875,
+          0.682708
+        ],
+        "zoekt-limited": [
+          0.936875,
+          0.916291,
+          0.92325
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 48915.83425,
+          "p50_ms": 48915.83425,
+          "p90_ms": 48915.83425,
+          "p99_ms": 48915.83425,
+          "p99_9_ms": 48915.83425,
+          "max_ms": 48915.83425
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 0.5099026666666667,
+          "p50_ms": 0.525625,
+          "p90_ms": 0.572625,
+          "p99_ms": 0.572625,
+          "p99_9_ms": 0.572625,
+          "max_ms": 0.572625
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 0.6129166666666667,
+          "p50_ms": 0.60875,
+          "p90_ms": 0.682708,
+          "p99_ms": 0.682708,
+          "p99_9_ms": 0.682708,
+          "max_ms": 0.682708
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 0.9254720000000001,
+          "p50_ms": 0.92325,
+          "p90_ms": 0.936875,
+          "p99_ms": 0.936875,
+          "p99_9_ms": 0.936875,
+          "max_ms": 0.936875
+        }
+      }
+    },
+    {
+      "name": "no-match-08",
+      "group": "no-match",
+      "pattern": "[QXZ]{12}_[qxz]{12}",
+      "literal": false,
+      "case_insensitive": false,
+      "answers": {
+        "ripgrep": {
+          "files": 0,
+          "lines": 0
+        },
+        "trawl": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt": {
+          "files": 0,
+          "lines": 0
+        },
+        "zoekt-limited": {
+          "files": 0,
+          "lines": 0
+        }
+      },
+      "latencies_ms": {
+        "ripgrep": [
+          50368.124334
+        ],
+        "trawl": [
+          2.379458,
+          2.315375,
+          2.681167
+        ],
+        "zoekt": [
+          28885.545875,
+          29363.172,
+          29126.992875
+        ],
+        "zoekt-limited": [
+          28586.372417,
+          28972.83275,
+          29327.810084
+        ]
+      },
+      "summary": {
+        "ripgrep": {
+          "count": 1,
+          "mean_ms": 50368.124334,
+          "p50_ms": 50368.124334,
+          "p90_ms": 50368.124334,
+          "p99_ms": 50368.124334,
+          "p99_9_ms": 50368.124334,
+          "max_ms": 50368.124334
+        },
+        "trawl": {
+          "count": 3,
+          "mean_ms": 2.458666666666667,
+          "p50_ms": 2.379458,
+          "p90_ms": 2.681167,
+          "p99_ms": 2.681167,
+          "p99_9_ms": 2.681167,
+          "max_ms": 2.681167
+        },
+        "zoekt": {
+          "count": 3,
+          "mean_ms": 29125.236916666665,
+          "p50_ms": 29126.992875,
+          "p90_ms": 29363.172,
+          "p99_ms": 29363.172,
+          "p99_9_ms": 29363.172,
+          "max_ms": 29363.172
+        },
+        "zoekt-limited": {
+          "count": 3,
+          "mean_ms": 28962.338417000003,
+          "p50_ms": 28972.83275,
+          "p90_ms": 29327.810084,
+          "p99_ms": 29327.810084,
+          "p99_9_ms": 29327.810084,
+          "max_ms": 29327.810084
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "rare-literal",
+      "queries": 10,
+      "summary": {
+        "ripgrep": {
+          "count": 10,
+          "mean_ms": 49403.2369417,
+          "p50_ms": 49344.294375,
+          "p90_ms": 49549.741583,
+          "p99_ms": 49637.760333,
+          "p99_9_ms": 49637.760333,
+          "max_ms": 49637.760333
+        },
+        "trawl": {
+          "count": 30,
+          "mean_ms": 0.8311472333333333,
+          "p50_ms": 0.5705,
+          "p90_ms": 0.827042,
+          "p99_ms": 3.175291,
+          "p99_9_ms": 3.175291,
+          "max_ms": 3.175291
+        },
+        "zoekt": {
+          "count": 30,
+          "mean_ms": 3.0173207333333334,
+          "p50_ms": 1.428458,
+          "p90_ms": 3.46925,
+          "p99_ms": 17.023083,
+          "p99_9_ms": 17.023083,
+          "max_ms": 17.023083
+        },
+        "zoekt-limited": {
+          "count": 30,
+          "mean_ms": 3.458270833333333,
+          "p50_ms": 1.75225,
+          "p90_ms": 3.816834,
+          "p99_ms": 19.550833,
+          "p99_9_ms": 19.550833,
+          "max_ms": 19.550833
+        }
+      }
+    },
+    {
+      "name": "common-literal",
+      "queries": 10,
+      "summary": {
+        "ripgrep": {
+          "count": 10,
+          "mean_ms": 49721.4020167,
+          "p50_ms": 49464.76575,
+          "p90_ms": 50539.397958,
+          "p99_ms": 50734.410959,
+          "p99_9_ms": 50734.410959,
+          "max_ms": 50734.410959
+        },
+        "trawl": {
+          "count": 30,
+          "mean_ms": 2.2181235333333333,
+          "p50_ms": 2.002292,
+          "p90_ms": 3.0355,
+          "p99_ms": 4.824166,
+          "p99_9_ms": 4.824166,
+          "max_ms": 4.824166
+        },
+        "zoekt": {
+          "count": 30,
+          "mean_ms": 3.8112292333333335,
+          "p50_ms": 3.591458,
+          "p90_ms": 7.007208,
+          "p99_ms": 7.667667,
+          "p99_9_ms": 7.667667,
+          "max_ms": 7.667667
+        },
+        "zoekt-limited": {
+          "count": 30,
+          "mean_ms": 2.0065763666666667,
+          "p50_ms": 1.75125,
+          "p90_ms": 2.36475,
+          "p99_ms": 4.373167,
+          "p99_9_ms": 4.373167,
+          "max_ms": 4.373167
+        }
+      }
+    },
+    {
+      "name": "very-common-literal",
+      "queries": 8,
+      "summary": {
+        "ripgrep": {
+          "count": 8,
+          "mean_ms": 49992.30195325,
+          "p50_ms": 49963.074708,
+          "p90_ms": 50432.749917,
+          "p99_ms": 50432.749917,
+          "p99_9_ms": 50432.749917,
+          "max_ms": 50432.749917
+        },
+        "trawl": {
+          "count": 24,
+          "mean_ms": 101.30908845833333,
+          "p50_ms": 92.664,
+          "p90_ms": 197.577958,
+          "p99_ms": 217.050041,
+          "p99_9_ms": 217.050041,
+          "max_ms": 217.050041
+        },
+        "zoekt": {
+          "count": 24,
+          "mean_ms": 571.1588766250001,
+          "p50_ms": 476.031625,
+          "p90_ms": 1277.067208,
+          "p99_ms": 1301.180041,
+          "p99_9_ms": 1301.180041,
+          "max_ms": 1301.180041
+        },
+        "zoekt-limited": {
+          "count": 24,
+          "mean_ms": 6.707394083333334,
+          "p50_ms": 5.9775,
+          "p90_ms": 9.890458,
+          "p99_ms": 10.765958,
+          "p99_9_ms": 10.765958,
+          "max_ms": 10.765958
+        }
+      }
+    },
+    {
+      "name": "regex-with-literal",
+      "queries": 12,
+      "summary": {
+        "ripgrep": {
+          "count": 12,
+          "mean_ms": 49573.74201058334,
+          "p50_ms": 49385.234375,
+          "p90_ms": 50249.481458,
+          "p99_ms": 50265.65975,
+          "p99_9_ms": 50265.65975,
+          "max_ms": 50265.65975
+        },
+        "trawl": {
+          "count": 36,
+          "mean_ms": 5.391341499999999,
+          "p50_ms": 3.978709,
+          "p90_ms": 11.431625,
+          "p99_ms": 14.838125,
+          "p99_9_ms": 14.838125,
+          "max_ms": 14.838125
+        },
+        "zoekt": {
+          "count": 36,
+          "mean_ms": 172.55988322222223,
+          "p50_ms": 31.087666,
+          "p90_ms": 306.940292,
+          "p99_ms": 1476.8235,
+          "p99_9_ms": 1476.8235,
+          "max_ms": 1476.8235
+        },
+        "zoekt-limited": {
+          "count": 36,
+          "mean_ms": 152.99746761111112,
+          "p50_ms": 9.80025,
+          "p90_ms": 338.567166,
+          "p99_ms": 1383.860458,
+          "p99_9_ms": 1383.860458,
+          "max_ms": 1383.860458
+        }
+      }
+    },
+    {
+      "name": "alternation",
+      "queries": 9,
+      "summary": {
+        "ripgrep": {
+          "count": 9,
+          "mean_ms": 49741.30377788889,
+          "p50_ms": 49449.293833,
+          "p90_ms": 52230.74625,
+          "p99_ms": 52230.74625,
+          "p99_9_ms": 52230.74625,
+          "max_ms": 52230.74625
+        },
+        "trawl": {
+          "count": 27,
+          "mean_ms": 22.527660555555556,
+          "p50_ms": 9.657125,
+          "p90_ms": 120.972,
+          "p99_ms": 124.593833,
+          "p99_9_ms": 124.593833,
+          "max_ms": 124.593833
+        },
+        "zoekt": {
+          "count": 27,
+          "mean_ms": 23.033288629629627,
+          "p50_ms": 6.519208,
+          "p90_ms": 87.164417,
+          "p99_ms": 108.488625,
+          "p99_9_ms": 108.488625,
+          "max_ms": 108.488625
+        },
+        "zoekt-limited": {
+          "count": 27,
+          "mean_ms": 5.963577111111111,
+          "p50_ms": 5.523625,
+          "p90_ms": 11.004333,
+          "p99_ms": 13.181584,
+          "p99_9_ms": 13.181584,
+          "max_ms": 13.181584
+        }
+      }
+    },
+    {
+      "name": "case-insensitive",
+      "queries": 10,
+      "summary": {
+        "ripgrep": {
+          "count": 10,
+          "mean_ms": 49921.9793833,
+          "p50_ms": 49619.2015,
+          "p90_ms": 50636.051625,
+          "p99_ms": 51736.830459,
+          "p99_9_ms": 51736.830459,
+          "max_ms": 51736.830459
+        },
+        "trawl": {
+          "count": 30,
+          "mean_ms": 11.739326366666667,
+          "p50_ms": 5.547375,
+          "p90_ms": 29.274,
+          "p99_ms": 34.019167,
+          "p99_9_ms": 34.019167,
+          "max_ms": 34.019167
+        },
+        "zoekt": {
+          "count": 30,
+          "mean_ms": 25.4733972,
+          "p50_ms": 7.044292,
+          "p90_ms": 44.326083,
+          "p99_ms": 159.490292,
+          "p99_9_ms": 159.490292,
+          "max_ms": 159.490292
+        },
+        "zoekt-limited": {
+          "count": 30,
+          "mean_ms": 21.870369433333334,
+          "p50_ms": 6.48575,
+          "p90_ms": 36.770666,
+          "p99_ms": 124.490125,
+          "p99_9_ms": 124.490125,
+          "max_ms": 124.490125
+        }
+      }
+    },
+    {
+      "name": "class-heavy-regex",
+      "queries": 10,
+      "summary": {
+        "ripgrep": {
+          "count": 10,
+          "mean_ms": 50048.7508709,
+          "p50_ms": 49753.965792,
+          "p90_ms": 51005.682125,
+          "p99_ms": 51659.22175,
+          "p99_9_ms": 51659.22175,
+          "max_ms": 51659.22175
+        },
+        "trawl": {
+          "count": 30,
+          "mean_ms": 461.60231533333337,
+          "p50_ms": 308.697291,
+          "p90_ms": 891.883167,
+          "p99_ms": 1884.518083,
+          "p99_9_ms": 1884.518083,
+          "max_ms": 1884.518083
+        },
+        "zoekt": {
+          "count": 30,
+          "mean_ms": 27292.130440166668,
+          "p50_ms": 31894.451416,
+          "p90_ms": 37608.606875,
+          "p99_ms": 41364.750833,
+          "p99_9_ms": 41364.750833,
+          "max_ms": 41364.750833
+        },
+        "zoekt-limited": {
+          "count": 30,
+          "mean_ms": 12111.407540299999,
+          "p50_ms": 5636.252166,
+          "p90_ms": 22154.439791,
+          "p99_ms": 37210.408875,
+          "p99_9_ms": 37210.408875,
+          "max_ms": 37210.408875
+        }
+      }
+    },
+    {
+      "name": "no-usable-trigram",
+      "queries": 9,
+      "summary": {
+        "ripgrep": {
+          "count": 9,
+          "mean_ms": 50445.34165277777,
+          "p50_ms": 50593.07975,
+          "p90_ms": 51504.87725,
+          "p99_ms": 51504.87725,
+          "p99_9_ms": 51504.87725,
+          "max_ms": 51504.87725
+        },
+        "trawl": {
+          "count": 27,
+          "mean_ms": 975.8191281481481,
+          "p50_ms": 344.271208,
+          "p90_ms": 3108.266,
+          "p99_ms": 3261.093084,
+          "p99_9_ms": 3261.093084,
+          "max_ms": 3261.093084
+        },
+        "zoekt": {
+          "count": 27,
+          "mean_ms": 21517.555148074076,
+          "p50_ms": 27519.452875,
+          "p90_ms": 41240.676875,
+          "p99_ms": 42083.572125,
+          "p99_9_ms": 42083.572125,
+          "max_ms": 42083.572125
+        },
+        "zoekt-limited": {
+          "count": 27,
+          "mean_ms": 9300.047733037038,
+          "p50_ms": 1684.385166,
+          "p90_ms": 31450.054,
+          "p99_ms": 32758.323958,
+          "p99_9_ms": 32758.323958,
+          "max_ms": 32758.323958
+        }
+      }
+    },
+    {
+      "name": "no-match",
+      "queries": 8,
+      "summary": {
+        "ripgrep": {
+          "count": 8,
+          "mean_ms": 49336.933349125,
+          "p50_ms": 49289.050209,
+          "p90_ms": 50368.124334,
+          "p99_ms": 50368.124334,
+          "p99_9_ms": 50368.124334,
+          "max_ms": 50368.124334
+        },
+        "trawl": {
+          "count": 24,
+          "mean_ms": 3.649854,
+          "p50_ms": 0.64925,
+          "p90_ms": 22.380166,
+          "p99_ms": 24.34075,
+          "p99_9_ms": 24.34075,
+          "max_ms": 24.34075
+        },
+        "zoekt": {
+          "count": 24,
+          "mean_ms": 3642.4000677500003,
+          "p50_ms": 0.739959,
+          "p90_ms": 28885.545875,
+          "p99_ms": 29363.172,
+          "p99_9_ms": 29363.172,
+          "max_ms": 29363.172
+        },
+        "zoekt-limited": {
+          "count": 24,
+          "mean_ms": 3622.3485382500003,
+          "p50_ms": 1.239542,
+          "p90_ms": 28586.372417,
+          "p99_ms": 29327.810084,
+          "p99_9_ms": 29327.810084,
+          "max_ms": 29327.810084
+        }
+      }
+    }
+  ],
+  "notes": [
+    "One tool was measured after the other, each with the machine for itself.",
+    "Zoekt's index: 66.02 GB, too much for the 48 GB of memory to keep all of it cached."
+  ]
+}

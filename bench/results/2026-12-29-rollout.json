@@ -1,0 +1,73 @@
+{
+  "setup": {
+    "date": "2026-12-29",
+    "commit": "af3e4d34aabc0af5787da108d23ae51b4b3a2458",
+    "modified": false,
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "ram_bytes": 51539607552,
+    "os": "macOS 27.2 arm64",
+    "go": "go1.27.5"
+  },
+  "steps": [
+    {
+      "step": "restart",
+      "sent": 6520,
+      "failed": 0,
+      "incomplete": 0,
+      "mixed": 0,
+      "wrong": 0,
+      "answered_by": {
+        "e5cca9ec3b5e7a6c": 6520
+      }
+    },
+    {
+      "step": "evictions",
+      "sent": 6520,
+      "failed": 0,
+      "incomplete": 0,
+      "mixed": 0,
+      "wrong": 0,
+      "answered_by": {
+        "e5cca9ec3b5e7a6c": 6520
+      }
+    },
+    {
+      "step": "index-update",
+      "sent": 6520,
+      "failed": 0,
+      "incomplete": 0,
+      "mixed": 0,
+      "wrong": 0,
+      "answered_by": {
+        "e51d75842f56bd66": 5046,
+        "e5cca9ec3b5e7a6c": 1474
+      }
+    },
+    {
+      "step": "index-back",
+      "sent": 6520,
+      "failed": 0,
+      "incomplete": 0,
+      "mixed": 0,
+      "wrong": 0,
+      "answered_by": {
+        "e51d75842f56bd66": 1463,
+        "e5cca9ec3b5e7a6c": 5057
+      }
+    },
+    {
+      "step": "two-index-updates",
+      "sent": 6520,
+      "failed": 0,
+      "incomplete": 0,
+      "mixed": 0,
+      "wrong": 0,
+      "answered_by": {
+        "2eb490cf9d382101": 4312,
+        "e51d75842f56bd66": 703,
+        "e5cca9ec3b5e7a6c": 1505
+      }
+    }
+  ]
+}

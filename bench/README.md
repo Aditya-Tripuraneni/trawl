@@ -14,6 +14,9 @@ bench/run.sh --clean  # deletes everything the benchmarks put into data/, but no
 counts agree. Its reports say that
 the times are not to be used.
 
+[`results/`](results) has the reports of the last measurements. While `mix` was measured, somebody used the computer for a moment. An earlier run, disturbed
+in the same way, agrees: Trawl was 5.21 and 5.25 times as fast as Zoekt in the geometric mean.
+
 It needs `git`, `go`, `ripgrep` and the engine's build dependencies, and some 10 GB of disk for `linux`, and by estimate 30 GB for `mix` or 80 GB for `huge`. Close
 other programs first.
 
@@ -116,9 +119,9 @@ experimental. In Zoekt a negated class such as `[^)]` also matches a line break,
   can help. Trawl sends one when a shard takes longer than 95% of its recent searches did, and half of a shard's searches go to the slow replica. If
   more than a tenth of those were held up, that limit would itself become the delay. So `tail` shows what backups do about a replica with hiccups, not
   about one that is slow most of the time.
-- In `tail`, 16 replicas, the query server and the load generator share one machine. Each replica has one thread. With two, the parts of one search
-  could need more cores than there are, and in some runs the load generator then sent 1% of the searches more than 4 ms late. That was the only reason
-  for the choice.
+- In `tail`, 16 replicas, the query server and the load generator share one machine, and one search uses up to 16 threads. At 100 searches a second they
+  overlapped so often that the load generator sent 1% of them 2 to 3 ms late, so `tail` sends 50, with which that is less than 0.1 ms. A run in which it is
+  more than 1 ms does not count. That was the only reason for the choice.
 - The engine looks for the rarest bytes of a pattern first. Which bytes are rare it takes from a fixed table, made from samples of the 20
   repositories that only `huge` contains. For the other corpora it is therefore neutral, for `huge` it is not. The table affects the speed, never
   the results.

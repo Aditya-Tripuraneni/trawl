@@ -1,0 +1,324 @@
+{
+  "setup": {
+    "date": "2026-12-30",
+    "commit": "af3e4d34aabc0af5787da108d23ae51b4b3a2458",
+    "modified": false,
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "ram_bytes": 51539607552,
+    "os": "macOS 27.2 arm64",
+    "go": "go1.27.5"
+  },
+  "options": {
+    "corpus": "linux",
+    "shards": 8,
+    "replicas": 2,
+    "workers_per_replica": 1,
+    "qps": 50,
+    "seconds_per_run": 60,
+    "rounds": 3,
+    "query_groups": "rare-literal,common-literal,regex-with-literal,alternation,case-insensitive,no-match",
+    "delay_ms": 200,
+    "delay_fraction": 0.05,
+    "backup_budget": 0.1,
+    "rehearsal": false
+  },
+  "repos": [
+    {
+      "name": "linux",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
+      "tag": "v7.3.11",
+      "commit": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f"
+    }
+  ],
+  "results": [
+    {
+      "one_replica_slow": false,
+      "backup_requests": false,
+      "round": 1,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 3.892708,
+        "p99": 32.842,
+        "p99_9": 38.84575,
+        "max": 41.004
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.064583,
+        "held_back": 0
+      },
+      "backups_sent": 0,
+      "backup_wins": 0,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0
+    },
+    {
+      "one_replica_slow": false,
+      "backup_requests": true,
+      "round": 1,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 4.030708,
+        "p99": 33.697417,
+        "p99_9": 74.69175,
+        "max": 113.373917
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.560833,
+        "held_back": 0
+      },
+      "backups_sent": 1431,
+      "backup_wins": 16,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0.05110714285714286
+    },
+    {
+      "one_replica_slow": false,
+      "backup_requests": false,
+      "round": 2,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 3.965458,
+        "p99": 32.310875,
+        "p99_9": 37.2535,
+        "max": 40.824708
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.067041,
+        "held_back": 0
+      },
+      "backups_sent": 0,
+      "backup_wins": 0,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0
+    },
+    {
+      "one_replica_slow": false,
+      "backup_requests": true,
+      "round": 2,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 3.9965,
+        "p99": 31.870542,
+        "p99_9": 37.649417,
+        "max": 42.554667
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.328042,
+        "held_back": 0
+      },
+      "backups_sent": 1500,
+      "backup_wins": 12,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0.05357142857142857
+    },
+    {
+      "one_replica_slow": false,
+      "backup_requests": false,
+      "round": 3,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 3.91275,
+        "p99": 33.024417,
+        "p99_9": 37.874959,
+        "max": 38.216667
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.075709,
+        "held_back": 0
+      },
+      "backups_sent": 0,
+      "backup_wins": 0,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0
+    },
+    {
+      "one_replica_slow": false,
+      "backup_requests": true,
+      "round": 3,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 3.926541,
+        "p99": 34.614,
+        "p99_9": 38.93625,
+        "max": 43.711791
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.842125,
+        "held_back": 0
+      },
+      "backups_sent": 1425,
+      "backup_wins": 6,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0.05089285714285714
+    },
+    {
+      "one_replica_slow": true,
+      "backup_requests": false,
+      "round": 1,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 4.047042,
+        "p99": 206.167542,
+        "p99_9": 217.740583,
+        "max": 225.736708
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.066667,
+        "held_back": 0
+      },
+      "backups_sent": 0,
+      "backup_wins": 0,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0
+    },
+    {
+      "one_replica_slow": true,
+      "backup_requests": true,
+      "round": 1,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 4.021333,
+        "p99": 32.3515,
+        "p99_9": 38.965166,
+        "max": 41.263458
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.530583,
+        "held_back": 0
+      },
+      "backups_sent": 1439,
+      "backup_wins": 77,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0.05139285714285714
+    },
+    {
+      "one_replica_slow": true,
+      "backup_requests": false,
+      "round": 2,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 3.983667,
+        "p99": 204.114459,
+        "p99_9": 215.643125,
+        "max": 231.04225
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.063125,
+        "held_back": 0
+      },
+      "backups_sent": 0,
+      "backup_wins": 0,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0
+    },
+    {
+      "one_replica_slow": true,
+      "backup_requests": true,
+      "round": 2,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 4.066792,
+        "p99": 33.367458,
+        "p99_9": 37.351458,
+        "max": 42.176333
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.561125,
+        "held_back": 0
+      },
+      "backups_sent": 1486,
+      "backup_wins": 90,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0.05307142857142857
+    },
+    {
+      "one_replica_slow": true,
+      "backup_requests": false,
+      "round": 3,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 3.994666,
+        "p99": 206.597291,
+        "p99_9": 220.017666,
+        "max": 228.961375
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.065791,
+        "held_back": 0
+      },
+      "backups_sent": 0,
+      "backup_wins": 0,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0
+    },
+    {
+      "one_replica_slow": true,
+      "backup_requests": true,
+      "round": 3,
+      "sent": 3000,
+      "incomplete": 0,
+      "errors": 0,
+      "latency_ms": {
+        "p50": 4.100375,
+        "p99": 34.205291,
+        "p99_9": 39.961791,
+        "max": 47.107541
+      },
+      "error_messages": null,
+      "generator": {
+        "fell_behind": false,
+        "lag_p99_ms": 0.259083,
+        "held_back": 0
+      },
+      "backups_sent": 1505,
+      "backup_wins": 99,
+      "backups_put_off": 0,
+      "extra_requests_fraction": 0.05375
+    }
+  ]
+}
