@@ -107,6 +107,10 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
+// MaxLimit is the most files, and lines per file, that one search can ask for. The
+// totals count all of them.
+const MaxLimit = 1000
+
 // Query holds the parameters of GET /api/search. Zero values are left to the
 // server, which has a default for each.
 type Query struct {

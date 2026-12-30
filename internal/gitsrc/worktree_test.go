@@ -60,7 +60,7 @@ func TestChanged(t *testing.T) {
 	}
 	repo.Write(".gitignore", "*.log\n")
 	repo.CommitAll()
-	if got, err := Changed(t.Context(), repo.Dir, true); err != nil || len(got) != 0 {
+	if got, err := FindChanges(t.Context(), repo.Dir, true); err != nil || len(got.Changed)+len(got.New) != 0 {
 		t.Errorf("right after a commit: got %q, %v, want none", got, err)
 	}
 
@@ -76,19 +76,18 @@ func TestChanged(t *testing.T) {
 	repo.Write("untracked/b.txt", "new\n")
 	repo.Write("ignored.log", "new\n")
 
-	// Of a renamed file both names count: one is missing from the index, and the
-	// other is in it but no longer there.
-	tracked := []string{"deleted.txt", "dir/with space\n.txt", "edited.txt", "new name.txt", "old name.txt", "staged.txt"}
+	// A renamed file is one that is gone, and one that is new.
+	changed := []string{"deleted.txt", "dir/with space\n.txt", "edited.txt", "old name.txt", "staged.txt"}
 	for _, tc := range []struct {
 		untracked bool
-		want      []string
+		added     []string
 	}{
-		{false, tracked},
-		{true, append(slices.Clone(tracked), "untracked/a.txt", "untracked/b.txt")},
+		{false, []string{"new name.txt"}},
+		{true, []string{"new name.txt", "untracked/a.txt", "untracked/b.txt"}},
 	} {
-		got, err := Changed(t.Context(), repo.Dir, tc.untracked)
-		if err != nil || !slices.Equal(got, tc.want) {
-			t.Errorf("untracked %v: got %q, %v, want %q", tc.untracked, got, err, tc.want)
+		got, err := FindChanges(t.Context(), repo.Dir, tc.untracked)
+		if err != nil || !slices.Equal(got.Changed, changed) || !slices.Equal(got.New, tc.added) {
+			t.Errorf("untracked %v: got %q, %v, want %q and %q", tc.untracked, got, err, changed, tc.added)
 		}
 	}
 }
@@ -103,9 +102,9 @@ func TestChangedIgnoresSettings(t *testing.T) {
 	repo.Git("config", "status.renames", "copies")
 	repo.Git("mv", "a.txt", "b.txt")
 	repo.Write("new.txt", "new\n")
-	got, err := Changed(t.Context(), repo.Dir, true)
-	if want := []string{"a.txt", "b.txt", "new.txt"}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("got %q, %v, want %q", got, err, want)
+	got, err := FindChanges(t.Context(), repo.Dir, true)
+	if err != nil || !slices.Equal(got.Changed, []string{"a.txt"}) || !slices.Equal(got.New, []string{"b.txt", "new.txt"}) {
+		t.Errorf("got %q, %v", got, err)
 	}
 }
 

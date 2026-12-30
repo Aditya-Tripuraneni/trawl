@@ -77,15 +77,13 @@ func (o *options) needsPattern() bool {
 	return !(o.status || o.stop || o.clear || o.mcp || o.setup || o.version)
 }
 
-func parseFlags(args []string, stderr io.Writer) (*options, error) {
+// parseFlags prints the help to stdout if args ask for it, and else explains errors
+// on stderr.
+func parseFlags(args []string, stdout, stderr io.Writer) (*options, error) {
 	opts := &options{}
 	q := &opts.query
 	fs := flag.NewFlagSet("trawl", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() {
-		fmt.Fprint(stderr, usage)
-		fs.PrintDefaults()
-	}
+	fs.SetOutput(io.Discard)
 	fs.BoolVar(&q.CaseInsensitive, "i", false, "ignore case")
 	fs.BoolVar(&q.Literal, "F", false, "take PATTERN as plain text")
 	fs.StringVar(&q.Repo, "repo", "", "search only repositories whose name matches this `regex`")
@@ -97,15 +95,19 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	fs.StringVar(&opts.server, "server", os.Getenv("TRAWL_SERVER"), "`URL` of a trawl server to ask; $TRAWL_SERVER sets the default")
 	fs.BoolVar(&opts.status, "status", false, "list the projects that have an index, instead of searching")
 	fs.BoolVar(&opts.stop, "stop", false, "stop the servers in the background, instead of searching")
-	fs.BoolVar(&opts.clear, "clear", false, "stop them and delete all indexes, instead of searching")
+	fs.BoolVar(&opts.clear, "clear", false, "stop the servers in the background and delete all indexes, instead of searching")
 	fs.BoolVar(&opts.setup, "setup", false, "connect the coding agents on this machine to trawl, after asking")
 	fs.BoolVar(&opts.mcp, "mcp", false, "answer a coding agent, which starts trawl with this option, over stdin and stdout")
 	fs.BoolVar(&opts.version, "version", false, "print the version")
 	patterns, err := parseAnywhere(fs, args)
-	if err != nil {
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprint(stdout, usage)
+		fs.SetOutput(stdout)
+		fs.PrintDefaults()
 		return nil, err
 	}
 	switch {
+	case err != nil:
 	case !opts.needsPattern():
 		if len(patterns) > 0 {
 			err = errors.New("-status, -stop, -clear, -setup, -mcp and -version go without a pattern")
@@ -114,8 +116,8 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 		err = errors.New("no pattern given")
 	case len(patterns) > 1:
 		err = errors.New("more than one pattern given; put quotes around a pattern with spaces, and use -file to search only some files")
-	case q.MaxFiles < 1 || q.MaxLines < 1:
-		err = errors.New("-max-files and -max-lines must be at least 1")
+	case q.MaxFiles < 1 || q.MaxLines < 1 || q.MaxFiles > api.MaxLimit || q.MaxLines > api.MaxLimit:
+		err = fmt.Errorf("-max-files and -max-lines must be between 1 and %d", api.MaxLimit)
 	case q.Timeout <= 0:
 		err = errors.New("-timeout must be positive")
 	}
@@ -149,7 +151,7 @@ func parseAnywhere(fs *flag.FlagSet, args []string) (others []string, err error)
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, color bool) int {
-	opts, err := parseFlags(args, stderr)
+	opts, err := parseFlags(args, stdout, stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
@@ -172,6 +174,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, color boo
 	if err != nil {
 		// The text may quote the server or the pattern.
 		fmt.Fprintf(stderr, "trawl: %s\n", visible(err.Error()))
+		if refused, ok := errors.AsType[*api.Error](err); ok && refused.Code == api.CodeInvalidQuery && !opts.query.Literal {
+			fmt.Fprintln(stderr, "trawl: use -F to search for plain text instead of a regular expression")
+		}
 		return exitError
 	}
 

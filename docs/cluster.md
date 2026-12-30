@@ -20,8 +20,8 @@ In a git repository:
 
 ```sh
 trawl-ingest --repo my-project=. --shards 1 --out /tmp/index
-trawl-shard --segment /tmp/index/current/shard-000.seg --listen 127.0.0.1:9000 &
-trawl-server --shards 127.0.0.1:9000 --listen 127.0.0.1:8080 &
+trawl-shard --segment /tmp/index/current/shard-000.seg --listen 127.0.0.1:9000 & shard=$!
+trawl-server --shards 127.0.0.1:9000 --listen 127.0.0.1:8080 & server=$!
 ```
 
 Then open http://127.0.0.1:8080, or search from the command line:
@@ -29,7 +29,7 @@ Then open http://127.0.0.1:8080, or search from the command line:
 ```sh
 trawl -server http://127.0.0.1:8080 'TODO|FIXME'
 curl 'http://127.0.0.1:8080/api/search?q=TODO'
-kill %1 %2   # stops both servers
+kill $server $shard
 ```
 
 `--repo` can be given many times. With several shards and replicas, `--shards` of the server lists them as `host1:9000,host2:9000;host1:9001,host2:9001`:

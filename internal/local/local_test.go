@@ -220,16 +220,16 @@ func TestProjectsAreKeptApart(t *testing.T) {
 func TestChangedFilesAreNamed(t *testing.T) {
 	cfg, repo := newConfig(t), newRepo(t)
 	p := mustOpen(t, cfg, repo.Dir)
-	for _, want := range [][]string{nil, {"main.go", "new.go"}} {
-		for _, name := range want {
+	for _, tc := range []struct{ changed, added []string }{{nil, nil}, {[]string{"main.go"}, []string{"new.go"}}} {
+		for _, name := range append(tc.changed, tc.added...) {
 			repo.Write(name, "func edited() {}\n")
 		}
 		answer, err := p.Search(t.Context(), api.Query{Pattern: "edited"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(answer.Changed, want) || answer.NewFilesUnknown {
-			t.Errorf("got changed files %q, unknown %v, want %q", answer.Changed, answer.NewFilesUnknown, want)
+		if !slices.Equal(answer.Changed, tc.changed) || !slices.Equal(answer.New, tc.added) || answer.NewFilesUnknown {
+			t.Errorf("got changed files %q, new ones %q, unknown %v, want %+v", answer.Changed, answer.New, answer.NewFilesUnknown, tc)
 		}
 	}
 }
@@ -362,7 +362,15 @@ func TestErrorsAreExplained(t *testing.T) {
 		}
 	}
 	check("no repository", search(t.TempDir(), "x"), "not in a git repository")
+	check("line break", search(newRepo(t).Dir, "a\nb"), "line break")
+	if err := Clear(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
 	check("no commit", search(gittest.New(t).Dir, "x"), "has no commits yet")
+	eventually(t, "no server is left that has nothing to search", func() bool {
+		all, err := List(t.Context(), cfg)
+		return err == nil && len(all) == 1 && all[0].PID == 0
+	})
 	check("invalid pattern", search(newRepo(t).Dir, "("), "missing )")
 
 	broken := cfg

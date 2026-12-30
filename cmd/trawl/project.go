@@ -82,7 +82,10 @@ func searchProject(ctx context.Context, opts *options, stdout, stderr io.Writer,
 	}
 	project, err := local.Open(ctx, cfg, here)
 	if err != nil {
-		return nil, fmt.Errorf("%w; go to a project, or name a server with -server", err)
+		if errors.Is(err, local.ErrNoProject) {
+			err = fmt.Errorf("%w; go to a project, or name a server with -server", err)
+		}
+		return nil, err
 	}
 	project.Waiting = func() {
 		fmt.Fprintf(stderr, "trawl: building an index of %s, for this and later searches\n", visible(project.Top()))
@@ -100,7 +103,7 @@ func searchProject(ctx context.Context, opts *options, stdout, stderr io.Writer,
 	if err != nil {
 		return nil, fmt.Errorf("writing output: %w", err)
 	}
-	if note := changedNote(answer, name); note != "" {
+	for _, note := range changeNotes(answer, name) {
 		fmt.Fprintf(stderr, "trawl: %s\n", visible(note))
 	}
 	return answer.SearchResponse, nil
@@ -113,41 +116,46 @@ func nameFrom(here, top string) func(string) string {
 	if real, err := filepath.EvalSymlinks(here); err == nil {
 		here = real
 	}
-	prefix, err := filepath.Rel(here, top)
-	if err != nil {
-		prefix = top
+	return func(path string) string {
+		full := filepath.Join(top, path)
+		if name, err := filepath.Rel(here, full); err == nil {
+			return name
+		}
+		return full
 	}
-	return func(path string) string { return filepath.Join(prefix, path) }
 }
 
-// changedNote says which files have changed since the commit that was searched. It
-// returns "" if none has.
-func changedNote(answer *local.Answer, name func(string) string) string {
-	const most = 3 // names
-	n := len(answer.Changed)
-	var note string
-	if n > 0 {
+// changeNotes says which files differ from the commit that was searched.
+func changeNotes(answer *local.Answer, name func(string) string) []string {
+	list := func(paths []string) string {
+		const most = 3
 		var names []string
-		for _, path := range answer.Changed[:min(n, most)] {
+		for _, path := range paths[:min(len(paths), most)] {
 			names = append(names, name(path))
 		}
-		list := strings.Join(names, ", ")
-		if n > most {
-			list += fmt.Sprintf(" and %d more", n-most)
+		text := strings.Join(names, ", ")
+		if len(paths) > most {
+			text += fmt.Sprintf(" and %d more", len(paths)-most)
 		}
-		note = fmt.Sprintf("%s changed since the last commit, which is what was searched: %s", count(n, "file"), list)
+		return text
+	}
+	var notes []string
+	switch n := len(answer.Changed); {
+	case n == 1:
+		notes = append(notes, "1 file changed since the last commit, and was searched as it was then: "+list(answer.Changed))
+	case n > 1:
+		notes = append(notes, fmt.Sprintf("%d files changed since the last commit, and were searched as they were then: %s", n, list(answer.Changed)))
+	}
+	switch n := len(answer.New); {
+	case n == 1:
+		notes = append(notes, "1 new file was not searched, because it is not committed: "+list(answer.New))
+	case n > 1:
+		notes = append(notes, fmt.Sprintf("%d new files were not searched, because they are not committed: %s", n, list(answer.New)))
 	}
 	if answer.NewFilesUnknown {
-		note = strings.TrimPrefix(note+"; new files were not looked for, as that takes long here", "; ")
+		notes = append(notes, "files that git does not track were not looked for, as that takes long here")
 	}
-	return note
-}
-
-func count(n int, what string) string {
-	if n != 1 {
-		what += "s"
-	}
-	return fmt.Sprintf("%d %s", n, what)
+	return notes
 }
 
 // manage runs one of the options that take no pattern.
@@ -174,9 +182,15 @@ func manage(ctx context.Context, opts *options, stdout io.Writer) error {
 	case err != nil:
 		return err
 	case opts.stop:
-		return local.Stop(ctx, cfg)
+		if err = local.Stop(ctx, cfg); err == nil {
+			_, err = fmt.Fprintln(stdout, "No server is running any more.")
+		}
+		return err
 	case opts.clear:
-		return local.Clear(ctx, cfg)
+		if err = local.Clear(ctx, cfg); err == nil {
+			_, err = fmt.Fprintln(stdout, "No server is running any more, and all indexes are deleted.")
+		}
+		return err
 	}
 	all, err := local.List(ctx, cfg)
 	if err != nil {

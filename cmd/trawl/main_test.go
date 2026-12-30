@@ -167,6 +167,7 @@ func TestBadUsage(t *testing.T) {
 		{[]string{"foo", "--", "-i"}, "more than one pattern"},
 		{[]string{"foo", "bar"}, "more than one pattern"},
 		{[]string{"-max-files", "0", "foo"}, "-max-files"},
+		{[]string{"-max-lines", "1001", "foo"}, "between 1 and 1000"},
 		{[]string{"-timeout", "0s", "foo"}, "-timeout"},
 		{[]string{"-nonsense", "foo"}, "nonsense"},
 		{[]string{"-server", "localhost:8080", "foo"}, "http://host:port"},
@@ -178,6 +179,25 @@ func TestBadUsage(t *testing.T) {
 		if !strings.Contains(errs.String(), tc.want) {
 			t.Errorf("%q: stderr %q does not mention %q", tc.args, errs.String(), tc.want)
 		}
+		// All of the help would hide it.
+		if n := strings.Count(errs.String(), "\n"); n > 2 {
+			t.Errorf("%q: %d lines for an error", tc.args, n)
+		}
+	}
+}
+
+func TestHelp(t *testing.T) {
+	var out, errs bytes.Buffer
+	if exit := run(t.Context(), []string{"-h"}, &out, &errs, false); exit != 0 || !strings.Contains(out.String(), "-max-files") || errs.Len() != 0 {
+		t.Errorf("exit %d, output %q, stderr %q", exit, out.String(), errs.String())
+	}
+}
+
+// The server cuts very long lines, and the match can be in the part that is gone.
+func TestMatchBeyondTheCutIsMentioned(t *testing.T) {
+	body := `{"files":[{"repo":"r","path":"p","lines":[{"number":1,"text":"ab","truncated":true,"ranges":[]}]}],"stats":{"lines_matched":1}}`
+	if _, stdout, _, _ := trawl(t, 200, body, false, "x"); stdout != "r/p:1:ab... [match is further right]\n" {
+		t.Errorf("got %q", stdout)
 	}
 }
 

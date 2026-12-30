@@ -11,7 +11,8 @@ internal/local/project.go:251:func newHTTPClient(dir string) *http.Client {
 ```
 
 - **Nothing to set up.** Go to a git project and search. The first search builds an index, and later ones use it.
-- **Every match.** Trawl finds exactly the lines that a full scan would, and gives exact totals. If something may be missing, it says so.
+- **Every match.** Trawl finds exactly the lines that a full scan of the same files would, and gives exact totals. If a search could not finish, it
+  says so. Binary files, very large files and changes that are not committed are [not searched](docs/getting-started.md#what-is-searched).
 - **Made for agents, too.** One command connects Claude Code, Codex and Cursor. Your code stays on your machine.
 - **Fast when it matters.** In the Linux kernel, with 96,000 files, a typical search takes the index 2.3 ms. A tool without an index has to read
   every file, which takes ripgrep 0.8 s. [All results](docs/results.md), also where others are faster.
@@ -35,7 +36,7 @@ trawl -F 'a.b(c)'               # plain text
 trawl -i -file '\.go$' timeout  # ignore case, only in Go files
 ```
 
-Trawl searches the last commit. If you have changed files since then, it names them. [Getting started](docs/getting-started.md) has the rest.
+Trawl searches the last commit. It names files that you have changed or added since then. [Getting started](docs/getting-started.md) has the rest.
 
 ## Connect your coding agent
 

@@ -70,7 +70,7 @@ that start at once settle by a file lock which of them stays.
   answers with the query server's code. So all that is tested for a cluster also holds here.
 - **New commits.** Before each search, the server asks git for the current commit. If it is not the one in the index, it builds a new one, starts new
   shards on it, and changes over. The search waits for this, because an answer from an old commit would be wrong without anyone noticing.
-- **Changed files.** While the search runs, git is asked which files differ from the commit. This does not change the answer, which only names them.
+- **Changed files.** Once for each search, git is asked which files differ from the commit. This does not change the answer, which only names them.
   Finding files that git does not know can take seconds, so it is given up after a tenth of a second, and the answer says that.
 - **Nothing left behind.** The server stops after 30 minutes without a search. A `trawl-shard` stops when its standard input ends, which the system sees to if
   the server is killed. An index that was not used for 30 days is deleted when a server for any project starts.

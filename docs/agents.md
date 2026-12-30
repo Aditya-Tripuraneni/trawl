@@ -5,7 +5,7 @@ know about it:
 
 ```
 3 matching lines in 1 file, all shown. Paths are relative to /home/me/my-project.
-NOT SEARCHED: the uncommitted changes in 1 file, which only count as last committed: cmd/main.go
+OLD VERSION SEARCHED: 1 file has uncommitted changes, which were not searched: cmd/main.go
 
 internal/ingest/corpus.go
 108: // hasLongLine reports whether a line is longer than maxLineBytes, not counting
@@ -70,8 +70,8 @@ Agents usually ask you before they use a new tool. In Claude Code, answer that i
 | `pattern` | The regular expression, in [RE2 syntax](https://github.com/google/re2/wiki/Syntax) |
 | `literal` | Take the pattern as plain text |
 | `ignore_case` | Ignore upper and lower case |
-| `files` | Only files whose path in the project matches this regular expression |
-| `directory` | An absolute path in the project to search. By default that is the directory in which the agent was started |
-| `max_files`, `max_lines` | How many files to show (20), and how many lines of each (5) |
+| `files` | Only files whose path from the top of the project matches this regular expression |
+| `directory` | The absolute path of any directory in the project to search. It only chooses the project, which is always searched as a whole. By default it is the directory in which the agent was started |
+| `max_files`, `max_lines` | How many files to show (20), and how many lines of each (5). No more than 1000 |
 
-It searches what `trawl` itself would: see [What is searched](getting-started.md#what-is-searched).
+`$TRAWL_SERVER` makes no difference to it: agents search projects on this machine. It searches what `trawl` itself would: see [What is searched](getting-started.md#what-is-searched).

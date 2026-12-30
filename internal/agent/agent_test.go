@@ -118,7 +118,7 @@ func TestArguments(t *testing.T) {
 		f.query.MaxFiles != 7 || f.query.MaxLines != 8 {
 		t.Errorf("everything: got directory %q, query %+v", f.dir, f.query)
 	}
-	for _, arguments := range []map[string]any{{}, {"pattern": ""}, {"pattern": "x", "max_files": 0}, {"pattern": "x", "max_lines": -1}, {"pattern": "x", "path": "y"}} {
+	for _, arguments := range []map[string]any{{}, {"pattern": ""}, {"pattern": "x", "max_files": 0}, {"pattern": "x", "max_files": 1001}, {"pattern": "x", "max_lines": -1}, {"pattern": "x", "path": "y"}} {
 		if text, failed := callSearch(t, f, arguments); !failed {
 			t.Errorf("%v: got %q, want an error", arguments, text)
 		}
@@ -132,9 +132,27 @@ func TestNoMatches(t *testing.T) {
 	}
 }
 
+// An agent must not take a filter that fits no file for proof that text is missing.
+func TestNoMatchesWithAFilter(t *testing.T) {
+	text, _ := callSearch(t, &fakeSearch{answer: answer(0, 0)}, map[string]any{"pattern": "x", "files": `^lib/.*\.go$`})
+	want := "No matches in the files of /home/me/project whose path matches ^lib/.*\\.go$. " +
+		"Paths are compared from there, such as src/main.go, so check that this fits any file.\n"
+	if text != want {
+		t.Errorf("got %q, want %q", text, want)
+	}
+}
+
+func TestMatchBeyondTheCut(t *testing.T) {
+	l := line(1, "ab")
+	l.Truncated = true
+	if text, _ := callSearch(t, &fakeSearch{answer: answer(1, 1, file("a.js", 1, l))}, map[string]any{"pattern": "x"}); !strings.Contains(text, "1: ab... [match is further right]\n") {
+		t.Errorf("got\n%s", text)
+	}
+}
+
 func TestSaysWhatIsLeftOut(t *testing.T) {
 	text, _ := callSearch(t, &fakeSearch{answer: answer(30, 200, file("a.go", 12, line(1, "x"), line(2, "x")))}, map[string]any{"pattern": "x"})
-	for _, want := range []string{"200 matching lines in 30 files; the 2 lines below", "max_files", "\na.go (12 matching lines)\n"} {
+	for _, want := range []string{"200 matching lines in 30 files; 2 of these lines, from 1 file, are shown.", "max_files", "\na.go (12 matching lines)\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
@@ -156,16 +174,21 @@ func TestNamesChangedFiles(t *testing.T) {
 	a := answer(0, 0)
 	a.Changed = []string{"a.go", "b.go"}
 	text, _ := callSearch(t, &fakeSearch{answer: a}, map[string]any{"pattern": "x"})
-	if want := "NOT SEARCHED: the uncommitted changes in 2 files, which only count as last committed: a.go, b.go"; !strings.Contains(text, want) {
+	if want := "OLD VERSION SEARCHED: 2 files have uncommitted changes, which were not searched: a.go, b.go\n"; !strings.Contains(text, want) {
 		t.Errorf("no %q in\n%s", want, text)
 	}
-	a.Changed = nil
+	a.Changed, a.New = nil, []string{"c.go"}
+	text, _ = callSearch(t, &fakeSearch{answer: a}, map[string]any{"pattern": "x"})
+	if want := "NOT SEARCHED: 1 new file that is not committed: c.go\n"; !strings.Contains(text, want) || strings.Contains(text, "OLD VERSION") {
+		t.Errorf("no %q in\n%s", want, text)
+	}
+	a.New = nil
 	for i := range 100 {
 		a.Changed = append(a.Changed, fmt.Sprintf("file%d.go", i))
 	}
 	a.NewFilesUnknown = true
 	text, _ = callSearch(t, &fakeSearch{answer: a}, map[string]any{"pattern": "x"})
-	if !strings.Contains(text, "in 100 files") || !strings.Contains(text, "file19.go and 80 more") || strings.Contains(text, "file20.go") {
+	if !strings.Contains(text, "100 files have") || !strings.Contains(text, "file19.go and 80 more") || strings.Contains(text, "file20.go") {
 		t.Errorf("got\n%s", text)
 	}
 	if !strings.Contains(text, "files that git does not track") {
@@ -190,7 +213,7 @@ func TestTotalSizeIsLimited(t *testing.T) {
 	}
 	text, _ := callSearch(t, &fakeSearch{answer: a}, map[string]any{"pattern": "x", "max_files": 1000})
 	shown := strings.Count(text, "\n1: ")
-	if len(text) > maxText+1000 || !strings.Contains(text, fmt.Sprintf("the %d lines below", shown)) {
+	if len(text) > maxText+1000 || !strings.Contains(text, fmt.Sprintf("%d of these lines, from %d files, are shown", shown, shown)) {
 		t.Errorf("got %d bytes with %d lines, starting with\n%.300s", len(text), shown, text)
 	}
 }

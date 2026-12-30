@@ -40,20 +40,24 @@ type Project struct {
 // working tree differ from that.
 type Answer struct {
 	*api.SearchResponse
-	// Changed lists the files that differ from what was searched, as paths from the
-	// top directory.
+	// Changed lists the files of which an old version was searched, and New those
+	// that were not searched at all, as paths from the top directory.
 	Changed []string `json:"changed,omitempty"`
-	// NewFilesUnknown means that Changed lacks the files that git does not know,
+	New     []string `json:"new,omitempty"`
+	// NewFilesUnknown means that New lacks the files that git is not told about,
 	// because finding them would have taken too long.
 	NewFilesUnknown bool `json:"new_files_unknown,omitempty"`
 }
+
+// ErrNoProject means that a directory is not in a project.
+var ErrNoProject = errors.New("not in a git repository with a working tree")
 
 // Open finds the project that dir is in.
 func Open(ctx context.Context, cfg Config, dir string) (*Project, error) {
 	top, err := gitsrc.Top(ctx, dir)
 	if err != nil {
 		if ctx.Err() == nil {
-			err = fmt.Errorf("%s is not in a git repository with a working tree (%w)", dir, err)
+			err = fmt.Errorf("%s is %w (%w)", dir, ErrNoProject, err)
 		}
 		return nil, err
 	}
@@ -80,6 +84,9 @@ func (p *Project) Close() { p.http.CloseIdleConnections() }
 // Search searches the last commit. If there is no index of it yet, that is built
 // first, which the query's timeout does not cover.
 func (p *Project) Search(ctx context.Context, q api.Query) (*Answer, error) {
+	if strings.ContainsAny(q.Pattern, "\r\n") {
+		return nil, errors.New("the pattern has a line break in it, but it is compared with one line at a time")
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // ends git if its answer is no longer needed
 	changes := p.lookForChanges(ctx)
@@ -97,9 +104,11 @@ func (p *Project) Search(ctx context.Context, q api.Query) (*Answer, error) {
 		if err != nil {
 			return nil, err
 		}
-		answer := &Answer{SearchResponse: resp}
-		answer.Changed, answer.NewFilesUnknown, err = changes()
-		return answer, err
+		found, unknown, err := changes()
+		if err != nil {
+			return nil, err
+		}
+		return &Answer{resp, found.Changed, found.New, unknown}, nil
 	}
 }
 
@@ -108,29 +117,29 @@ func (p *Project) Search(ctx context.Context, q api.Query) (*Answer, error) {
 const changesLimit = 100 * time.Millisecond
 
 // lookForChanges starts looking, and returns a function that waits for the result.
-func (p *Project) lookForChanges(ctx context.Context) func() (files []string, newUnknown bool, err error) {
+func (p *Project) lookForChanges(ctx context.Context) func() (found *gitsrc.Changes, newUnknown bool, err error) {
 	type result struct {
-		files []string
-		err   error
+		changes *gitsrc.Changes
+		err     error
 	}
 	look := func(ctx context.Context, untracked bool) <-chan result {
 		found := make(chan result, 1)
 		go func() {
-			files, err := gitsrc.Changed(ctx, p.top, untracked)
-			found <- result{files, err}
+			changes, err := gitsrc.FindChanges(ctx, p.top, untracked)
+			found <- result{changes, err}
 		}()
 		return found
 	}
 	// Stopped at the limit, not only ignored, because it slows down the other one.
 	limited, cancel := context.WithTimeout(ctx, changesLimit)
 	all, tracked := look(limited, true), look(ctx, false)
-	return func() ([]string, bool, error) {
+	return func() (*gitsrc.Changes, bool, error) {
 		defer cancel()
 		if r := <-all; r.err == nil || limited.Err() == nil {
-			return r.files, false, r.err
+			return r.changes, false, r.err
 		}
 		r := <-tracked
-		return r.files, true, r.err
+		return r.changes, true, r.err
 	}
 }
 

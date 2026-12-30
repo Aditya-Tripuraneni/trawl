@@ -14,10 +14,6 @@ import (
 	"github.com/Aditya-Tripuraneni/trawl/internal/cluster"
 )
 
-// maxLimit caps the files, and the lines per file, that one search can ask for.
-// It is the protocol's own cap.
-const maxLimit = 1000
-
 func (h *handler) search(w http.ResponseWriter, r *http.Request) {
 	req, timeout, err := h.parseSearch(r.URL.RawQuery)
 	if err != nil {
@@ -169,5 +165,5 @@ func parseLimit(v url.Values, name string) (uint32, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%s must be a whole number, not %q", name, s)
 	}
-	return uint32(min(n, maxLimit)), nil
+	return uint32(min(n, api.MaxLimit)), nil
 }

@@ -25,11 +25,18 @@ func Top(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
-// Changed returns the files, sorted, whose content in the working tree at top may
-// differ from the last commit. That includes those that were deleted, both names
-// of renamed ones and, if untracked is set, files that git does not know yet and
-// is not told to ignore. Looking for these can take ten times as long.
-func Changed(ctx context.Context, top string, untracked bool) ([]string, error) {
+// Changes are the files, sorted, that differ between a working tree and its last
+// commit.
+type Changes struct {
+	Changed []string // that are in the commit, but have other content now or are gone
+	New     []string // that are not in the commit
+}
+
+// FindChanges returns the changes in the working tree at top. A renamed file is one
+// that is gone, and one that is new. New files that git is not told about yet are
+// included only if untracked is set, but never those that it is told to ignore.
+// Looking for them can take ten times as long.
+func FindChanges(ctx context.Context, top string, untracked bool) (*Changes, error) {
 	top, err := filepath.EvalSymlinks(top) // see newGit
 	if err != nil {
 		return nil, fmt.Errorf("find repository: %w", err)
@@ -45,7 +52,7 @@ func Changed(ctx context.Context, top string, untracked bool) ([]string, error) 
 	if err != nil {
 		return nil, fmt.Errorf("find changed files in %s: %w", top, err)
 	}
-	var files []string
+	changes := &Changes{}
 	for entry := range bytes.SplitSeq(out, []byte{0}) {
 		if len(entry) == 0 {
 			continue // after the last NUL
@@ -53,10 +60,16 @@ func Changed(ctx context.Context, top string, untracked bool) ([]string, error) 
 		if len(entry) < 4 { // "XY path"
 			return nil, fmt.Errorf("find changed files in %s: unexpected entry %q", top, entry)
 		}
-		files = append(files, string(entry[3:]))
+		path := string(entry[3:])
+		if entry[0] == '?' || entry[0] == 'A' {
+			changes.New = append(changes.New, path)
+		} else {
+			changes.Changed = append(changes.Changed, path)
+		}
 	}
-	slices.Sort(files)
-	return files, nil
+	slices.Sort(changes.Changed)
+	slices.Sort(changes.New)
+	return changes, nil
 }
 
 // HasCommits reports whether any branch or tag of the repository at top has a

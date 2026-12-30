@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,9 +68,9 @@ func TestSearchesTheProjectOfTheCurrentDirectory(t *testing.T) {
 	newProject(t)
 	exit, stdout, stderr := runHere(t, "greet")
 	// Paths can be opened from where the user is.
-	if want := []string{"../main.go:3:func main() { greet() }", "greet.go:3:func greet() {}"}; exit != 0 ||
-		strings.Count(stdout, "\n") != 2 || !strings.Contains(stdout, want[0]+"\n") || !strings.Contains(stdout, want[1]+"\n") {
-		t.Errorf("exit %d, output %q, want the lines %q", exit, stdout, want)
+	got := slices.Sorted(strings.Lines(stdout))
+	if want := []string{"../main.go:3:func main() { greet() }\n", "greet.go:3:func greet() {}\n"}; exit != 0 || !slices.Equal(got, want) {
+		t.Errorf("exit %d, output %q, want the lines %q", exit, got, want)
 	}
 	if stderr != "" && !strings.Contains(stderr, "building an index") {
 		t.Errorf("stderr %q", stderr)
@@ -85,23 +86,24 @@ func TestSearchesTheProjectOfTheCurrentDirectory(t *testing.T) {
 func TestSaysWhichFilesChanged(t *testing.T) {
 	repo := newProject(t)
 	repo.Write("main.go", "package main\n")
-	if _, _, stderr := runHere(t, "greet"); !strings.Contains(stderr, "1 file changed since the last commit") || !strings.Contains(stderr, "../main.go") {
-		t.Errorf("stderr %q does not name the changed file", stderr)
+	const changed = "trawl: 1 file changed since the last commit, and was searched as it was then: ../main.go\n"
+	if _, _, stderr := runHere(t, "greet"); !strings.HasSuffix(stderr, changed) {
+		t.Errorf("stderr %q, want %q", stderr, changed)
 	}
 	for _, name := range []string{"a.go", "b.go", "c.go", "d.go", "e.go"} {
 		repo.Write("lib/"+name, "package lib\n")
 	}
 	_, stdout, stderr := runHere(t, "-json", "greet")
-	if !strings.Contains(stderr, "6 files changed") || !strings.Contains(stderr, "and 3 more") {
-		t.Errorf("stderr %q does not count the changed files", stderr)
+	if want := changed + "trawl: 5 new files were not searched, because they are not committed: a.go, b.go, c.go and 2 more\n"; stderr != want {
+		t.Errorf("stderr %q, want %q", stderr, want)
 	}
 	var answer struct {
-		Changed []string
-		Stats   struct {
+		Changed, New []string
+		Stats        struct {
 			Lines int `json:"lines_matched"`
 		}
 	}
-	if err := json.Unmarshal([]byte(stdout), &answer); err != nil || len(answer.Changed) != 6 || answer.Stats.Lines != 2 {
+	if err := json.Unmarshal([]byte(stdout), &answer); err != nil || len(answer.Changed) != 1 || len(answer.New) != 5 || answer.Stats.Lines != 2 {
 		t.Errorf("got %+v, %v from %q", answer, err, stdout)
 	}
 }
@@ -134,6 +136,16 @@ func TestOutsideOfAProject(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if exit, _, stderr := runHere(t, "x"); exit != 2 || !strings.Contains(stderr, "not in a git repository") || !strings.Contains(stderr, "-server") {
 		t.Errorf("exit %d, stderr %q", exit, stderr)
+	}
+}
+
+func TestSaysHowToSearchForPlainText(t *testing.T) {
+	newProject(t)
+	if _, _, stderr := runHere(t, "greet("); !strings.Contains(stderr, "-F") {
+		t.Errorf("stderr %q does not mention -F", stderr)
+	}
+	if _, _, stderr := runHere(t, "-F", "-file", "(", "greet("); strings.Contains(stderr, "-F") {
+		t.Errorf("stderr %q mentions -F, which was given", stderr)
 	}
 }
 

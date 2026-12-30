@@ -65,6 +65,9 @@ func (p printer) printText(l api.Line) {
 	p.print("", visible(text[end:]))
 	if l.Truncated {
 		p.print("", "...")
+		if len(l.Ranges) == 0 {
+			p.print("", " [match is further right]")
+		}
 	}
 }
 

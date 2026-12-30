@@ -139,6 +139,9 @@ func (s *server) handler(programs string, busy *activity, stop func()) http.Hand
 		if err := s.prepare(r.Context()); err != nil {
 			s.log.Error("no index to search", "error", err)
 			writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: api.Error{Code: api.CodeInternal, Message: err.Error()}})
+			if r.Context().Err() == nil && !s.usable() {
+				stop() // the next search tries again
+			}
 		}
 	})
 	mux.HandleFunc("GET "+pathState, func(w http.ResponseWriter, r *http.Request) {
@@ -188,6 +191,17 @@ func (s *server) serves(commit string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.now != nil && s.now.commit == commit && s.now.running()
+}
+
+// usable reports whether there is an index to search, or one is being built.
+func (s *server) usable() bool {
+	if !s.updating.TryLock() {
+		return true
+	}
+	defer s.updating.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.now != nil
 }
 
 // update builds the index of the last commit, unless it exists, and changes over

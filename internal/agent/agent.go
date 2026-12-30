@@ -26,17 +26,17 @@ const instructions = "Searches the code of git projects on this machine through 
 const description = `Finds every line of a git project that matches a regular expression, through an index: milliseconds even in large projects.
 
 The answer starts with exact totals, so you know whether you have seen all matches, and then shows the best files first. ` +
-	`It covers the last commit. If files have uncommitted changes, the answer names them; read or grep those yourself.
+	`It covers the last commit. If there are uncommitted changes, the answer names the files; read or grep those yourself.
 
 The pattern is matched against one line at a time, in RE2 syntax: no lookaround and no backreferences. ` +
-	`Binary files and files over 8 MB are not searched.`
+	`Not searched: binary files, files over 8 MB or with a line over 256 KB, and files that git ignores.`
 
 type input struct {
 	Pattern    string `json:"pattern" jsonschema:"regular expression, such as func \\w+Search"`
 	Literal    bool   `json:"literal,omitempty" jsonschema:"take the pattern as plain text"`
 	IgnoreCase bool   `json:"ignore_case,omitempty" jsonschema:"ignore upper and lower case"`
-	Files      string `json:"files,omitempty" jsonschema:"search only files whose path in the project matches this regular expression, such as \\.go$ or ^internal/"`
-	Directory  string `json:"directory,omitempty" jsonschema:"absolute path of a directory in the project; by default the one you were started in"`
+	Files      string `json:"files,omitempty" jsonschema:"search only files whose path from the top directory of the project matches this regular expression, not a glob, such as \\.go$ or ^internal/"`
+	Directory  string `json:"directory,omitempty" jsonschema:"absolute path of any directory in the project to search, which is always searched as a whole; by default the one you were started in"`
 	MaxFiles   *int   `json:"max_files,omitempty" jsonschema:"how many files to show, 20 by default and at most 1000; 1 is enough if you only need the totals"`
 	MaxLines   *int   `json:"max_lines,omitempty" jsonschema:"how many lines to show of each file, 5 by default and at most 1000"`
 }
@@ -72,7 +72,7 @@ func NewServer(search Search, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: describe(top, answer)}}}, nil, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: describe(top, in.Files, answer)}}}, nil, nil
 	})
 	return server
 }
@@ -91,18 +91,20 @@ func (in input) query() (api.Query, error) {
 	switch {
 	case q.Pattern == "":
 		return q, errors.New("the pattern is empty")
-	case q.MaxFiles < 1 || q.MaxLines < 1:
-		return q, errors.New("max_files and max_lines must be at least 1")
+	case q.MaxFiles < 1 || q.MaxLines < 1 || q.MaxFiles > api.MaxLimit || q.MaxLines > api.MaxLimit:
+		return q, fmt.Errorf("max_files and max_lines must be between 1 and %d", api.MaxLimit)
 	}
 	return q, nil
 }
 
 // describe puts first what decides how much the rest can be relied on.
-func describe(top string, answer *local.Answer) string {
-	matches, shown := list(answer.Files)
+func describe(top, filter string, answer *local.Answer) string {
+	matches, shownFiles, shown := list(answer.Files)
 	var b strings.Builder
 	stats := answer.Stats
 	switch {
+	case stats.LinesMatched == 0 && !answer.Incomplete && filter != "":
+		fmt.Fprintf(&b, "No matches in the files of %s whose path matches %s. Paths are compared from there, such as src/main.go, so check that this fits any file.\n", top, filter)
 	case stats.LinesMatched == 0 && !answer.Incomplete:
 		fmt.Fprintf(&b, "No matches in the %d files of %s.\n", stats.FilesTotal, top)
 	case stats.LinesMatched == 0:
@@ -110,8 +112,8 @@ func describe(top string, answer *local.Answer) string {
 	case shown == stats.LinesMatched:
 		fmt.Fprintf(&b, "%s in %s, all shown. Paths are relative to %s.\n", count(stats.LinesMatched, "matching line"), count(stats.FilesMatched, "file"), top)
 	default:
-		fmt.Fprintf(&b, "%s in %s; the %s below are from the best files. Use a narrower pattern, files, max_files or max_lines to see others. Paths are relative to %s.\n",
-			count(stats.LinesMatched, "matching line"), count(stats.FilesMatched, "file"), count(shown, "line"), top)
+		fmt.Fprintf(&b, "%s in %s; %d of these lines, from %s, are shown. To see others, use a narrower pattern, files, max_files or max_lines. Paths are relative to %s.\n",
+			count(stats.LinesMatched, "matching line"), count(stats.FilesMatched, "file"), shown, count(shownFiles, "file"), top)
 	}
 	if answer.Incomplete {
 		var reasons []string
@@ -120,12 +122,15 @@ func describe(top string, answer *local.Answer) string {
 		}
 		fmt.Fprintf(&b, "INCOMPLETE: matches may be missing, and the totals too low, because %s.\n", strings.Join(reasons, "; "))
 	}
-	if n := len(answer.Changed); n > 0 {
-		names := strings.Join(answer.Changed[:min(n, maxChanged)], ", ")
-		if n > maxChanged {
-			names += fmt.Sprintf(" and %d more", n-maxChanged)
-		}
-		fmt.Fprintf(&b, "NOT SEARCHED: the uncommitted changes in %s, which only count as last committed: %s\n", count(uint64(n), "file"), names)
+	if n := uint64(len(answer.Changed)); n == 1 {
+		fmt.Fprintf(&b, "OLD VERSION SEARCHED: 1 file has uncommitted changes, which were not searched: %s\n", some(answer.Changed))
+	} else if n > 1 {
+		fmt.Fprintf(&b, "OLD VERSION SEARCHED: %d files have uncommitted changes, which were not searched: %s\n", n, some(answer.Changed))
+	}
+	if n := uint64(len(answer.New)); n == 1 {
+		fmt.Fprintf(&b, "NOT SEARCHED: 1 new file that is not committed: %s\n", some(answer.New))
+	} else if n > 1 {
+		fmt.Fprintf(&b, "NOT SEARCHED: %d new files that are not committed: %s\n", n, some(answer.New))
 	}
 	if answer.NewFilesUnknown {
 		b.WriteString("NOT SEARCHED: files that git does not track. There may be some; git status lists them.\n")
@@ -134,8 +139,17 @@ func describe(top string, answer *local.Answer) string {
 	return b.String()
 }
 
-// list returns the matches by file, and how many lines that are.
-func list(files []api.File) (text string, lines uint64) {
+// some returns the first names, and how many more there are.
+func some(names []string) string {
+	text := strings.Join(names[:min(len(names), maxChanged)], ", ")
+	if more := len(names) - maxChanged; more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text
+}
+
+// list returns the matches by file, and how many files and lines that are.
+func list(files []api.File) (text string, shownFiles, lines uint64) {
 	var b strings.Builder
 	for _, f := range files {
 		var part strings.Builder
@@ -151,9 +165,10 @@ func list(files []api.File) (text string, lines uint64) {
 			break
 		}
 		b.WriteString(part.String())
+		shownFiles++
 		lines += uint64(len(f.Lines))
 	}
-	return b.String(), lines
+	return b.String(), shownFiles, lines
 }
 
 // shorten returns the text of a line, or the part around the first match if it is
@@ -179,6 +194,9 @@ func shorten(l api.Line) string {
 	}
 	if end < len(text) || l.Truncated {
 		shortened += "..."
+	}
+	if l.Truncated && len(l.Ranges) == 0 {
+		shortened += " [match is further right]"
 	}
 	return shortened
 }
