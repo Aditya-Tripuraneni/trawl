@@ -113,7 +113,7 @@ func (p *Project) lookForChanges(ctx context.Context) func() (files []string, ne
 		files []string
 		err   error
 	}
-	look := func(untracked bool) <-chan result {
+	look := func(ctx context.Context, untracked bool) <-chan result {
 		found := make(chan result, 1)
 		go func() {
 			files, err := gitsrc.Changed(ctx, p.top, untracked)
@@ -121,21 +121,16 @@ func (p *Project) lookForChanges(ctx context.Context) func() (files []string, ne
 		}()
 		return found
 	}
-	limit := time.After(changesLimit)
-	tracked, all := look(false), look(true)
+	// Stopped at the limit, not only ignored, because it slows down the other one.
+	limited, cancel := context.WithTimeout(ctx, changesLimit)
+	all, tracked := look(limited, true), look(ctx, false)
 	return func() ([]string, bool, error) {
-		select {
-		case r := <-all:
+		defer cancel()
+		if r := <-all; r.err == nil || limited.Err() == nil {
 			return r.files, false, r.err
-		default:
 		}
-		select {
-		case r := <-all:
-			return r.files, false, r.err
-		case <-limit:
-			r := <-tracked
-			return r.files, true, r.err
-		}
+		r := <-tracked
+		return r.files, true, r.err
 	}
 }
 
