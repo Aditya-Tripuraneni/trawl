@@ -103,4 +103,6 @@ ENTRYPOINT ["/usr/local/bin/trawl-server", "--status-listen=127.0.0.1:8081"]
 FROM ${DISTROLESS} AS tools
 COPY --from=go-build /out/trawl /out/trawl-load /usr/local/bin/
 USER 65532:65532
+# Without a server, trawl looks for a project, and there is none here.
+ENV TRAWL_SERVER=http://localhost:8080
 ENTRYPOINT ["/usr/local/bin/trawl"]

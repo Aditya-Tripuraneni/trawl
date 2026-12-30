@@ -1,8 +1,8 @@
-// Command trawl searches code from the terminal, with output like grep's.
+// Command trawl searches code from the terminal, with output like grep's: the git
+// project of the current directory, or what a trawl-server has.
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,8 +30,13 @@ const (
 
 const usage = `Usage: trawl [options] PATTERN
 
-Prints the lines that match PATTERN, a regular expression in RE2 syntax.
-Options go before the pattern. Use -- before a pattern that starts with "-".
+Prints the lines that match PATTERN, a regular expression in RE2 syntax. Use --
+before a pattern that starts with "-".
+
+It searches the last commit of the git project that you are in. The first search
+builds an index, and leaves a server in the background that makes the next ones
+fast. That server follows new commits, and stops after 30 minutes without a search.
+With -server, it asks a trawl server instead.
 
 The exit status is 0 if lines match, 1 if none do, and 2 after an error or if
 some matches may be missing.
@@ -39,6 +44,9 @@ some matches may be missing.
 `
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == serveProject {
+		os.Exit(runProjectServer(os.Args[2]))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	status := run(ctx, os.Args[1:], os.Stdout, os.Stderr, useColor(os.Stdout, os.Getenv))
 	stop()
@@ -56,9 +64,12 @@ func useColor(f *os.File, getenv func(string) string) bool {
 }
 
 type options struct {
-	server string
+	server string // "" for the project of the current directory
 	json   bool
 	query  api.Query
+
+	// Each of these goes without a pattern.
+	status, stop, clear bool
 }
 
 func parseFlags(args []string, stderr io.Writer) (*options, error) {
@@ -70,10 +81,6 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 		fmt.Fprint(stderr, usage)
 		fs.PrintDefaults()
 	}
-	server := os.Getenv("TRAWL_SERVER")
-	if server == "" {
-		server = "http://localhost:8080"
-	}
 	fs.BoolVar(&q.CaseInsensitive, "i", false, "ignore case")
 	fs.BoolVar(&q.Literal, "F", false, "take PATTERN as plain text")
 	fs.StringVar(&q.Repo, "repo", "", "search only repositories whose name matches this `regex`")
@@ -81,19 +88,24 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	fs.IntVar(&q.MaxFiles, "max-files", 50, "print matches from at most `N` files, best first")
 	fs.IntVar(&q.MaxLines, "max-lines", 10, "print at most `N` lines per file")
 	fs.DurationVar(&q.Timeout, "timeout", 10*time.Second, "give up after this long")
-	fs.BoolVar(&opts.json, "json", false, "print the server's answer as JSON")
-	fs.StringVar(&opts.server, "server", server, "`URL` of the trawl server; $TRAWL_SERVER sets the default")
-	if err := fs.Parse(args); err != nil {
+	fs.BoolVar(&opts.json, "json", false, "print the answer as JSON")
+	fs.StringVar(&opts.server, "server", os.Getenv("TRAWL_SERVER"), "`URL` of a trawl server to ask; $TRAWL_SERVER sets the default")
+	fs.BoolVar(&opts.status, "status", false, "list the projects that have an index, instead of searching")
+	fs.BoolVar(&opts.stop, "stop", false, "stop the servers in the background, instead of searching")
+	fs.BoolVar(&opts.clear, "clear", false, "stop them and delete all indexes, instead of searching")
+	patterns, err := parseAnywhere(fs, args)
+	if err != nil {
 		return nil, err
 	}
-	var err error
 	switch {
-	case fs.NArg() == 0:
+	case opts.status || opts.stop || opts.clear:
+		if len(patterns) > 0 {
+			err = errors.New("-status, -stop and -clear go without a pattern")
+		}
+	case len(patterns) == 0:
 		err = errors.New("no pattern given")
-	case fs.NArg() > 1 && strings.HasPrefix(fs.Arg(1), "-"):
-		err = fmt.Errorf("option %s must come before the pattern", fs.Arg(1))
-	case fs.NArg() > 1:
-		err = errors.New("more than one pattern given; put quotes around a pattern with spaces")
+	case len(patterns) > 1:
+		err = errors.New("more than one pattern given; put quotes around a pattern with spaces, and use -file to search only some files")
 	case q.MaxFiles < 1 || q.MaxLines < 1:
 		err = errors.New("-max-files and -max-lines must be at least 1")
 	case q.Timeout <= 0:
@@ -103,8 +115,29 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 		fmt.Fprintf(stderr, "trawl: %v\nRun trawl -h for help.\n", err)
 		return nil, err
 	}
-	q.Pattern = fs.Arg(0)
+	if len(patterns) > 0 {
+		q.Pattern = patterns[0]
+	}
 	return opts, nil
+}
+
+// parseAnywhere is fs.Parse for options that may also come after other arguments,
+// which it returns. After "--" there are only others.
+func parseAnywhere(fs *flag.FlagSet, args []string) (others []string, err error) {
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			return others, nil
+		}
+		if parsed := len(args) - len(rest); parsed > 0 && args[parsed-1] == "--" {
+			return append(others, rest...), nil
+		}
+		others = append(others, rest[0])
+		args = rest[1:]
+	}
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, color bool) int {
@@ -115,7 +148,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, color boo
 	if err != nil {
 		return exitError // parseFlags has explained it
 	}
-	answer, err := search(ctx, opts, stdout, color)
+	if opts.status || opts.stop || opts.clear {
+		if err := manage(ctx, opts, stdout); err != nil {
+			fmt.Fprintf(stderr, "trawl: %s\n", visible(err.Error()))
+			return exitError
+		}
+		return 0
+	}
+	var answer *api.SearchResponse
+	if opts.server == "" {
+		answer, err = searchProject(ctx, opts, stdout, stderr, color)
+	} else {
+		answer, err = searchServer(ctx, opts, stdout, color)
+	}
 	if err != nil {
 		// The text may quote the server or the pattern.
 		fmt.Fprintf(stderr, "trawl: %s\n", visible(err.Error()))
@@ -152,8 +197,8 @@ func atSizeLimit(answer *api.SearchResponse) bool {
 	return !answer.Incomplete && slices.ContainsFunc(answer.Files, func(f api.File) bool { return len(f.Lines) == 0 })
 }
 
-// search asks the server and prints its answer.
-func search(ctx context.Context, opts *options, stdout io.Writer, color bool) (*api.SearchResponse, error) {
+// searchServer asks a trawl server and prints its answer.
+func searchServer(ctx context.Context, opts *options, stdout io.Writer, color bool) (*api.SearchResponse, error) {
 	// The server keeps the time and explains a timeout. The client's own limit is
 	// for a server that does not answer at all.
 	client, err := api.NewClient(opts.server, &http.Client{Timeout: opts.query.Timeout + 5*time.Second})
@@ -171,9 +216,7 @@ func search(ctx context.Context, opts *options, stdout io.Writer, color bool) (*
 	if opts.json {
 		_, err = stdout.Write(body)
 	} else {
-		w := bufio.NewWriter(stdout)
-		printFiles(w, answer.Files, color)
-		err = w.Flush()
+		err = printAnswer(stdout, answer.Files, color, func(f api.File) string { return f.Repo + "/" + f.Path })
 	}
 	if err != nil {
 		return nil, fmt.Errorf("writing output: %w", err)

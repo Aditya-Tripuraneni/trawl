@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"strings"
 	"unicode"
 
@@ -35,11 +36,11 @@ func (p printer) print(color, s string) {
 	p.w.WriteString(s)
 }
 
-// printFiles writes one "repo/path:number:text" line per matching line.
-func printFiles(w *bufio.Writer, files []api.File, color bool) {
-	p := printer{w, color}
+// printAnswer writes one "name:number:text" line per matching line.
+func printAnswer(out io.Writer, files []api.File, color bool, nameOf func(api.File) string) error {
+	p := printer{bufio.NewWriter(out), color}
 	for _, f := range files {
-		name := visible(f.Repo + "/" + f.Path)
+		name := visible(nameOf(f))
 		for _, l := range f.Lines {
 			p.print(colorPath, name)
 			p.print(colorPunct, ":")
@@ -49,6 +50,7 @@ func printFiles(w *bufio.Writer, files []api.File, color bool) {
 			p.w.WriteByte('\n')
 		}
 	}
+	return p.w.Flush()
 }
 
 func (p printer) printText(l api.Line) {

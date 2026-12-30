@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/Aditya-Tripuraneni/trawl/internal/ingest"
@@ -109,22 +107,4 @@ func parseSource(value string) (ingest.Source, error) {
 func isDir(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
-}
-
-// findIndexer looks for trawl-index next to the given program, which is where
-// the build puts it, and then in PATH.
-func findIndexer(executable string) (string, error) {
-	// The program may have been started through a link in a bin directory.
-	if target, err := filepath.EvalSymlinks(executable); err == nil {
-		executable = target
-	}
-	sibling := filepath.Join(filepath.Dir(executable), "trawl-index")
-	if indexer, err := exec.LookPath(sibling); err == nil {
-		return indexer, nil
-	}
-	indexer, err := exec.LookPath("trawl-index")
-	if err != nil {
-		return "", fmt.Errorf("trawl-index is neither at %s nor in PATH; say where it is with --indexer", sibling)
-	}
-	return indexer, nil
 }

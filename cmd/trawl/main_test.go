@@ -43,6 +43,17 @@ func TestPrintsMatches(t *testing.T) {
 	}
 }
 
+func TestOptionsAfterThePattern(t *testing.T) {
+	_, _, stderr, query := trawl(t, 200, oneMatch, false, "-F", "kmalloc", "-i", "--file", "mm/")
+	if stderr != "" || query.Get("q") != "kmalloc" || query.Get("i") != "1" || query.Get("literal") != "1" || query.Get("file") != "mm/" {
+		t.Errorf("stderr %q, query %v", stderr, query)
+	}
+	_, _, stderr, query = trawl(t, 200, oneMatch, false, "-F", "--", "-i")
+	if stderr != "" || query.Get("q") != "-i" || query.Has("i") {
+		t.Errorf("stderr %q, query %v", stderr, query)
+	}
+}
+
 func TestColor(t *testing.T) {
 	_, stdout, _, _ := trawl(t, 200, oneMatch, true, "kmalloc")
 	if want := "void *\x1b[1;31mkmalloc\x1b[m(int);\n"; !strings.HasSuffix(stdout, want) {
@@ -153,7 +164,7 @@ func TestBadUsage(t *testing.T) {
 		want string
 	}{
 		{nil, "no pattern"},
-		{[]string{"foo", "-i"}, "option -i must come before"},
+		{[]string{"foo", "--", "-i"}, "more than one pattern"},
 		{[]string{"foo", "bar"}, "more than one pattern"},
 		{[]string{"-max-files", "0", "foo"}, "-max-files"},
 		{[]string{"-timeout", "0s", "foo"}, "-timeout"},

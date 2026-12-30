@@ -86,7 +86,20 @@ export CMAKE_PREFIX_PATH=~/trawl-deps
 make
 ```
 
-Index a repository, then start a shard server and the query server:
+Then search the git project that you are in, here Trawl's own code:
+
+```sh
+bin/trawl 'func \w+Search'
+bin/trawl -i -file '\.cc$' 'posting'
+```
+
+There is nothing to set up. The first search builds an index of the last commit and leaves a server in the background, which follows new commits and
+stops after 30 minutes without a search. Files that changed since the commit are searched as they were then, and `trawl` says which ones they are.
+`trawl -status` lists the indexes, and `trawl -clear` deletes them.
+
+### As a cluster
+
+The same programs can serve many repositories to many people. Index a repository, then start a shard server and the query server:
 
 ```sh
 bin/trawl-ingest --repo trawl=. --shards 1 --out data/index
@@ -97,8 +110,7 @@ bin/trawl-server --shards 127.0.0.1:9000 --listen 127.0.0.1:8080 &
 Search from the command line, or open http://127.0.0.1:8080:
 
 ```sh
-bin/trawl 'func \w+Search'
-bin/trawl -i -file '\.cc$' 'posting'
+bin/trawl -server http://127.0.0.1:8080 'func \w+Search'
 curl 'http://127.0.0.1:8080/api/search?q=kMax%5Cw%2B'
 kill %1 %2   # stops both servers
 ```

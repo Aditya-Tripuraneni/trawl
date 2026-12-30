@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Aditya-Tripuraneni/trawl/internal/ingest"
+	"github.com/Aditya-Tripuraneni/trawl/internal/programs"
 )
 
 // Exit statuses other than 0 and 1.
@@ -78,12 +79,9 @@ func exportCorpus(ctx context.Context, corpus *ingest.Corpus, opts *options, log
 func buildIndex(ctx context.Context, corpus *ingest.Corpus, opts *options, log *slog.Logger) error {
 	indexer := opts.indexer
 	if indexer == "" {
-		executable, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		if indexer, err = findIndexer(executable); err != nil {
-			return err
+		var err error
+		if indexer, err = programs.Find("trawl-index"); err != nil {
+			return fmt.Errorf("%w; say where it is with --indexer", err)
 		}
 	}
 	start := time.Now()

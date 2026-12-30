@@ -10,12 +10,15 @@
 #include <grpcpp/health_check_service_interface.h>
 #include <pthread.h>
 #include <signal.h>
+#include <unistd.h>
 
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <thread>
 #include <type_traits>
 
 #include "absl/log/globals.h"
@@ -43,6 +46,8 @@ constexpr char kUsage[] =
     "  --queue N                      searches that may wait before new ones are refused (default 256)\n"
     "  --inject-delay-ms N            for experiments: how long to hold up a search\n"
     "  --inject-delay-fraction F      for experiments: the share of searches to hold up, 0 to 1\n"
+    "  --stop-with-stdin              stop, as after TERM, when standard input ends: if that is a pipe, no later\n"
+    "                                 than the process at its other end\n"
     "  --help                         show this message\n"
     "\n"
     "Signals: HUP loads the segment again, and keeps the one until then as the previous one;\n"
@@ -54,6 +59,7 @@ struct Flags {
   std::string segment;
   std::string previous;
   std::string listen = "127.0.0.1:9000";
+  bool stop_with_stdin = false;
   trawl::ShardOptions shard{.workers = trawl::AvailableCpus()};
 };
 
@@ -67,6 +73,7 @@ bool ParseFlags(int argc, char** argv, Flags* flags) {
       {"queue", required_argument, nullptr, 'q'},
       {"inject-delay-ms", required_argument, nullptr, 'd'},
       {"inject-delay-fraction", required_argument, nullptr, 'f'},
+      {"stop-with-stdin", no_argument, nullptr, 'e'},
       {"help", no_argument, nullptr, 'h'},
       {nullptr, 0, nullptr, 0},
   };
@@ -100,6 +107,9 @@ bool ParseFlags(int argc, char** argv, Flags* flags) {
       case 'f':
         ok &= absl::SimpleAtod(optarg, &flags->shard.inject_delay_fraction) &&
               flags->shard.inject_delay_fraction >= 0 && flags->shard.inject_delay_fraction <= 1;
+        break;
+      case 'e':
+        flags->stop_with_stdin = true;
         break;
       case 'h':
         std::fputs(kUsage, stdout);
@@ -135,6 +145,18 @@ void LoadPrevious(const std::string& file, trawl::ShardServiceImpl& service) {
   } else {
     LOG(WARNING) << "going on without the previous segment: " << status.message();
   }
+}
+
+// Leaves a thread behind, which the end of the process ends.
+void StopWithStdin() {
+  std::thread([] {
+    char ignored[256];
+    ssize_t n;
+    do {
+      n = read(STDIN_FILENO, ignored, sizeof ignored);
+    } while (n > 0 || (n < 0 && errno == EINTR));
+    kill(getpid(), SIGTERM);
+  }).detach();
 }
 
 int Serve(const Flags& flags, const sigset_t& signals) {
@@ -205,5 +227,6 @@ int main(int argc, char** argv) {
 
   absl::InitializeLog();
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kInfo);
+  if (flags.stop_with_stdin) StopWithStdin();
   return Serve(flags, signals);
 }
