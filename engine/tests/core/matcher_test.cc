@@ -300,7 +300,7 @@ TEST(LineMatcher, SearchesLongLinesOfAnyBytes) {
     std::string& line = lines[kind];
     while (line.size() < kLongLine) {
       // Characters of several bytes, whole and cut short, and plain garbage.
-      const uint32_t r = rng();
+      const uint32_t r = static_cast<uint32_t>(rng());
       if (kind == 0) line += "\xC3\xA9";
       if (kind == 1) line += "\xF0\x9F\x98\x80";
       if (kind == 2) line += r % 997 == 0 ? "\xF0\x9F\x98" : "\xF0\x9F\x98\x80";

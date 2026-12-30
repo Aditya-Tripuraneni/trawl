@@ -100,7 +100,9 @@ void* Prepare(void* arg) {
   // libFuzzer's signal handler saves the input. After a stack overflow it can
   // only run on a stack of its own, which every thread has to ask for.
   static std::vector<char> spare(256 << 10);
-  const stack_t signals{.ss_sp = spare.data(), .ss_size = spare.size(), .ss_flags = 0};
+  stack_t signals{};  // systems disagree about the order of its members
+  signals.ss_sp = spare.data();
+  signals.ss_size = spare.size();
   if (sigaltstack(&signals, nullptr) != 0) std::abort();
 
   const double start = CpuSeconds();

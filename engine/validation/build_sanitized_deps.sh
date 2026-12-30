@@ -14,6 +14,10 @@
 #
 # Then: cmake -B build-tsan -DTRAWL_SANITIZE=thread -DCMAKE_PREFIX_PATH=PREFIX
 #
+# With Clang on Linux for Arm, the undefined behaviour sanitizer needs a function
+# that libgcc does not have. Set this for the libraries and for Trawl:
+#   export LDFLAGS="--rtlib=compiler-rt --unwindlib=libgcc"
+#
 # OpenSSL, c-ares and zlib are still taken from the system; no test uses them.
 # The versions are those that Homebrew had when this was written.
 set -euo pipefail
@@ -49,7 +53,8 @@ build() {
   fi
   echo "building $name"
   # Not in src/$name/build: gRPC has a file BUILD, which on a Mac is the same.
-  cmake -G Ninja -S "$prefix/src/$name" -B "$prefix/build/$name" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  # --fresh, because a build that was interrupted may have had other settings.
+  cmake --fresh -G Ninja -S "$prefix/src/$name" -B "$prefix/build/$name" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_CXX_STANDARD=20 -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$prefix" \
     -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF "$@" \
     >"$prefix/src/$name.log" 2>&1 || { tail -30 "$prefix/src/$name.log" >&2; exit 1; }

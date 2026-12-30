@@ -161,7 +161,9 @@ TEST(WorkerPool, SmallJobDoesNotWaitForALargeOneToEnd) {
   large->on_step = [&](size_t i) {
     std::this_thread::sleep_for(WorkerPool::kTurn);
     log += 'L';
-    if (i == 20) EXPECT_TRUE(pool.TrySubmit(Logged(log, 's', 1)));
+    if (i == 20) {
+      EXPECT_TRUE(pool.TrySubmit(Logged(log, 's', 1)));
+    }
     return true;
   };
   large->on_finish = [&] { finished.set_value(); };
