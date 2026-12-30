@@ -1,0 +1,115 @@
+# Builds the archives that people download. A tag such as v1.2.3 also puts them
+# into a draft of a release, which someone then looks at and publishes.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["**"]
+    # Without a tag, only to see that it still works.
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - deploy/docker/build-deps.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  # Old, because the programs need a glibc at least as new as the one there: 2.35.
+  LINUX: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-x86_64, runner: ubuntu-24.04}
+          - {name: linux-arm64, runner: ubuntu-24.04-arm}
+          - {name: macos-arm64, runner: macos-15}
+          - {name: macos-x86_64, runner: macos-15-intel}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    env:
+      ARCHIVE: trawl-${{ matrix.name }}.tar.gz
+      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'test' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        with: &deps
+          path: release-deps
+          key: release-deps-${{ matrix.name }}-${{ hashFiles('deploy/docker/build-deps.sh', 'packaging/build-engine.sh') }}
+      - name: Build the C++ programs on a Mac
+        if: runner.os == 'macOS'
+        run: |
+          brew install --quiet ninja openssl@3
+          packaging/build-engine.sh release-deps engine-out
+      - name: Build the C++ programs in an old Linux
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --volume "$PWD:/src" --workdir /src "$LINUX" bash -euo pipefail -c '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install --yes --no-install-recommends \
+              ca-certificates curl g++-12 libssl-dev ninja-build pkg-config python3-pip zlib1g-dev
+            pip3 install cmake==4.5.2 # the one of this system is too old
+            export CC=gcc-12 CXX=g++-12
+            packaging/build-engine.sh release-deps engine-out'
+          sudo chown -R "$USER" release-deps engine-out
+      # Before anything can fail that has nothing to do with the libraries.
+      - if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *deps
+      - name: Make the archive
+        run: |
+          packaging/package.sh "$VERSION" engine-out release-deps/licenses "$ARCHIVE"
+          ls -l "$ARCHIVE"
+          tar -tzvf "$ARCHIVE"
+      - name: Try it here
+        run: packaging/test.sh "$ARCHIVE" "$VERSION"
+      - name: Try it on systems that have only git
+        if: runner.os == 'Linux'
+        run: |
+          for image in "$LINUX" debian:12-slim fedora:latest; do
+            docker run --rm --volume "$PWD:/src:ro" "$image" sh -euc '
+              if command -v apt-get; then apt-get update; apt-get install -y --no-install-recommends git; else dnf install -y git-core; fi >/dev/null
+              cd /src && packaging/test.sh "$1" "$2"' sh "$ARCHIVE" "$VERSION"
+          done
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+          retention-days: 1
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # to make the draft
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {merge-multiple: true}
+      - run: |
+          sha256sum trawl-*.tar.gz | tee checksums.txt
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes trawl-*.tar.gz checksums.txt
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
