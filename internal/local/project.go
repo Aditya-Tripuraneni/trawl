@@ -28,12 +28,12 @@ type Project struct {
 	// it is clear that this takes a moment.
 	Waiting func()
 
-	cfg      Config
-	top      string
-	dir      string
-	programs string
-	http     *http.Client
-	client   *api.Client
+	cfg    Config
+	owner  owner
+	top    string
+	dir    string
+	http   *http.Client
+	client *api.Client
 }
 
 // Answer is what a search found in the last commit, and how the files in the
@@ -61,14 +61,16 @@ func Open(ctx context.Context, cfg Config, dir string) (*Project, error) {
 		}
 		return nil, err
 	}
-	p := &Project{cfg: cfg, top: top, dir: cfg.projectDir(top)}
+	programs, err := cfg.programs()
+	if err != nil {
+		return nil, err
+	}
+	o := owner{Top: top, Programs: programs}
+	p := &Project{cfg: cfg, owner: o, top: top, dir: o.dir(cfg.Cache)}
 	// The longest one that will be needed, unless the shards start a thousand times.
 	socket := filepath.Join(p.dir, shardsDir, "999", "0")
 	if len(socket) > longestSocketPath {
 		return nil, fmt.Errorf("the path %s is too long for a socket; set TRAWL_CACHE to a directory with a shorter one", socket)
-	}
-	if p.programs, err = cfg.programs(); err != nil {
-		return nil, err
 	}
 	p.http = newHTTPClient(p.dir)
 	p.client, err = api.NewClient("http://"+socketHost, p.http)
@@ -84,15 +86,19 @@ func (p *Project) Close() { p.http.CloseIdleConnections() }
 // Search searches the last commit. If there is no index of it yet, that is built
 // first, which the query's timeout does not cover.
 func (p *Project) Search(ctx context.Context, q api.Query) (*Answer, error) {
-	if strings.ContainsAny(q.Pattern, "\r\n") {
-		return nil, errors.New("the pattern has a line break in it, but it is compared with one line at a time")
+	if needsLineBreak(q) {
+		return nil, errors.New("the pattern needs a line break, but it is compared with one line at a time")
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // ends git if its answer is no longer needed
 	changes := p.lookForChanges(ctx)
 	for attempt := 1; ; attempt++ {
-		if err := p.prepare(ctx); err != nil {
+		waited, err := p.prepare(ctx)
+		if err != nil {
 			return nil, err
+		}
+		if waited { // long enough for more changes
+			changes = p.lookForChanges(ctx)
 		}
 		// The server keeps the time. This is for one that does not answer at all.
 		searching, cancel := context.WithTimeout(ctx, cmp.Or(q.Timeout, 10*time.Second)+5*time.Second)
@@ -144,10 +150,14 @@ func (p *Project) lookForChanges(ctx context.Context) func() (found *gitsrc.Chan
 }
 
 // prepare makes sure that the project has a server with an index of the last
-// commit.
-func (p *Project) prepare(ctx context.Context) error {
+// commit, and reports whether that had to be built.
+func (p *Project) prepare(ctx context.Context) (waited bool, err error) {
 	if p.Waiting != nil {
 		defer time.AfterFunc(500*time.Millisecond, p.Waiting).Stop()
+	}
+	// Also if there is a server, since its socket could be one that others made.
+	if err := makePrivate(p.cfg.Cache, p.dir); err != nil {
+		return false, err
 	}
 	var (
 		started *serverProcess
@@ -157,23 +167,20 @@ func (p *Project) prepare(ctx context.Context) error {
 	for {
 		resp, err := call(ctx, p.http, http.MethodPost, pathPrepare)
 		switch {
-		case err == nil && resp.Header.Get(programsHeader) != p.programs:
-			// Started before an update of the programs.
-			resp.Body.Close()
-			if err := stopServer(ctx, p.dir); err != nil {
-				return err
-			}
-			started = nil
-			continue
 		case err == nil:
 			defer resp.Body.Close()
-			return refusal(resp)
+			if err := refusal(resp); err != nil {
+				return false, err
+			}
+			var done prepared
+			err := json.NewDecoder(resp.Body).Decode(&done)
+			return done.Waited, err
 		case ctx.Err() != nil:
-			return ctx.Err()
+			return false, ctx.Err()
 		case !notRunning(err):
 			// It went away in the middle, perhaps because it was told to stop.
 			if dropped++; dropped == 3 {
-				return fmt.Errorf("the server of %s fails: %w; see %s", p.top, err, filepath.Join(p.dir, logFile))
+				return false, fmt.Errorf("the server of %s fails: %w; see %s", p.top, err, filepath.Join(p.dir, logFile))
 			}
 		}
 
@@ -181,7 +188,7 @@ func (p *Project) prepare(ctx context.Context) error {
 			select {
 			case err := <-started.exited:
 				if err != nil {
-					return fmt.Errorf("the server of %s does not start: %s", p.top, p.lastLog(err))
+					return false, fmt.Errorf("the server of %s does not start: %s", p.top, p.lastLog(err))
 				}
 				// There was another one, which must be about to stop, since nobody
 				// answered.
@@ -190,16 +197,16 @@ func (p *Project) prepare(ctx context.Context) error {
 			}
 		}
 		if time.Now().After(giveUp) {
-			return fmt.Errorf("the server of %s does not start; see %s", p.top, filepath.Join(p.dir, logFile))
+			return false, fmt.Errorf("the server of %s does not start; see %s", p.top, filepath.Join(p.dir, logFile))
 		}
 		if started == nil {
 			if started, err = p.startServer(); err != nil {
-				return err
+				return false, err
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return false, ctx.Err()
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
@@ -223,10 +230,14 @@ type serverProcess struct {
 
 // startServer starts a server that outlives this program.
 func (p *Project) startServer() (*serverProcess, error) {
-	if err := os.MkdirAll(p.dir, 0o700); err != nil {
+	if err := makePrivate(p.cfg.Cache, p.dir); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(p.dir, projectFile), []byte(p.top), 0o600); err != nil {
+	text, err := json.Marshal(p.owner)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(p.dir, projectFile), text, 0o600); err != nil {
 		return nil, err
 	}
 	log, err := os.OpenFile(filepath.Join(p.dir, logFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)

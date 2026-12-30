@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,15 +46,69 @@ func TestAgentSearchesItsProject(t *testing.T) {
 	}
 }
 
+// A package manager puts each version into a directory of its own, and deletes the
+// old one while agents are still connected.
+func TestAgentSearchesAfterAnUpdate(t *testing.T) {
+	newProject(t)
+	home := t.TempDir()
+	link := filepath.Join(home, "bin", "trawl")
+	install := func(version string) {
+		t.Helper()
+		dir := filepath.Join(home, version)
+		if err := errors.Join(os.MkdirAll(dir, 0o755), os.MkdirAll(filepath.Dir(link), 0o755)); err != nil {
+			t.Fatal(err)
+		}
+		for name, from := range map[string]string{"trawl": os.Args[0], "trawl-index": "", "trawl-shard": ""} {
+			if from == "" {
+				from, _ = exec.LookPath(name)
+			}
+			program, err := os.ReadFile(from)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), program, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		os.Remove(link)
+		if err := os.Symlink(filepath.Join(dir, "trawl"), link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install("1")
+	command := exec.Command(link, "-mcp")
+	command.Env = append(os.Environ(), "PATH=/usr/bin:/bin") // as in an agent with windows
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), &mcp.CommandTransport{Command: command}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	for _, version := range []string{"1", "2"} {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "search", Arguments: map[string]any{"pattern": "greet"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := result.Content[0].(*mcp.TextContent).Text; result.IsError || !strings.HasPrefix(text, "2 matching lines") {
+			t.Errorf("with version %s installed: got\n%s", version, text)
+		}
+		if version == "1" {
+			install("2")
+			if err := os.RemoveAll(filepath.Join(home, "1")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // fakeAgents puts programs called claude and codex into PATH and nothing else.
-// They write their arguments to a file, and know a server called trawl if the
-// file known exists.
+// They write their arguments to a file. If the file known exists, they have a
+// server called trawl, and its text is the command.
 func fakeAgents(t *testing.T) (home, log, known string) {
 	t.Helper()
 	home, bin := t.TempDir(), t.TempDir()
 	log, known = filepath.Join(home, "log"), filepath.Join(home, "known")
 	for _, name := range []string{"claude", "codex"} {
-		script := "#!/bin/sh\nif [ \"$2\" = get ]; then [ -e '" + known + "' ]; exit; fi\necho " + name + " \"$@\" >> '" + log + "'\n"
+		script := "#!/bin/sh\nif [ \"$2\" = get ]; then [ -e '" + known + "' ] && echo \"  Command: $(/bin/cat '" + known + "')\"; exit; fi\necho " + name + " \"$@\" >> '" + log + "'\n"
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -130,11 +185,50 @@ func TestSetupConnectsAgents(t *testing.T) {
 
 func TestSetupLeavesConnectedAgentsAlone(t *testing.T) {
 	home, log, known := fakeAgents(t)
-	if err := os.WriteFile(known, nil, 0o644); err != nil {
+	if err := os.WriteFile(known, []byte("/opt/trawl"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out := setUp(t, home, "y\n"); !strings.Contains(out, "already") || read(t, log) != "" {
 		t.Errorf("ran %q and said\n%s", read(t, log), out)
+	}
+}
+
+// Such as after a move from an archive to a package manager.
+func TestSetupReplacesAnotherProgram(t *testing.T) {
+	home, log, known := fakeAgents(t)
+	cursor := filepath.Join(home, ".cursor", "mcp.json")
+	if err := errors.Join(
+		os.WriteFile(known, []byte("/old/opt/trawl"), 0o644),
+		os.Mkdir(filepath.Dir(cursor), 0o755),
+		os.WriteFile(cursor, []byte(`{"mcpServers": {"trawl": {"command": "/old/opt/trawl", "args": ["-mcp"]}}}`), 0o600),
+	); err != nil {
+		t.Fatal(err)
+	}
+	out := setUp(t, home, "y\n")
+	want := "claude mcp remove --scope user trawl\nclaude mcp add --scope user trawl -- /opt/trawl -mcp\ncodex mcp add trawl -- /opt/trawl -mcp\n"
+	if got := read(t, log); got != want {
+		t.Errorf("got commands\n%s\nwant\n%s", got, want)
+	}
+	if got := read(t, cursor); !strings.Contains(got, `"/opt/trawl"`) || strings.Contains(got, "/old") {
+		t.Errorf("got settings %s", got)
+	}
+	if !strings.Contains(out, "runs claude mcp remove --scope user trawl, and then claude mcp add") {
+		t.Errorf("the plan does not say what is removed:\n%s", out)
+	}
+}
+
+func TestSetupWithEmptySettings(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, before := range []string{"null", `{"mcpServers": null}`, "{}"} {
+		home := t.TempDir()
+		cursor := filepath.Join(home, ".cursor", "mcp.json")
+		if err := errors.Join(os.Mkdir(filepath.Dir(cursor), 0o755), os.WriteFile(cursor, []byte(before), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		setUp(t, home, "y\n")
+		if got := read(t, cursor); !strings.Contains(got, `"/opt/trawl"`) {
+			t.Errorf("%s became %s", before, got)
+		}
 	}
 }
 

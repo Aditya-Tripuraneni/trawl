@@ -26,7 +26,8 @@ answers is up to the agent.
 trawl -setup
 ```
 
-This looks for Claude Code, Codex and Cursor, shows what it would do, and asks. Start the agent again afterwards. Then try it: ask the agent to "use trawl
+This looks for Claude Code, Codex and Cursor, shows what it would do, and asks. If one of them is connected to a Trawl that you installed in another
+way before, it replaces that. Start the agent again afterwards. Then try it: ask the agent to "use trawl
 to find" something.
 
 By hand, it is one command for each agent:

@@ -69,14 +69,16 @@ that start at once settle by a file lock which of them stays.
 - **The same parts as in a cluster.** The server builds an index in up to four shards with the ingester's code, starts a `trawl-shard` for each, and
   answers with the query server's code. So all that is tested for a cluster also holds here.
 - **New commits.** Before each search, the server asks git for the current commit. If it is not the one in the index, it builds a new one, starts new
-  shards on it, and changes over. The search waits for this, because an answer from an old commit would be wrong without anyone noticing.
+  shards on it, and changes over. The search waits for this, because an answer from an old commit would be wrong without anyone noticing. Afterwards
+  the server asks git again, in case there was another commit in the meantime.
 - **Changed files.** Once for each search, git is asked which files differ from the commit. This does not change the answer, which only names them.
   Finding files that git does not know can take seconds, so it is given up after a tenth of a second, and the answer says that.
 - **Nothing left behind.** The server stops after 30 minutes without a search. A `trawl-shard` stops when its standard input ends, which the system sees to if
   the server is killed. An index that was not used for 30 days is deleted when a server for any project starts.
-- **Updates.** Every answer of the server says which version of the programs gives it. If these are not the ones that are installed now, `trawl` stops
-  that server and starts another.
-- **Who can read it.** The directory with the index and the sockets is open only to the user.
+- **Updates.** The name of a project's directory depends on the installed programs too. So two versions can be used at the same time without getting in
+  each other's way, and an update starts with a new index. The one of the old version is deleted after a day without use.
+- **Who can read it.** The directory with the index and the sockets is open only to the user. Trawl refuses a cache directory that others can write to,
+  because they could put a socket of their own there.
 
 A coding agent starts `trawl -mcp`, which goes the same way and writes the answer for a reader that pays for every word.
 

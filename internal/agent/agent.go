@@ -29,7 +29,7 @@ The answer starts with exact totals, so you know whether you have seen all match
 	`It covers the last commit. If there are uncommitted changes, the answer names the files; read or grep those yourself.
 
 The pattern is matched against one line at a time, in RE2 syntax: no lookaround and no backreferences. ` +
-	`Not searched: binary files, files over 8 MB or with a line over 256 KB, and files that git ignores.`
+	`Not searched: binary files, files over 8 MB or with a line over 256 KB, symbolic links, submodules, and files that git ignores.`
 
 type input struct {
 	Pattern    string `json:"pattern" jsonschema:"regular expression, such as func \\w+Search"`

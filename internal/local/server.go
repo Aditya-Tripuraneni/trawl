@@ -33,11 +33,13 @@ const (
 	pathStop    = "/stop"
 )
 
-// programsHeader is on every answer, and says which programs give it.
-const programsHeader = "Trawl-Programs"
-
 // maxFileBytes leaves out larger files, as trawl-ingest does by default.
 const maxFileBytes = 8 << 20
+
+// prepared answers pathPrepare.
+type prepared struct {
+	Waited bool `json:"waited"` // for an index
+}
 
 // state answers pathState.
 type state struct {
@@ -68,7 +70,7 @@ func Serve(ctx context.Context, top string, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	dir := cfg.projectDir(top)
+	dir := owner{Top: top, Programs: programs}.dir(cfg.Cache)
 	lock, err := tryLock(dir)
 	if lock == nil {
 		return err
@@ -79,8 +81,12 @@ func Serve(ctx context.Context, top string, cfg Config) error {
 		return err
 	}
 	// Only now is it sure that no other server uses these.
-	for _, name := range []string{socketFile, shardsDir} {
-		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+	leftovers, err := filepath.Glob(filepath.Join(dir, indexDir, ".*")) // of builds that were cut off
+	if err != nil {
+		return err
+	}
+	for _, path := range append(leftovers, filepath.Join(dir, socketFile), filepath.Join(dir, shardsDir)) {
+		if err := os.RemoveAll(path); err != nil {
 			return err
 		}
 	}
@@ -100,9 +106,12 @@ func Serve(ctx context.Context, top string, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	httpServer := &http.Server{Handler: s.handler(programs, busy, stop), ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn)}
+	// If the directory was deleted and another server has made it again, the socket
+	// there is not ours.
+	listener.(*net.UnixListener).SetUnlinkOnClose(false)
+	httpServer := &http.Server{Handler: s.handler(busy, stop), ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn)}
 	log.Info("serving", "project", top)
-	go deleteUnused(cfg, log)
+	go deleteUnused(cfg, programs, log)
 
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()
@@ -123,7 +132,7 @@ func Serve(ctx context.Context, top string, cfg Config) error {
 	return errors.Join(err, s.use(nil))
 }
 
-func (s *server) handler(programs string, busy *activity, stop func()) http.Handler {
+func (s *server) handler(busy *activity, stop func()) http.Handler {
 	searches := httpapi.New(httpapi.Config{
 		Backend:        s,
 		Log:            s.log,
@@ -136,7 +145,10 @@ func (s *server) handler(programs string, busy *activity, stop func()) http.Hand
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+pathPrepare, func(w http.ResponseWriter, r *http.Request) {
 		defer busy.begin().end()
-		if err := s.prepare(r.Context()); err != nil {
+		waited, err := s.prepare(r.Context())
+		if err == nil {
+			writeJSON(w, http.StatusOK, prepared{waited})
+		} else {
 			s.log.Error("no index to search", "error", err)
 			writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: api.Error{Code: api.CodeInternal, Message: err.Error()}})
 			if r.Context().Err() == nil && !s.usable() {
@@ -152,10 +164,7 @@ func (s *server) handler(programs string, busy *activity, stop func()) http.Hand
 		defer busy.begin().end()
 		searches.ServeHTTP(w, r)
 	})
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(programsHeader, programs)
-		mux.ServeHTTP(w, r)
-	})
+	return mux
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -164,26 +173,34 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v) // fails only if the client is gone
 }
 
-// prepare makes sure that searches see the project's last commit.
-func (s *server) prepare(ctx context.Context) error {
-	head, err := gitsrc.Open(ctx, s.top, "HEAD")
-	if err != nil {
-		if some, e := gitsrc.HasCommits(ctx, s.top); e == nil && !some {
-			return fmt.Errorf("%s has no commits yet, and only committed files are searched", s.top)
+// prepare makes sure that searches see the project's last commit, and reports
+// whether that took a new index.
+func (s *server) prepare(ctx context.Context) (waited bool, err error) {
+	const most = 3 // builds, as a rebase can go on making commits for minutes
+	for build := 1; ; build++ {
+		head, err := gitsrc.Open(ctx, s.top, "HEAD")
+		if err != nil {
+			if some, e := gitsrc.HasCommits(ctx, s.top); e == nil && !some {
+				err = fmt.Errorf("%s has no commits yet, and only committed files are searched", s.top)
+			}
+			return waited, err
 		}
-		return err
-	}
-	if s.serves(head.Hash()) {
-		return nil
-	}
-	// Goes on if the client gives up, so that the next one finds more done.
-	updated := make(chan error, 1)
-	go func() { updated <- s.update() }()
-	select {
-	case err := <-updated:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
+		// Also after building an index, which takes long enough for another commit.
+		if s.serves(head.Hash()) || build > most {
+			return waited, nil
+		}
+		waited = true
+		// Goes on if the client gives up, so that the next one finds more done.
+		updated := make(chan error, 1)
+		go func() { updated <- s.update() }()
+		select {
+		case err := <-updated:
+			if err != nil {
+				return waited, err
+			}
+		case <-ctx.Done():
+			return waited, ctx.Err()
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -30,9 +31,11 @@ const (
 // The test program is also the server that it starts, as cmd/trawl is.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 3 && os.Args[1] == "serve" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM) // as the real one
+		defer stop()
 		idle, err := time.ParseDuration(os.Getenv(idleVariable))
 		if err == nil {
-			err = Serve(context.Background(), os.Args[2], Config{
+			err = Serve(ctx, os.Args[2], Config{
 				Cache: os.Getenv(cacheVariable),
 				Serve: os.Args[:1],
 				Index: os.Getenv(indexVariable),
@@ -303,9 +306,11 @@ func TestStopsWhenIdle(t *testing.T) {
 	checkFound(t, p, "greet", "lib/greet.go:3", "main.go:3")
 }
 
-func TestUpdatedProgramsReplaceTheServer(t *testing.T) {
+// Such as an agent that still uses one version, and a terminal with another.
+func TestVersionsDoNotDisturbEachOther(t *testing.T) {
 	cfg, repo := newConfig(t), newRepo(t)
-	find(t, mustOpen(t, cfg, repo.Dir), "greet")
+	first := mustOpen(t, cfg, repo.Dir)
+	find(t, first, "greet")
 	before := running(t, cfg).PID
 
 	program, err := os.ReadFile(cfg.Index)
@@ -317,9 +322,117 @@ func TestUpdatedProgramsReplaceTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.setServerEnv(t, time.Minute)
-	checkFound(t, mustOpen(t, cfg, repo.Dir), "greet", "lib/greet.go:3", "main.go:3")
-	if after := running(t, cfg).PID; after == before {
-		t.Error("the server of the old programs still runs")
+	second := mustOpen(t, cfg, repo.Dir)
+	for range 3 {
+		checkFound(t, first, "greet", "lib/greet.go:3", "main.go:3")
+		checkFound(t, second, "greet", "lib/greet.go:3", "main.go:3")
+	}
+	all, err := List(t.Context(), cfg)
+	if err != nil || len(all) != 2 || (all[0].PID != before && all[1].PID != before) || all[0].PID*all[1].PID == 0 {
+		t.Errorf("got %+v, %v, want a server for each version, one of them %d", all, err, before)
+	}
+}
+
+// indexerThatFirst returns an indexer that runs a shell command once, before it
+// starts to work.
+func indexerThatFirst(t *testing.T, indexer, command string) string {
+	t.Helper()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "trawl-index")
+	script := fmt.Sprintf("#!/bin/sh\nif mkdir '%s/once' 2>/dev/null; then\n%s\nfi\nexec '%s' \"$@\"\n", dir, command, indexer)
+	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func TestChangesDuringTheBuildAreNoticed(t *testing.T) {
+	cfg, repo := newConfig(t), newRepo(t)
+	cfg.Index = indexerThatFirst(t, cfg.Index, fmt.Sprintf(`cd '%s'
+		echo 'func meanwhile() {}' > late.go
+		git add late.go
+		git -c user.name=Test -c user.email=test@example.com commit --quiet --message=late
+		echo 'func edited() {}' > main.go`, repo.Dir))
+	cfg.setServerEnv(t, time.Minute)
+	answer, err := mustOpen(t, cfg, repo.Dir).Search(t.Context(), api.Query{Pattern: "meanwhile"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer.Stats.LinesMatched != 1 {
+		t.Error("the commit was missed")
+	}
+	if !slices.Equal(answer.Changed, []string{"main.go"}) {
+		t.Errorf("got changed files %q, want main.go", answer.Changed)
+	}
+}
+
+// A search must not last as long as a rebase that makes hundreds of commits.
+func TestSearchEndsWhileCommitsGoOn(t *testing.T) {
+	cfg, repo := newConfig(t), newRepo(t)
+	builds := filepath.Join(t.TempDir(), "builds")
+	dir := t.TempDir()
+	script := fmt.Sprintf(`#!/bin/sh
+echo build >> '%s'
+(cd '%s' && git -c user.name=Test -c user.email=test@example.com commit --quiet --allow-empty --message=more)
+exec '%s' "$@"
+`, builds, repo.Dir, cfg.Index)
+	cfg.Index = filepath.Join(dir, "trawl-index")
+	if err := os.WriteFile(cfg.Index, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg.setServerEnv(t, time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	answer, err := mustOpen(t, cfg, repo.Dir).Search(ctx, api.Query{Pattern: "greet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer.Stats.LinesMatched != 2 {
+		t.Errorf("got %d lines, want 2", answer.Stats.LinesMatched)
+	}
+	if text, err := os.ReadFile(builds); err != nil || strings.Count(string(text), "\n") < 2 {
+		t.Errorf("got builds %q, %v, want more than one", text, err)
+	}
+}
+
+// Someone, or a program that cleans up, may delete the cache at any time.
+func TestDeletedCacheIsMadeAgain(t *testing.T) {
+	cfg, repo := newConfig(t), newRepo(t)
+	// Another program than before, without a connection to the old server.
+	check := func() {
+		t.Helper()
+		checkFound(t, mustOpen(t, cfg, repo.Dir), "greet", "lib/greet.go:3", "main.go:3")
+	}
+	check()
+	old := running(t, cfg)
+	if err := os.RemoveAll(old.dir); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if now := running(t, cfg); now.PID == old.PID {
+		t.Fatal("there is no new server")
+	}
+	// The end of the old server must not take anything from the new one.
+	if err := syscall.Kill(old.PID, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the old server is gone", func() bool { return gone(old.PID) })
+	check()
+	if err := Clear(t.Context(), cfg); err != nil {
+		t.Errorf("the new server cannot be stopped: %v", err)
+	}
+}
+
+func TestLeftoversOfABuildAreDeleted(t *testing.T) {
+	cfg, repo := newConfig(t), newRepo(t)
+	p := mustOpen(t, cfg, repo.Dir)
+	leftover := filepath.Join(p.dir, indexDir, ".building-123")
+	if err := os.MkdirAll(filepath.Join(leftover, "index"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	find(t, p, "greet")
+	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
+		t.Errorf("got %v, want it to be gone", err)
 	}
 }
 
@@ -465,4 +578,39 @@ func TestNobodyElseHasAccess(t *testing.T) {
 		t.Fatal("the socket is not in that directory:", err)
 	}
 	conn.Close()
+
+	// The directory may be there already, with other permissions.
+	if err := Clear(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Mkdir(p.dir, 0o700), os.Chmod(p.dir, 0o777)); err != nil {
+		t.Fatal(err)
+	}
+	find(t, p, "greet")
+	if info, err := os.Stat(p.dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("got %v, %v, want mode 700", info.Mode(), err)
+	}
+	if err := os.Chmod(cfg.Cache, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Search(t.Context(), api.Query{Pattern: "greet"}); err == nil || !strings.Contains(err.Error(), "TRAWL_CACHE") {
+		t.Errorf("got error %v for a cache that others can write to", err)
+	}
+	if err := os.Chmod(cfg.Cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNeedsLineBreak(t *testing.T) {
+	for pattern, want := range map[string]bool{
+		"a\nb": true, `a\nb`: true, `a\n+b`: true, `(a|b)\n`: true, `a\n|\nb`: true, `a[\n]b`: true, `(?:\n){2}`: true, `a\x0ab`: true,
+		"ab": false, `a\n?b`: false, `a[^\n]b`: false, `a|b\n`: false, `a\s*b`: false, `a\sb`: false, `a\\nb`: false, `a$`: false, "(": false, `\r`: false, `(?:\n){0,2}`: false,
+	} {
+		if got := needsLineBreak(api.Query{Pattern: pattern}); got != want {
+			t.Errorf("%q: got %v, want %v", pattern, got, want)
+		}
+	}
+	if needsLineBreak(api.Query{Pattern: `a\nb`, Literal: true}) || !needsLineBreak(api.Query{Pattern: "a\nb", Literal: true}) {
+		t.Error("plain text is taken for a regular expression")
+	}
 }

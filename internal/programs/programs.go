@@ -15,10 +15,11 @@ func Find(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return findNextTo(executable, name)
+	return FindNextTo(executable, name)
 }
 
-func findNextTo(executable, name string) (string, error) {
+// FindNextTo looks for a program next to another one, and then in PATH.
+func FindNextTo(executable, name string) (string, error) {
 	// The program may have been started through a link in a bin directory.
 	if target, err := filepath.EvalSymlinks(executable); err == nil {
 		executable = target

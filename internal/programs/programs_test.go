@@ -32,16 +32,16 @@ func TestFind(t *testing.T) {
 	}
 
 	t.Setenv("PATH", pathDir)
-	if got, err := findNextTo(self, name); err == nil || !strings.Contains(err.Error(), siblingDir) {
+	if got, err := FindNextTo(self, name); err == nil || !strings.Contains(err.Error(), siblingDir) {
 		t.Errorf("got %q, error %v, want an error that says where it looked", got, err)
 	}
 	inPath := program(pathDir)
-	if got, err := findNextTo(self, name); err != nil || got != inPath {
+	if got, err := FindNextTo(self, name); err != nil || got != inPath {
 		t.Errorf("got %q, error %v, want %q from PATH", got, err, inPath)
 	}
 	sibling := program(siblingDir)
 	for _, executable := range []string{self, link} {
-		if got, err := findNextTo(executable, name); err != nil || got != sibling {
+		if got, err := FindNextTo(executable, name); err != nil || got != sibling {
 			t.Errorf("got %q, error %v, want %q next to the program", got, err, sibling)
 		}
 	}

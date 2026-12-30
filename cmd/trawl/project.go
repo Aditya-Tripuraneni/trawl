@@ -25,6 +25,15 @@ import (
 const serveProject = "-serve-project"
 
 func projectConfig() (local.Config, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return local.Config{}, err
+	}
+	return configFor(self)
+}
+
+// configFor returns the configuration for the installation that self belongs to.
+func configFor(self string) (local.Config, error) {
 	cfg := local.Config{Cache: os.Getenv("TRAWL_CACHE"), Idle: 30 * time.Minute}
 	if cfg.Cache == "" {
 		caches, err := os.UserCacheDir()
@@ -39,15 +48,11 @@ func projectConfig() (local.Config, error) {
 		return cfg, err
 	}
 	cfg.Cache = cache
-	self, err := os.Executable()
-	if err != nil {
-		return cfg, err
-	}
 	cfg.Serve = []string{self, serveProject}
-	if cfg.Index, err = programs.Find("trawl-index"); err != nil {
+	if cfg.Index, err = programs.FindNextTo(self, "trawl-index"); err != nil {
 		return cfg, err
 	}
-	cfg.Shard, err = programs.Find("trawl-shard")
+	cfg.Shard, err = programs.FindNextTo(self, "trawl-shard")
 	return cfg, err
 }
 

@@ -24,7 +24,7 @@ type Config struct {
 
 // What the directory of a project contains.
 const (
-	projectFile = "project" // names the project's top directory, and marks the directory as ours
+	projectFile = "project" // an owner in JSON, which also marks the directory as ours
 	lockFile    = "lock"    // held by the server; its age says when one was last started
 	socketFile  = "socket"  // where the server listens
 	logFile     = "log"
@@ -32,17 +32,26 @@ const (
 	shardsDir   = "shards" // the sockets of the shard servers
 )
 
-// Indexes of projects that nobody searched for this long are deleted.
-const unusedFor = 30 * 24 * time.Hour
+// Indexes that nobody has needed for this long are deleted: sooner if they belong to
+// other programs than the ones that look, which are most likely an old version.
+const (
+	unusedFor         = 30 * 24 * time.Hour
+	unusedByOthersFor = 24 * time.Hour
+)
 
-// projectDir returns the directory for everything about the project at top.
-func (cfg Config) projectDir(top string) string {
-	sum := sha256.Sum256([]byte(top))
-	return filepath.Join(cfg.Cache, hex.EncodeToString(sum[:8]))
+// owner is whom a directory in the cache belongs to. Different versions of the
+// programs share nothing, so that they can be used at the same time.
+type owner struct {
+	Top      string `json:"top"`      // the project's top directory
+	Programs string `json:"programs"` // see Config.programs
 }
 
-// programs identifies the installed programs, so that a server started before an
-// update can be told from one started after it.
+func (o owner) dir(cache string) string {
+	sum := sha256.Sum256([]byte(o.Programs + "\x00" + o.Top))
+	return filepath.Join(cache, hex.EncodeToString(sum[:8]))
+}
+
+// programs identifies the installed programs.
 func (cfg Config) programs() (string, error) {
 	h := sha256.New()
 	for _, program := range []string{cfg.Serve[0], cfg.Index, cfg.Shard} {

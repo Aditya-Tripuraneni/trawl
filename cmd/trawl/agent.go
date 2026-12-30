@@ -35,7 +35,7 @@ func versionName() string {
 
 // serveAgent answers the agent that started this program, until it closes stdin.
 func serveAgent(ctx context.Context) error {
-	cfg, err := projectConfig()
+	self, err := lastingPath()
 	if err != nil {
 		return err
 	}
@@ -48,6 +48,11 @@ func serveAgent(ctx context.Context) error {
 		}
 		if !filepath.IsAbs(dir) {
 			return "", nil, fmt.Errorf("directory %q is not an absolute path", dir)
+		}
+		// Each time, because an update replaces the programs while the agent runs.
+		cfg, err := configFor(self)
+		if err != nil {
+			return "", nil, err
 		}
 		project, err := local.Open(ctx, cfg, dir)
 		if err != nil {
@@ -62,22 +67,33 @@ func serveAgent(ctx context.Context) error {
 
 // codingAgent is a program that can be told to search with this one.
 type codingAgent struct {
-	name      string
-	plan      string // what connect does, for the user to agree to
-	connected func(context.Context) bool
-	connect   func(context.Context) error
+	name    string
+	state   func(context.Context) connection
+	plan    func(connection) string // what connect does, for the user to agree to
+	connect func(context.Context, connection) error
 }
+
+// connection says which program an agent starts to search with trawl.
+type connection int
+
+const (
+	toNothing connection = iota
+	toAnother            // such as one from before trawl was installed in another way
+	toThis
+)
 
 // installedAgents returns those that the user seems to have.
 func installedAgents(home, self string) []codingAgent {
 	var agents []codingAgent
 	// These have a command for it.
 	for _, a := range []struct {
-		name string
-		add  []string
+		name   string
+		add    []string
+		remove []string // needed before add can replace something
 	}{
-		{"Claude Code", []string{"claude", "mcp", "add", "--scope", "user", "trawl", "--", self, "-mcp"}},
-		{"Codex", []string{"codex", "mcp", "add", "trawl", "--", self, "-mcp"}},
+		{"Claude Code", []string{"claude", "mcp", "add", "--scope", "user", "trawl", "--", self, "-mcp"},
+			[]string{"claude", "mcp", "remove", "--scope", "user", "trawl"}},
+		{"Codex", []string{"codex", "mcp", "add", "trawl", "--", self, "-mcp"}, nil},
 	} {
 		program, err := exec.LookPath(a.add[0])
 		if err != nil {
@@ -85,13 +101,33 @@ func installedAgents(home, self string) []codingAgent {
 		}
 		agents = append(agents, codingAgent{
 			name: a.name,
-			plan: "runs " + strings.Join(a.add, " "),
-			connected: func(ctx context.Context) bool {
-				return exec.CommandContext(ctx, program, "mcp", "get", "trawl").Run() == nil
+			state: func(ctx context.Context) connection {
+				out, err := exec.CommandContext(ctx, program, "mcp", "get", "trawl").Output()
+				if err != nil {
+					return toNothing
+				}
+				for line := range strings.Lines(string(out)) {
+					if _, command, _ := strings.Cut(strings.TrimSpace(line), ": "); command == self {
+						return toThis
+					}
+				}
+				return toAnother
 			},
-			connect: func(ctx context.Context) error {
-				if out, err := exec.CommandContext(ctx, program, a.add[1:]...).CombinedOutput(); err != nil {
-					return fmt.Errorf("%w: %s", err, bytes.TrimSpace(out))
+			plan: func(now connection) string {
+				if now == toAnother && a.remove != nil {
+					return "runs " + strings.Join(a.remove, " ") + ", and then " + strings.Join(a.add, " ")
+				}
+				return "runs " + strings.Join(a.add, " ")
+			},
+			connect: func(ctx context.Context, now connection) error {
+				commands := [][]string{a.add}
+				if now == toAnother && a.remove != nil {
+					commands = [][]string{a.remove, a.add}
+				}
+				for _, command := range commands {
+					if out, err := exec.CommandContext(ctx, program, command[1:]...).CombinedOutput(); err != nil {
+						return fmt.Errorf("%w: %s", err, bytes.TrimSpace(out))
+					}
 				}
 				return nil
 			},
@@ -102,12 +138,24 @@ func installedAgents(home, self string) []codingAgent {
 		settings := filepath.Join(cursor, "mcp.json")
 		agents = append(agents, codingAgent{
 			name: "Cursor",
-			plan: "adds trawl to " + settings,
-			connected: func(context.Context) bool {
+			state: func(context.Context) connection {
 				_, servers, err := readSettings(settings)
-				return err == nil && servers["trawl"] != nil
+				if err != nil || servers["trawl"] == nil {
+					return toNothing
+				}
+				var entry struct{ Command string }
+				if json.Unmarshal(servers["trawl"], &entry) == nil && entry.Command == self {
+					return toThis
+				}
+				return toAnother
 			},
-			connect: func(context.Context) error { return addToSettings(settings, self) },
+			plan: func(now connection) string {
+				if now == toAnother {
+					return "replaces trawl in " + settings
+				}
+				return "adds trawl to " + settings
+			},
+			connect: func(context.Context, connection) error { return addToSettings(settings, self) },
 		})
 	}
 	return agents
@@ -116,12 +164,16 @@ func installedAgents(home, self string) []codingAgent {
 // connectAgents lets the coding agents on this machine search with the program at
 // self, if the user agrees.
 func connectAgents(ctx context.Context, home, self string, in io.Reader, out io.Writer) error {
-	var missing []codingAgent
+	type candidate struct {
+		codingAgent
+		now connection
+	}
+	var missing []candidate
 	for _, a := range installedAgents(home, self) {
-		if a.connected(ctx) {
+		if now := a.state(ctx); now == toThis {
 			fmt.Fprintf(out, "%s is already connected.\n", a.name)
 		} else {
-			missing = append(missing, a)
+			missing = append(missing, candidate{a, now})
 		}
 	}
 	defer func() {
@@ -133,7 +185,7 @@ func connectAgents(ctx context.Context, home, self string, in io.Reader, out io.
 	}
 	fmt.Fprintf(out, "This lets your coding agents search with trawl:\n\n")
 	for _, a := range missing {
-		fmt.Fprintf(out, "  %-11s  %s\n", a.name, a.plan)
+		fmt.Fprintf(out, "  %-11s  %s\n", a.name, a.plan(a.now))
 	}
 	fmt.Fprintf(out, "\nGo ahead? [y/N] ")
 	answer, err := bufio.NewReader(in).ReadString('\n')
@@ -146,7 +198,7 @@ func connectAgents(ctx context.Context, home, self string, in io.Reader, out io.
 	}
 	var errs []error
 	for _, a := range missing {
-		if err := a.connect(ctx); err != nil {
+		if err := a.connect(ctx, a.now); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", a.name, err))
 			continue
 		}
@@ -175,6 +227,12 @@ func readSettings(file string) (settings, servers map[string]json.RawMessage, er
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("cannot read %s, so it is left as it is: %w", file, err)
+	}
+	if settings == nil { // the file says null
+		settings = map[string]json.RawMessage{}
+	}
+	if servers == nil {
+		servers = map[string]json.RawMessage{}
 	}
 	return settings, servers, nil
 }
@@ -229,11 +287,21 @@ func lastingPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	program, err := os.Stat(self)
+	if err != nil {
+		return "", err
+	}
+	// An agent starts it by the path that -setup wrote down, but may lack the PATH.
+	candidates := []string{os.Args[0]}
 	if link, err := exec.LookPath("trawl"); err == nil {
-		a, errA := os.Stat(self)
-		b, errB := os.Stat(link)
-		if errA == nil && errB == nil && os.SameFile(a, b) {
-			return filepath.Abs(link)
+		candidates = append(candidates, link)
+	}
+	for _, link := range candidates {
+		if !filepath.IsAbs(link) {
+			continue
+		}
+		if info, err := os.Stat(link); err == nil && os.SameFile(info, program) {
+			return link, nil
 		}
 	}
 	return self, nil

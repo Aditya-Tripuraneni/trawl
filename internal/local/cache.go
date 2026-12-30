@@ -20,7 +20,8 @@ type Status struct {
 	PID   int    // of its server, or 0 if none runs
 	Bytes int64  // that the index takes up on disk
 
-	dir string
+	dir      string
+	programs string
 }
 
 // List returns what the cache contains, in no particular order.
@@ -32,11 +33,12 @@ func List(ctx context.Context, cfg Config) ([]Status, error) {
 	var all []Status
 	for _, entry := range entries {
 		dir := filepath.Join(cfg.Cache, entry.Name())
-		top, err := os.ReadFile(filepath.Join(dir, projectFile))
-		if err != nil || cfg.projectDir(string(top)) != dir {
+		text, err := os.ReadFile(filepath.Join(dir, projectFile))
+		var o owner
+		if err != nil || json.Unmarshal(text, &o) != nil || o.dir(cfg.Cache) != dir {
 			continue // not ours
 		}
-		s := Status{Top: string(top), dir: dir}
+		s := Status{Top: o.Top, dir: dir, programs: o.Programs}
 		if s.PID, err = serverPID(ctx, dir); err != nil {
 			return nil, fmt.Errorf("asking the server of %s: %w", s.Top, err)
 		}
@@ -145,14 +147,18 @@ func remove(dir string) (bool, error) {
 }
 
 // deleteUnused deletes the indexes that nobody has needed for a long time.
-func deleteUnused(cfg Config, log *slog.Logger) {
+func deleteUnused(cfg Config, programs string, log *slog.Logger) {
 	all, err := List(context.Background(), cfg)
 	if err != nil {
 		log.Warn("looking for unused indexes", "error", err)
 	}
 	for _, s := range all {
+		limit := unusedFor
+		if s.programs != programs {
+			limit = unusedByOthersFor
+		}
 		info, err := os.Stat(filepath.Join(s.dir, lockFile))
-		if err != nil || time.Since(info.ModTime()) < unusedFor {
+		if err != nil || time.Since(info.ModTime()) < limit {
 			continue
 		}
 		if deleted, err := remove(s.dir); err != nil {
@@ -161,6 +167,37 @@ func deleteUnused(cfg Config, log *slog.Logger) {
 			log.Info("deleted an unused index", "project", s.Top)
 		}
 	}
+}
+
+// makePrivate makes the directory of a project, in which only the user can read or
+// change anything.
+func makePrivate(cache, dir string) error {
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		return err
+	}
+	// Whoever can write here could put another directory in the place of ours.
+	info, err := os.Stat(cache)
+	if err != nil {
+		return err
+	}
+	if !isMine(info) || info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("others may be able to change what is in %s; set TRAWL_CACHE to a directory that only you can write to", cache)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if info, err = os.Lstat(dir); err != nil {
+		return err
+	}
+	if !isMine(info) || !info.IsDir() {
+		return fmt.Errorf("%s is not a directory of yours", dir)
+	}
+	return os.Chmod(dir, 0o700)
+}
+
+func isMine(info fs.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(stat.Uid) == os.Getuid()
 }
 
 // tryLock makes the caller the only one to use the directory of a project, until

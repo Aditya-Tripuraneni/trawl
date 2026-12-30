@@ -32,7 +32,13 @@ deletes all indexes, and the next search builds a new one.
 **`invalid perl operator: (?=`**, **`(?!`** or **`(?<`**, **`invalid escape sequence: \1`**: RE2 has no lookaround and no backreferences. Search for
 more, and filter the lines: `trawl -max-files 1000 -max-lines 1000 foo | grep -v foobar`.
 
-**`the pattern has a line break in it`**: A match cannot span lines. Search for a part that is on one line.
+**`the pattern needs a line break`**: A match cannot span lines. Search for a part that is on one line.
+
+**`object ... is missing or damaged`**: The repository lacks the text of a committed file. If it is a partial clone, made with `git clone --filter`,
+`git fetch --refetch --no-filter` gets everything. If not, `git fsck` shows what is damaged.
+
+**`others may be able to change what is in ...`**: Trawl keeps its indexes only where nobody else can write. Set `TRAWL_CACHE` to another directory, or
+take the permission away: `chmod go-w DIRECTORY`.
 
 ## A match is missing
 
