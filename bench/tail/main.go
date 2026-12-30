@@ -49,13 +49,14 @@ func main() {
 	flag.StringVar(&opts.Corpus, "corpus", "linux", "which corpus of corpora.tsv to search")
 	flag.IntVar(&opts.Shards, "shards", 8, "shards")
 	flag.IntVar(&opts.Replicas, "replicas", 2, "replicas of each shard")
-	// All replicas and trawl-load share this machine. With 2 threads each, the
-	// parts of one search can keep more cores busy than there are, and in some
-	// runs trawl-load then sent 1% of the searches 4 ms late or more. With 1 that
-	// did not happen, even at 200 a second. This was the only reason for the
-	// choice; latencies and the gain from backups had no part in it.
+	// All replicas and trawl-load share this machine. A replica has one thread
+	// more than this for small searches, so with 8 shards one search can already
+	// use 16. At 100 searches a second they overlapped so often that on 15 cores
+	// trawl-load sent 1% of them 2 to 3 ms late; at 50 a second, or with 4 shards,
+	// less than 0.1 ms. That was the only reason for these two defaults;
+	// latencies and the gain from backups had no part in it.
 	flag.IntVar(&opts.Workers, "workers", 1, "threads of each replica, which its searches share")
-	flag.Float64Var(&opts.QPS, "qps", 100, "searches to send per second")
+	flag.Float64Var(&opts.QPS, "qps", 50, "searches to send per second")
 	flag.Float64Var(&opts.Seconds, "seconds", 60, "how long to measure each run")
 	flag.IntVar(&opts.Rounds, "rounds", 3, "how often to repeat each pair of runs")
 	// Searches that take long by themselves would hide the hiccups.
