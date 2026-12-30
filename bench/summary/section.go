@@ -113,13 +113,12 @@ func (in *input) check() error {
 func (in *input) section() string {
 	var b strings.Builder
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
-	p("## Results\n\n")
 	for _, c := range in.comparisons {
 		c.write(p)
 	}
 	in.tail.write(p)
 	in.rollout.write(p)
-	p("[`bench/README.md`](bench/README.md) says how all this is measured, and what it does not show.\n")
+	p("[`bench/README.md`](../bench/README.md) says how all this is measured, and what it does not show.\n")
 	return b.String()
 }
 
@@ -183,7 +182,7 @@ func (c *comparison) write(p printer) {
 // repos names what was searched, unless that would be a long list.
 func (c *comparison) repos() string {
 	if n := len(c.Corpus.Repos); n > 8 {
-		return fmt.Sprintf("[%d repositories](bench/corpora.tsv)", n)
+		return fmt.Sprintf("[%d repositories](../bench/corpora.tsv)", n)
 	}
 	var repos []string
 	for _, r := range c.Corpus.Repos {

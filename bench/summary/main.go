@@ -1,8 +1,8 @@
-// Command summary writes the results section of the README from the JSON files
-// of the last measurements, so that no number in it is typed by hand.
+// Command summary writes the results in docs/results.md from the JSON files of
+// the last measurements, so that no number there is typed by hand.
 //
-//	go run ./bench/summary                     prints the section
-//	go run ./bench/summary --write README.md   puts it into the README
+//	go run ./bench/summary                           prints them
+//	go run ./bench/summary --write docs/results.md   puts them into the page
 //
 // It needs the results of bench/run.sh and of bench/rollout/run.sh, all from
 // the same version of Trawl.

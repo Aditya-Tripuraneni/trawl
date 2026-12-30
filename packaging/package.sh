@@ -33,5 +33,5 @@ cp "$2/trawl-index" "$2/trawl-shard" "$root/"
     cat "$goroot/../LICENSE" >"$root/licenses/go.txt" # where Homebrew puts it
 )
 cp "$3"/*.txt "$root/licenses/"
-cp "$source/LICENSE" "$source/README.md" "$root/"
+cp -R "$source/LICENSE" "$source/README.md" "$source/docs" "$root/"
 tar -czf "$4" -C "$work" trawl

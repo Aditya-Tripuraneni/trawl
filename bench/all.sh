@@ -16,7 +16,7 @@
 # Trawl, and ends if any of that fails; later it needs no network. Takes hours.
 # Refuses to run with uncommitted changes, because the results name the commit.
 # The exit status is 1 if a part failed, and 4 if none did, but one was given up.
-# Afterwards: go run ./bench/summary --write README.md
+# Afterwards: go run ./bench/summary --write docs/results.md
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

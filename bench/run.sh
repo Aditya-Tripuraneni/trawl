@@ -17,7 +17,7 @@
 #   bench/run.sh --clean         deletes everything that the benchmarks put into
 #                                data/, but not the results
 #
-# Needs git, go, ripgrep, and what the engine is built with (see the README).
+# Needs git, go, ripgrep, and what the engine is built with (see docs/development.md).
 # Close other programs first; anything else that runs is in the numbers.
 set -euo pipefail
 

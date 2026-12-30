@@ -79,14 +79,14 @@ func results(t *testing.T, compare, tail, rollout string) string {
 
 func TestSection(t *testing.T) {
 	dir := results(t, compareJSON, tailJSON, rolloutJSON)
-	readme := filepath.Join(dir, "README.md")
-	if err := os.WriteFile(readme, []byte("<!-- RESULTS -->\n"), 0o644); err != nil {
+	page := filepath.Join(dir, "results.md")
+	if err := os.WriteFile(page, []byte("<!-- RESULTS -->\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(options{corpora: "linux", results: dir, write: readme}); err != nil {
+	if err := run(options{corpora: "linux", results: dir, write: page}); err != nil {
 		t.Fatal(err)
 	}
-	content, err := os.ReadFile(readme)
+	content, err := os.ReadFile(page)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestManyRepositoriesAreNotListed(t *testing.T) {
 	for i := range 9 {
 		c.Corpus.Repos = append(c.Corpus.Repos, harness.Repo{Name: string(rune('a' + i)), Tag: "v1"})
 	}
-	if got, want := c.repos(), "[9 repositories](bench/corpora.tsv)"; got != want {
+	if got, want := c.repos(), "[9 repositories](../bench/corpora.tsv)"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

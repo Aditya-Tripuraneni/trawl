@@ -60,6 +60,28 @@ RE2 for the rest of it.
 The vector code uses NEON on ARM and AVX2 on x86. On x86 the program checks for AVX2 when it starts, and has plain versions of most of it for CPUs
 without it.
 
+## One project on one machine
+
+`trawl` without `-server` searches the project that it is started in. It finds the top directory of the project, and asks a server that belongs to that
+project over a Unix socket in the user's cache directory. If there is none, it starts one, which is the same program with another option. Several
+that start at once settle by a file lock which of them stays.
+
+- **The same parts as in a cluster.** The server builds an index in up to four shards with the ingester's code, starts a `trawl-shard` for each, and
+  answers with the query server's code. So all that is tested for a cluster also holds here.
+- **New commits.** Before each search, the server asks git for the current commit. If it is not the one in the index, it builds a new one, starts new
+  shards on it, and changes over. The search waits for this, because an answer from an old commit would be wrong without anyone noticing.
+- **Changed files.** While the search runs, git is asked which files differ from the commit. This does not change the answer, which only names them.
+  Finding files that git does not know can take seconds, so it is given up after a tenth of a second, and the answer says that.
+- **Nothing left behind.** The server stops after 30 minutes without a search. A `trawl-shard` stops when its standard input ends, which the system sees to if
+  the server is killed. An index that was not used for 30 days is deleted when a server for any project starts.
+- **Updates.** Every answer of the server says which version of the programs gives it. If these are not the ones that are installed now, `trawl` stops
+  that server and starts another.
+- **Who can read it.** The directory with the index and the sockets is open only to the user.
+
+A coding agent starts `trawl -mcp`, which goes the same way and writes the answer for a reader that pays for every word.
+
+The price of asking git each time is about 20 ms for a search in a small project, and 0.2 s in one with 96,000 files, most of the time that such a search takes.
+
 ## Many shards, many copies
 
 Files are assigned to shards by a hash of their name. The query server sends a search to one replica of every shard and merges the best results.
@@ -129,7 +151,7 @@ Files are assigned to shards by a hash of their name. The query server sends a s
 - It does not update an index in place. A change means a new generation.
 - It keeps no history of indexes. `trawl-ingest --delete-old` deletes all generations but the current and the previous one, and in Kubernetes every new
   index does that. Going back further means indexing that commit again.
-- It searches one commit per repository, not the history.
+- It searches one commit per repository, not the history. Changes that are not committed are not searched; `trawl` only names the files.
 - It has no users, no encryption and no limits per client. A server that strangers can reach needs a proxy in front of it that adds what is missing.
   Its metrics name the shard hosts, so they are on another address (`--status-listen`), which should not be reachable from outside.
 - A match cannot span lines.
