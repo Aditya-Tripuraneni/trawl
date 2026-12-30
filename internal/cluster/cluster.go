@@ -60,7 +60,7 @@ func New(cfg Config) (*Cluster, error) {
 			s.replicas = append(s.replicas, r)
 		}
 	}
-	c.watch(ctx)
+	c.watch(ctx, cfg.WatchInterval)
 	return c, nil
 }
 

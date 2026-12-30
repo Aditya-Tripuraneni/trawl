@@ -23,6 +23,10 @@ type Config struct {
 	CooldownAfter int
 	Cooldown      time.Duration
 
+	// WatchInterval is how often each replica is asked which generations of the
+	// index it has. 0 means only once, for replicas that never change over.
+	WatchInterval time.Duration
+
 	// Metrics receives the cluster's metrics. Nil leaves them unregistered.
 	Metrics prometheus.Registerer
 	// Log receives changes in replica health. Nil discards them.
@@ -62,6 +66,7 @@ func DefaultConfig(shards Topology) Config {
 		},
 		CooldownAfter: 3,
 		Cooldown:      5 * time.Second,
+		WatchInterval: time.Second,
 	}
 }
 
@@ -84,6 +89,9 @@ func (c *Config) validate() error {
 	}
 	if c.Cooldown < 0 {
 		return errors.New("cooldown is negative")
+	}
+	if c.WatchInterval < 0 {
+		return errors.New("watch interval is negative")
 	}
 	return nil
 }

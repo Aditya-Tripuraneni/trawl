@@ -72,6 +72,7 @@ func startShards(ctx context.Context, program string, index *ingest.Result, sock
 	}
 	config := cluster.DefaultConfig(topology)
 	config.Log = log
+	config.WatchInterval = 0 // a new index gets new servers
 	config.Dial = func(ctx context.Context, address string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "unix", socketOf[address])
 	}

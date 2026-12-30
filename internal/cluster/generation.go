@@ -21,9 +21,8 @@ import (
 // servers change over one after another, the old generation stays on every shard
 // until the new one is on every shard as well.
 
-// watchInterval is how often each replica is asked what it has, and how long it
-// may take to answer.
-const watchInterval = time.Second
+// lookTimeout is how long a replica may take to say what it has.
+const lookTimeout = time.Second
 
 // choice is a generation of the index, or the zero value if none is known.
 type choice struct {
@@ -31,8 +30,9 @@ type choice struct {
 	known      bool
 }
 
-// watch asks all replicas again and again what they have, until ctx ends.
-func (c *Cluster) watch(ctx context.Context) {
+// watch asks all replicas what they have, and again after each interval until ctx
+// ends. If the interval is 0, it asks only once.
+func (c *Cluster) watch(ctx context.Context, interval time.Duration) {
 	var first sync.WaitGroup
 	for _, s := range c.shards {
 		for i := range s.replicas {
@@ -40,11 +40,11 @@ func (c *Cluster) watch(ctx context.Context) {
 			c.watchers.Go(func() {
 				s.look(ctx, i)
 				first.Done()
-				for {
+				for interval > 0 {
 					select {
 					case <-ctx.Done():
 						return
-					case <-time.After(watchInterval):
+					case <-time.After(interval):
 						s.look(ctx, i)
 					}
 				}
@@ -69,7 +69,7 @@ func (c *Cluster) waitForFirstLook(ctx context.Context) {
 // look asks a replica what it has, and keeps the answer. This says little about
 // searches, so the balancer does not hear of it.
 func (s *shard) look(caller context.Context, i int) {
-	ctx, cancel := context.WithTimeout(caller, watchInterval)
+	ctx, cancel := context.WithTimeout(caller, lookTimeout)
 	defer cancel()
 	r := s.replicas[i]
 	err := r.serving(ctx)

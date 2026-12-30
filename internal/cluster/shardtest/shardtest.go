@@ -111,6 +111,7 @@ type Shard struct {
 	health  *health.Server
 	holds   atomic.Pointer[Identity] // nil means what the network expects
 	calls   atomic.Int64
+	looks   atomic.Int64
 
 	mu                sync.Mutex
 	current, previous *index // previous is nil if there is none
@@ -222,6 +223,9 @@ func (s *Shard) SetServing(serving bool) {
 // Calls returns how many searches have reached the shard.
 func (s *Shard) Calls() int { return int(s.calls.Load()) }
 
+// Looks returns how often the shard was asked what it has.
+func (s *Shard) Looks() int { return int(s.looks.Load()) }
+
 // Search implements the shard service.
 func (s *Shard) Search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv1.SearchResponse, error) {
 	s.calls.Add(1)
@@ -241,6 +245,7 @@ func (s *Shard) Search(ctx context.Context, req *trawlv1.SearchRequest) (*trawlv
 
 // Info implements the shard service.
 func (s *Shard) Info(context.Context, *trawlv1.InfoRequest) (*trawlv1.InfoResponse, error) {
+	s.looks.Add(1)
 	current, previous := s.indexes()
 	if current.info == nil {
 		return nil, status.Error(codes.Unavailable, "no info")

@@ -377,3 +377,21 @@ func TestInfoAndReadyAskNobody(t *testing.T) {
 		check(false)
 	})
 }
+
+// Without an interval, a server that nobody uses leaves the processor alone.
+func TestWatchInterval(t *testing.T) {
+	for _, tc := range []struct {
+		interval time.Duration
+		want     int // looks in a minute
+	}{{0, 1}, {time.Second, 60}, {20 * time.Second, 3}} {
+		synctest.Test(t, func(t *testing.T) {
+			network := shardtest.NewNetwork(t)
+			shard := network.Start("s0:1", nil, shardtest.Answer(answer()))
+			connect(t, network, "s0:1", func(cfg *cluster.Config) { cfg.WatchInterval = tc.interval })
+			time.Sleep(time.Minute - time.Millisecond)
+			if got := shard.Looks(); got != tc.want {
+				t.Errorf("interval %v: got %d looks in a minute, want %d", tc.interval, got, tc.want)
+			}
+		})
+	}
+}
