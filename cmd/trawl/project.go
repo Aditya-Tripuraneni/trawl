@@ -152,6 +152,23 @@ func count(n int, what string) string {
 
 // manage runs one of the options that take no pattern.
 func manage(ctx context.Context, opts *options, stdout io.Writer) error {
+	switch {
+	case opts.version:
+		_, err := fmt.Fprintln(stdout, "trawl", versionName())
+		return err
+	case opts.mcp:
+		return serveAgent(ctx)
+	case opts.setup:
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		self, err := lastingPath()
+		if err != nil {
+			return err
+		}
+		return connectAgents(ctx, home, self, os.Stdin, stdout)
+	}
 	cfg, err := projectConfig()
 	switch {
 	case err != nil:

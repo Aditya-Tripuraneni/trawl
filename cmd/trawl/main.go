@@ -70,6 +70,11 @@ type options struct {
 
 	// Each of these goes without a pattern.
 	status, stop, clear bool
+	mcp, setup, version bool
+}
+
+func (o *options) needsPattern() bool {
+	return !(o.status || o.stop || o.clear || o.mcp || o.setup || o.version)
 }
 
 func parseFlags(args []string, stderr io.Writer) (*options, error) {
@@ -93,14 +98,17 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	fs.BoolVar(&opts.status, "status", false, "list the projects that have an index, instead of searching")
 	fs.BoolVar(&opts.stop, "stop", false, "stop the servers in the background, instead of searching")
 	fs.BoolVar(&opts.clear, "clear", false, "stop them and delete all indexes, instead of searching")
+	fs.BoolVar(&opts.setup, "setup", false, "connect the coding agents on this machine to trawl, after asking")
+	fs.BoolVar(&opts.mcp, "mcp", false, "answer a coding agent, which starts trawl with this option, over stdin and stdout")
+	fs.BoolVar(&opts.version, "version", false, "print the version")
 	patterns, err := parseAnywhere(fs, args)
 	if err != nil {
 		return nil, err
 	}
 	switch {
-	case opts.status || opts.stop || opts.clear:
+	case !opts.needsPattern():
 		if len(patterns) > 0 {
-			err = errors.New("-status, -stop and -clear go without a pattern")
+			err = errors.New("-status, -stop, -clear, -setup, -mcp and -version go without a pattern")
 		}
 	case len(patterns) == 0:
 		err = errors.New("no pattern given")
@@ -148,7 +156,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, color boo
 	if err != nil {
 		return exitError // parseFlags has explained it
 	}
-	if opts.status || opts.stop || opts.clear {
+	if !opts.needsPattern() {
 		if err := manage(ctx, opts, stdout); err != nil {
 			fmt.Fprintf(stderr, "trawl: %s\n", visible(err.Error()))
 			return exitError

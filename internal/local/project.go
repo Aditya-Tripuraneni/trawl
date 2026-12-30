@@ -74,6 +74,9 @@ func Open(ctx context.Context, cfg Config, dir string) (*Project, error) {
 // Top returns the project's top directory.
 func (p *Project) Top() string { return p.top }
 
+// Close gives up the connections to the server, which stays for other searches.
+func (p *Project) Close() { p.http.CloseIdleConnections() }
+
 // Search searches the last commit. If there is no index of it yet, that is built
 // first, which the query's timeout does not cover.
 func (p *Project) Search(ctx context.Context, q api.Query) (*Answer, error) {

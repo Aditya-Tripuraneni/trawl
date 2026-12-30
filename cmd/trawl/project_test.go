@@ -12,10 +12,10 @@ import (
 	"github.com/Aditya-Tripuraneni/trawl/internal/gitsrc/gittest"
 )
 
-// The command starts itself as the server of a project, which in tests is the
-// test program.
+// The command starts itself as the server of a project, and agents start it, which
+// in tests is the test program.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == serveProject {
+	if len(os.Args) > 1 && (os.Args[1] == serveProject || os.Args[1] == "-mcp") {
 		main()
 		return
 	}
