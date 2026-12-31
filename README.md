@@ -14,8 +14,9 @@ internal/local/project.go:251:func newHTTPClient(dir string) *http.Client {
 - **Every match.** Trawl finds exactly the lines that a full scan of the same files would, and gives exact totals. If a search could not finish, it
   says so. Binary files, very large files and changes that are not committed are [not searched](docs/getting-started.md#what-is-searched).
 - **Made for agents, too.** One command connects Claude Code, Codex and Cursor. Your code stays on your machine.
-- **Fast when it matters.** In the Linux kernel, with 96,000 files, a typical search takes the index 2.3 ms. A tool without an index has to read
-  every file, which takes ripgrep 0.8 s. [All results](docs/results.md), also where others are faster.
+- **Fast in large projects.** The test was to search a large codebase, the source code of the Linux kernel with its 96,000 files. A typical search
+  takes the index 2.3 ms. A tool without an index has to read every file, which takes ripgrep 0.8 s. [All results](docs/results.md), also where others
+  are faster.
 
 ## Install
 
@@ -46,6 +47,14 @@ trawl -setup
 
 This finds the agents that you have, shows what it would change, and asks before it does. The agent then has a tool that finds every match in the
 project with one call. [Coding agents](docs/agents.md) says more, also about agents that it does not know.
+
+## One project, or all of a company's code
+
+For one project, everything runs on your computer. There is no cluster, and nothing to operate.
+
+The same engine can also run on several machines, for a search over all repositories that a company has. That can be more than one machine can hold or
+search quickly, so each one searches a part, and a server puts the answers together. With copies of each part, the search goes on when a machine fails.
+[Running a cluster](docs/cluster.md) shows how.
 
 ## When to use something else
 

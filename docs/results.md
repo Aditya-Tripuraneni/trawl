@@ -3,6 +3,8 @@
 Trawl next to [ripgrep](https://github.com/BurntSushi/ripgrep), which reads every file, and [Zoekt](https://github.com/sourcegraph/zoekt), which has
 an index too. Then what a slow replica and a rolling update do to a cluster.
 
+What is searched is source code: first that of the Linux kernel, because it is large and everyone can get it, and then that of 27 projects together.
+
 These are the times that the servers take to answer. The command `trawl` adds the start of a program and a look at git: about 25 ms in a small project, and
 0.2 s in one with 96,000 files, where git needs most of it to find out which files have changed. In a small project, ripgrep is faster.
 
