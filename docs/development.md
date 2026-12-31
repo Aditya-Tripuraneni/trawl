@@ -49,5 +49,9 @@ The most important test runs random regular expressions through the engine and t
 
 ## Release
 
-A tag such as `v1.2.3` makes GitHub build the archives, try them on several systems, and put them into a draft of a release. Look at the draft, then
-publish it.
+1. In a pull request, move what is under "Unreleased" in [`CHANGELOG.md`](../CHANGELOG.md) to the new version.
+2. Tag the merged commit, such as `git tag -s v1.2.3`, and push the tag. GitHub then builds the archives, tries them on several systems, and puts them
+   into a draft of a release.
+3. Try an archive of the draft with `packaging/test.sh`, write the notes, and publish it.
+4. `packaging/formula.sh v1.2.3 checksums.txt` prints the Homebrew formula for the release's `checksums.txt`. It goes into
+   [homebrew-tap](https://github.com/Aditya-Tripuraneni/homebrew-tap).

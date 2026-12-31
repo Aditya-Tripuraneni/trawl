@@ -1,0 +1,30 @@
+name: Bug
+description: Something does not work, or a match is missing or wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The exact command and its output, and what you expected instead. Leave out code that you may not share.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `trawl -version` prints
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: macOS 15 on Apple Silicon, or Ubuntu 24.04 on x86-64
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: How large the project is, which agent you use, or the log file that a message names
