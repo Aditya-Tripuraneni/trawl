@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: When something goes wrong
+    url: https://github.com/Aditya-Tripuraneni/trawl/blob/main/docs/problems.md
+    about: What the messages mean, and what to do about them

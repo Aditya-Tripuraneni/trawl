@@ -74,6 +74,10 @@ search quickly, so each one searches a part, and a server puts the answers toget
 | [How it works](docs/design.md) | The design, its limits, and what each choice costs |
 | [Working on Trawl](docs/development.md) | Building, testing, where things are |
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see [Contributing](CONTRIBUTING.md).
+
 ## License
 
 [Apache 2.0](LICENSE)
